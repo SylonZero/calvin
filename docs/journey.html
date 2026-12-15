@@ -314,14 +314,14 @@
   <header class="hero">
     <p class="eyebrow">Build log · fireworks buildathon · 15 Dec 2026</p>
     <h1>CodePlans Voice Assistant, phase by phase</h1>
-    <p class="lede">From a design conversation to a merged Electron desktop app: six phases of work recorded as CodePlans work items, tracked with per-phase token spend and tool calls, and shipped to GitHub as we went.</p>
-    <div class="kpis" role="list" aria-label="Totals across the six phases">
-      <div class="kpi" role="listitem"><span class="v">6</span><span class="l">phases logged</span></div>
-      <div class="kpi" role="listitem"><span class="v">23</span><span class="l">CodePlans work items</span></div>
-      <div class="kpi" role="listitem"><span class="v">396</span><span class="l">tool calls</span></div>
-      <div class="kpi" role="listitem"><span class="v">184.8M</span><span class="l">tokens total (98.9% cache reads)</span></div>
-      <div class="kpi" role="listitem"><span class="v">68</span><span class="l">tests passing at the end</span></div>
-      <div class="kpi" role="listitem"><span class="v">5</span><span class="l">git commits on main / branch</span></div>
+    <p class="lede">From a design conversation to a merged Electron desktop app with optional on-device MLX inference: seven phases of work recorded as CodePlans work items, tracked with per-phase token spend and tool calls, and shipped to GitHub as we went.</p>
+    <div class="kpis" role="list" aria-label="Totals across the seven phases">
+      <div class="kpi" role="listitem"><span class="v">7</span><span class="l">phases logged</span></div>
+      <div class="kpi" role="listitem"><span class="v">30</span><span class="l">CodePlans work items</span></div>
+      <div class="kpi" role="listitem"><span class="v">519</span><span class="l">tool calls</span></div>
+      <div class="kpi" role="listitem"><span class="v">291.6M</span><span class="l">tokens total (99.1% cache reads)</span></div>
+      <div class="kpi" role="listitem"><span class="v">83</span><span class="l">tests passing at the end (+6 Python, 9 integration)</span></div>
+      <div class="kpi" role="listitem"><span class="v">2</span><span class="l">releases shipped: v0.1.0, v0.2.0</span></div>
     </div>
     <nav class="jump" aria-label="Jump to a phase">
       <a href="#design">1 · Design</a>
@@ -330,6 +330,7 @@
       <a href="#repo">4 · Repo &amp; close-out</a>
       <a href="#iter3">5 · Iteration 3</a>
       <a href="#merge">6 · Merge &amp; shortcuts</a>
+      <a href="#iter4">7 · Local inference</a>
     </nav>
   </header>
 
@@ -344,13 +345,13 @@
       <span><i class="swatch output"></i> output</span>
     </div>
     <div class="bars">
-      <!-- max total = 49.25M (iteration 3) -->
+      <!-- max total = 106.86M (iteration 4) -->
       <div class="bar-row">
         <div class="name">1 · Design &amp; decisions<small>19:26–19:46</small></div>
         <div class="bar-track" title="7.63M total">
-          <span class="seg fresh" style="width:2.35%"></span>
-          <span class="seg output" style="width:1.01%"></span>
-          <span class="seg cache" style="width:11.69%"></span>
+          <span class="seg fresh" style="width:0.17%"></span>
+          <span class="seg output" style="width:0.07%"></span>
+          <span class="seg cache" style="width:6.90%"></span>
         </div>
         <div class="val">7.63M</div>
         <div class="bar-sub">fresh 179.2K · output 76.8K · cache read 7.38M</div>
@@ -358,9 +359,9 @@
       <div class="bar-row">
         <div class="name">2 · Iteration 1 — MVP build<small>19:46–19:53</small></div>
         <div class="bar-track" title="29.22M total">
-          <span class="seg fresh" style="width:5.51%"></span>
-          <span class="seg output" style="width:2.84%"></span>
-          <span class="seg cache" style="width:50.88%"></span>
+          <span class="seg fresh" style="width:0.39%"></span>
+          <span class="seg output" style="width:0.20%"></span>
+          <span class="seg cache" style="width:26.75%"></span>
         </div>
         <div class="val">29.22M</div>
         <div class="bar-sub">fresh 420.5K · output 216.7K · cache read 28.58M</div>
@@ -368,9 +369,9 @@
       <div class="bar-row">
         <div class="name">3 · Iteration 2 — Pipecat speech stack<small>20:48–21:09</small></div>
         <div class="bar-track" title="48.26M total">
-          <span class="seg fresh" style="width:3.42%"></span>
-          <span class="seg output" style="width:1.54%"></span>
-          <span class="seg cache" style="width:93.03%"></span>
+          <span class="seg fresh" style="width:0.24%"></span>
+          <span class="seg output" style="width:0.11%"></span>
+          <span class="seg cache" style="width:44.81%"></span>
         </div>
         <div class="val">48.26M</div>
         <div class="bar-sub">fresh 260.8K · output 117.6K · cache read 47.88M</div>
@@ -378,9 +379,9 @@
       <div class="bar-row">
         <div class="name">4 · Repo &amp; plan close-out<small>21:20–21:36</small></div>
         <div class="bar-track" title="27.71M total">
-          <span class="seg fresh" style="width:1.59%"></span>
-          <span class="seg output" style="width:0.86%"></span>
-          <span class="seg cache" style="width:53.84%"></span>
+          <span class="seg fresh" style="width:0.11%"></span>
+          <span class="seg output" style="width:0.06%"></span>
+          <span class="seg cache" style="width:25.76%"></span>
         </div>
         <div class="val">27.71M</div>
         <div class="bar-sub">fresh 121.7K · output 65.8K · cache read 27.53M</div>
@@ -388,9 +389,9 @@
       <div class="bar-row">
         <div class="name">5 · Iteration 3 — Desktop shell<small>21:36–21:47</small></div>
         <div class="bar-track" title="49.25M total">
-          <span class="seg fresh" style="width:3.95%"></span>
-          <span class="seg output" style="width:2.30%"></span>
-          <span class="seg cache" style="width:95.12%"></span>
+          <span class="seg fresh" style="width:0.28%"></span>
+          <span class="seg output" style="width:0.16%"></span>
+          <span class="seg cache" style="width:45.64%"></span>
         </div>
         <div class="val">49.25M</div>
         <div class="bar-sub">fresh 301.1K · output 175.1K · cache read 48.77M</div>
@@ -398,15 +399,25 @@
       <div class="bar-row">
         <div class="name">6 · Merge, shortcuts &amp; docs<small>22:20–22:33</small></div>
         <div class="bar-track" title="22.68M total">
-          <span class="seg fresh" style="width:0.69%"></span>
-          <span class="seg output" style="width:0.56%"></span>
-          <span class="seg cache" style="width:44.69%"></span>
+          <span class="seg fresh" style="width:0.05%"></span>
+          <span class="seg output" style="width:0.04%"></span>
+          <span class="seg cache" style="width:21.13%"></span>
         </div>
         <div class="val">22.68M</div>
         <div class="bar-sub">fresh 52.9K · output 42.3K · cache read 22.58M</div>
       </div>
+      <div class="bar-row">
+        <div class="name">7 · Iteration 4 — Local inference<small>23:35–23:48</small></div>
+        <div class="bar-track" title="106.86M total">
+          <span class="seg fresh" style="width:0.40%"></span>
+          <span class="seg output" style="width:0.24%"></span>
+          <span class="seg cache" style="width:99.36%"></span>
+        </div>
+        <div class="val">106.86M</div>
+        <div class="bar-sub">fresh 427.9K · output 252.1K · cache read 106.18M</div>
+      </div>
     </div>
-    <p class="chart-note">Totals come from the assistant-message <code>usage</code> blocks in the Claude Code session transcript, grouped by each phase’s UTC window. Cache reads dominate the total (182.7M of 184.8M) and cost far less than fresh input; fresh input across all six phases was 1.34M and output 694K.</p>
+    <p class="chart-note">Totals come from the assistant-message <code>usage</code> blocks in the Claude Code session transcript, grouped by each phase’s UTC window. Cache reads dominate the total (288.9M of 291.6M) and cost far less than fresh input; fresh input across all seven phases was 1.76M and output 946K.</p>
   </section>
 
   <div class="section-head">
@@ -596,6 +607,39 @@
           </div>
         </article>
       </li>
+
+      <!-- 7. ITERATION 4 -->
+      <li class="phase" id="iter4">
+        <div class="marker" aria-hidden="true">7</div>
+        <article class="card">
+          <div class="phase-head">
+            <h3>Iteration 4 — Local inference (v0.2.0)</h3>
+            <span class="when"><strong>23:35–23:48 UTC</strong> · 10 min</span>
+          </div>
+          <p class="summary">The intent router and raw MCP-shaped replies were the weak spots, so v0.2.0 adds optional on-device MLX inference in the voice sidecar: free-form requests get routed correctly and replies read like speech instead of template output — with the deterministic path kept as the safe default.</p>
+          <ul class="bullets">
+            <li>New <strong>Local Inference Runtime</strong> asset: <code>voice/inference.py</code> lazily loads <em>Qwen2.5-3B-Instruct-4bit</em> (~1.8 GB) via <code>mlx-lm</code> and exposes <code>POST /infer/route</code> and <code>POST /infer/respond</code> on the voice sidecar.</li>
+            <li>Orchestrator validates every inferred route (allow-list, arg schema, confidence ≥ 0.55) and humanizes only non-mutating replies; <code>confirm</code>, <code>cancel</code>, <code>decide</code> and read-backs stay template-exact and never touch inference.</li>
+            <li>One-command launch: <code>npm run desktop:inference</code> (<code>--inference</code>) or <code>npm run dev:inference</code>; the UI shows <em>Inference: local (Qwen2.5-3B-Instruct)</em> and a <em>local inference</em> badge on rewritten replies.</li>
+            <li>Verified: 83 Node tests, 6 Python unit checks, 9/9 real-model integration beats (route 1.3–3.3 s, respond 1.2–1.5 s after a 45 s cold load). Releases <strong>v0.1.0</strong> and <strong>v0.2.0</strong> shipped in CodePlans.</li>
+          </ul>
+          <div class="chips" aria-label="Key tools used in this phase">
+            <span class="chip">Edit ×44</span><span class="chip">Bash ×19</span><span class="chip">set_release_asset ×8</span><span class="chip">create_work_item ×7</span><span class="chip neutral">21 tool types</span>
+          </div>
+          <div class="metrics">
+            <div class="metric"><span class="m-v">106.86M</span><span class="m-l">tokens</span><span class="m-s">427.9K fresh · 252.1K out</span></div>
+            <div class="metric"><span class="m-v">123</span><span class="m-l">tool calls</span><span class="m-s">169 assistant turns</span></div>
+            <div class="metric"><span class="m-v">7</span><span class="m-l">work items</span><span class="m-s">6 tasks + launch command</span></div>
+            <div class="metric"><span class="m-v">9/9</span><span class="m-l">real-model beats</span><span class="m-s">83 tests · 6 Python checks</span></div>
+          </div>
+          <div class="links">
+            <a href="https://github.com/SylonZero/codeplans-voice-assistant/commit/a0507e1" target="_blank" rel="noopener">commit a0507e1</a>
+            <a href="https://github.com/SylonZero/codeplans-voice-assistant/commit/545dd4f" target="_blank" rel="noopener">commit 545dd4f</a>
+            <a href="https://github.com/SylonZero/codeplans-voice-assistant/commit/fbce693" target="_blank" rel="noopener">merge fbce693</a>
+            <span style="color:var(--muted)">spec a3f8aae1 v2 · plan de27bdbf · release v0.2.0</span>
+          </div>
+        </article>
+      </li>
     </ol>
   </section>
 
@@ -603,23 +647,24 @@
     <div class="panel">
       <h2>Where it stands</h2>
       <ul>
-        <li>A working desktop app on <code>main</code>: Electron shell + Node orchestrator + Pipecat speech service (Silero VAD, Smart Turn v3.2, Moonshine, Kokoro).</li>
-        <li>Two specs (architecture v6, desktop v1), two code plans (MVP completed, desktop 7/7 tasks active), four assets, 23 resolved work items.</li>
-        <li>Public surface: product/asset switching by voice, My Work bands and lens panels, review queue drilldown, and confirmation-gated review decisions.</li>
+        <li>A working desktop app on <code>main</code>: Electron shell + Node orchestrator + Pipecat speech service (Silero VAD, Smart Turn v3.2, Moonshine, Kokoro) + optional MLX local inference.</li>
+        <li>Three specs (architecture v6, desktop v1, inference v2), three code plans (MVP completed, desktop 7/8 with one open follow-up, inference completed), five assets, 30 resolved work items, 10 commits.</li>
+        <li>Releases <strong>v0.1.0</strong> (MVP + desktop) and <strong>v0.2.0</strong> (local inference) shipped in CodePlans; repo on <a href="https://github.com/SylonZero/codeplans-voice-assistant" target="_blank" rel="noopener">GitHub</a>.</li>
+        <li>Public surface: product/asset switching by voice, My Work bands and lens panels, review queue drilldown, confirmation-gated review decisions, and free-form voice requests with natural spoken replies.</li>
       </ul>
     </div>
     <div class="panel">
       <h2>Next up</h2>
       <ul>
-        <li>Bundle the Python speech service with PyInstaller so the packaged app has voice out of the box (today it is text-only when packaged).</li>
-        <li>An LLM classifier for free-form utterances beyond the deterministic vocabulary.</li>
+        <li>Bundle the Python speech service with PyInstaller so the packaged app has voice out of the box (today it is text-only when packaged; open work item <code>b5b5c4c0</code>).</li>
+        <li>Ship the local-inference model for installed apps (download on first use vs bundle) and consider a 7B model option and a per-session voice toggle.</li>
         <li>Recording the demo video remains deferred to a later release; the demo script stays as the acceptance test.</li>
       </ul>
     </div>
   </section>
 
   <footer>
-    <p>Sources: CodePlans fireworks instance — 23 work items, 2 specs, 2 code plans, 4 design notes; Claude Code session transcript usage blocks for token and tool-call counts; git history on <a href="https://github.com/SylonZero/codeplans-voice-assistant" target="_blank" rel="noopener">github.com/SylonZero/codeplans-voice-assistant</a>.</p>
+    <p>Sources: CodePlans fireworks instance — 30 work items, 3 specs, 3 code plans, 5 assets, 6 design notes, 2 shipped releases; Claude Code session transcript usage blocks for token and tool-call counts; git history on <a href="https://github.com/SylonZero/codeplans-voice-assistant" target="_blank" rel="noopener">github.com/SylonZero/codeplans-voice-assistant</a>.</p>
     <p>Times are UTC on 15 Dec 2026. Phase windows follow the CodePlans timestamps; idle gaps between phases were user testing and review.</p>
   </footer>
 </main>
