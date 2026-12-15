@@ -1,0 +1,22 @@
+{
+  "name": "codeplans-voice-assistant-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Workspace shortcuts for the CodePlans Voice Assistant (local services, desktop app, tests, demo).",
+  "scripts": {
+    "setup": "npm run setup:voice && npm run setup:desktop",
+    "setup:voice": "bash scripts/setup-voice.sh",
+    "setup:desktop": "npm --prefix voice-assistant/desktop install",
+    "dev": "node scripts/dev.mjs",
+    "dev:assistant": "node voice-assistant/src/server.mjs",
+    "dev:voice": "voice-assistant/voice/.venv/bin/python voice-assistant/voice/server.py",
+    "dev:codeplans": "bash scripts/dev-codeplans.sh",
+    "desktop": "npm --prefix voice-assistant/desktop start",
+    "desktop:smoke": "npm --prefix voice-assistant/desktop run smoke",
+    "desktop:build": "npm --prefix voice-assistant/desktop run build",
+    "test": "npm --prefix voice-assistant test",
+    "demo": "npm --prefix voice-assistant run demo",
+    "demo:dry": "npm --prefix voice-assistant run demo -- --dry",
+    "voice:check": "voice-assistant/voice/.venv/bin/python voice-assistant/voice/test_voice_e2e.py"
+  }
+}
