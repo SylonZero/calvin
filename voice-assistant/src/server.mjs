@@ -22,6 +22,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { CodePlansClient } from './mcp-client.mjs'
 import { Orchestrator } from './orchestrator.mjs'
+import { LocalInferenceClient } from './inference-client.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '..')
@@ -34,6 +35,17 @@ const VOICE_WS_URL = process.env.VOICE_WS_URL || `ws://localhost:${process.env.V
 // Desktop / single-key mode: one CodePlans API key from the environment is
 // offered as an "api-key" session in addition to any demo keys file.
 const ENV_API_KEY = (process.env.CODEPLANS_API_KEY || '').trim()
+// Optional local inference (v0.2.0): the voice sidecar's MLX endpoints.
+const INFERENCE_ENABLED = ['1', 'true', 'yes', 'on'].includes((process.env.INFERENCE_ENABLED || '').trim().toLowerCase())
+const INFERENCE_URL = (process.env.INFERENCE_URL || `http://127.0.0.1:${process.env.VOICE_PORT || 4180}`).replace(/\/$/, '')
+const INFERENCE_MODEL = process.env.INFERENCE_MODEL || 'mlx-community/Qwen2.5-3B-Instruct-4bit'
+const inferenceClient = INFERENCE_ENABLED
+  ? new LocalInferenceClient({
+      url: INFERENCE_URL,
+      model: INFERENCE_MODEL,
+      timeoutMs: Number(process.env.INFERENCE_TIMEOUT_MS || 12000),
+    })
+  : null
 
 /** @type {Map<string, { orchestrator: Orchestrator, user: object }>} */
 const sessions = new Map()
@@ -125,6 +137,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       mcpUrl: MCP_URL,
       voiceUrl: VOICE_WS_URL,
+      inference: { enabled: INFERENCE_ENABLED, model: INFERENCE_MODEL },
       users: publicUsers(),
       hasKeysFile: keyEntries.length > 0,
     })
@@ -155,7 +168,7 @@ async function handleApi(req, res, url) {
       return sendJson(res, 400, { error: 'Provide userId or apiKey' })
     }
     const client = new CodePlansClient({ url: MCP_URL, apiKey })
-    const orchestrator = new Orchestrator({ client, user })
+    const orchestrator = new Orchestrator({ client, user, inference: inferenceClient })
     const sessionId = crypto.randomUUID()
     sessions.set(sessionId, { orchestrator, user, createdAt: Date.now() })
     // Verify the key works before handing back the session.

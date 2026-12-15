@@ -47,6 +47,19 @@ async function bootstrap() {
   const dir = process.env.DESKTOP_CONFIG_DIR || app.getPath('userData')
   ensureConfigFile(dir)
   const config = loadConfig(dir)
+  // Start with local inference on without editing config.json:
+  //   electron . --inference   (or CODEPLANS_DESKTOP_INFERENCE=1)
+  const inferenceFlag =
+    process.argv.includes('--inference') ||
+    ['1', 'true', 'yes', 'on'].includes((process.env.CODEPLANS_DESKTOP_INFERENCE || '').trim().toLowerCase())
+  if (inferenceFlag) {
+    config.inference = {
+      ...config.inference,
+      enabled: true,
+      model: process.env.INFERENCE_MODEL || config.inference.model,
+    }
+  }
+  log('local inference:', config.inference.enabled ? `ON (${config.inference.model})` : 'off')
   const logs = logsDir(dir)
   const specs = buildSidecarSpecs({
     appRoot: APP_ROOT,
@@ -102,11 +115,11 @@ async function bootstrap() {
     log('speech service disabled or not installed — text-only mode')
   }
 
-  createWindow({ baseUrl, origin, voiceHealthy })
+  createWindow({ baseUrl, origin, voiceHealthy, inferenceEnabled: config.inference.enabled })
   buildMenu()
 }
 
-function createWindow({ baseUrl, origin, voiceHealthy }) {
+function createWindow({ baseUrl, origin, voiceHealthy, inferenceEnabled = false }) {
   win = new BrowserWindow({
     width: 1180,
     height: 820,
@@ -130,7 +143,7 @@ function createWindow({ baseUrl, origin, voiceHealthy }) {
   win.webContents.on('did-finish-load', () => {
     log('window loaded', baseUrl)
     if (SMOKE) {
-      log(`SMOKE OK url=${baseUrl} orchestrator=healthy voice=${voiceHealthy ? 'healthy' : 'unavailable'}`)
+      log(`SMOKE OK url=${baseUrl} orchestrator=healthy voice=${voiceHealthy ? 'healthy' : 'unavailable'} inference=${inferenceEnabled ? 'on' : 'off'}`)
       setTimeout(() => app.quit(), 300)
     }
   })

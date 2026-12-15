@@ -33,7 +33,10 @@ from typing import Any
 
 import httpx
 import uvicorn
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel
+
+from inference import runtime_from_env
 
 from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.audio.vad.silero import SileroVADAnalyzer
@@ -190,11 +193,61 @@ class OrchestratorProcessor(FrameProcessor):
 
 
 app = FastAPI(title="CodePlans Voice Assistant — speech service")
+inference_runtime = runtime_from_env()
+
+
+class InferRouteRequest(BaseModel):
+    utterance: str
+    context: dict = {}
+
+
+class InferRespondRequest(BaseModel):
+    utterance: str
+    intent: str
+    templateSpeech: str
+    detail: str = ""
+    state: dict = {}
 
 
 @app.get("/health")
 async def health():
-    return {"ok": True, "stt": f"moonshine:{STT_MODEL}", "tts": f"kokoro:{KOKORO_VOICE}", "nodeUrl": NODE_URL}
+    return {
+        "ok": True,
+        "stt": f"moonshine:{STT_MODEL}",
+        "tts": f"kokoro:{KOKORO_VOICE}",
+        "nodeUrl": NODE_URL,
+        "inference": inference_runtime.status(),
+    }
+
+
+@app.post("/infer/route")
+async def infer_route(req: InferRouteRequest):
+    """Optional on-device intent routing (advisory; the orchestrator validates and falls back)."""
+    if not inference_runtime.enabled:
+        raise HTTPException(status_code=503, detail="local inference is disabled (set LOCAL_INFERENCE=1)")
+    try:
+        result = await inference_runtime.route(req.utterance, req.context)
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    return {"ok": True, **result}
+
+
+@app.post("/infer/respond")
+async def infer_respond(req: InferRespondRequest):
+    """Optional on-device rewrite of a template reply into natural spoken text."""
+    if not inference_runtime.enabled:
+        raise HTTPException(status_code=503, detail="local inference is disabled (set LOCAL_INFERENCE=1)")
+    try:
+        result = await inference_runtime.respond(
+            utterance=req.utterance,
+            intent=req.intent,
+            template_speech=req.templateSpeech,
+            detail=req.detail,
+            state=req.state,
+        )
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    return {"ok": True, **result}
 
 
 @app.websocket("/ws")

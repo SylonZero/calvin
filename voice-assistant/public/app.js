@@ -14,6 +14,7 @@ let busy = false
 let voice = null
 let voiceConnected = false
 let voiceConfig = { voiceUrl: null }
+let inferenceConfig = { enabled: false, model: null }
 let lastToolCalls = []
 
 const els = {
@@ -37,6 +38,7 @@ const els = {
   ctxProduct: $('ctxProduct'),
   ctxAsset: $('ctxAsset'),
   ctxFocus: $('ctxFocus'),
+  ctxInference: $('ctxInference'),
   ctxPending: $('ctxPending'),
   ctxPendingWrap: $('ctxPendingWrap'),
 }
@@ -109,6 +111,13 @@ function addAssistantMessage(result) {
     count.textContent = `${result.toolCalls.length} tool call${result.toolCalls.length === 1 ? '' : 's'}`
     meta.appendChild(count)
   }
+  if (result.inference?.used) {
+    const badge = document.createElement('span')
+    badge.className = 'inference-badge'
+    badge.title = result.inference.model ? `Rewritten on-device by ${result.inference.model}` : 'Rewritten on-device'
+    badge.textContent = 'local inference'
+    meta.appendChild(badge)
+  }
   bubble.appendChild(meta)
 
   if (result.detail) {
@@ -162,7 +171,18 @@ function updateToolLog(calls) {
   }
 }
 
+function renderInference() {
+  if (!els.ctxInference) return
+  if (inferenceConfig.enabled) {
+    const short = String(inferenceConfig.model || 'local').split('/').pop().replace(/-4bit$/i, '')
+    els.ctxInference.textContent = `local (${short})`
+  } else {
+    els.ctxInference.textContent = 'off'
+  }
+}
+
 function renderState(state) {
+  renderInference()
   if (!state) return
   els.ctxUser.textContent = state.user ? `${state.user.name}${state.user.role ? ' · ' + state.user.role : ''}` : '—'
   els.ctxLens.textContent = state.lens ? state.lens.replace(/_/g, ' ') + (state.lenses?.length ? ` (${state.lenses.join(', ')})` : '') : '—'
@@ -328,6 +348,8 @@ async function init() {
   try {
     const cfg = await api('/api/config')
     voiceConfig = { voiceUrl: cfg.voiceUrl || null }
+    inferenceConfig = cfg.inference || inferenceConfig
+    renderInference()
     els.mcpUrl.textContent = cfg.mcpUrl + (cfg.voiceUrl ? ` · voice ${cfg.voiceUrl}` : '')
     els.userSelect.innerHTML = ''
     for (const u of cfg.users) {

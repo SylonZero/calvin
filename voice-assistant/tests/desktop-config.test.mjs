@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { DEFAULT_CONFIG, buildSidecarSpecs, configFile, ensureConfigFile, loadConfig } from '../desktop/lib/config.mjs'
+import { DEFAULT_CONFIG, DEFAULT_INFERENCE, buildSidecarSpecs, configFile, ensureConfigFile, loadConfig } from '../desktop/lib/config.mjs'
 
 function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'cp-desktop-test-'))
@@ -80,6 +80,41 @@ test('buildSidecarSpecs omits the voice sidecar when disabled or missing', () =>
 
   const missing = buildSidecarSpecs({ appRoot, execPath: '/e', config: base, env: {}, existsSync: (p) => p.endsWith('server.mjs') })
   assert.equal(missing.voice, null)
+})
+
+test('loadConfig defaults inference off and merges an inference block', () => {
+  const dir = tmpDir()
+  assert.deepEqual(loadConfig(dir).inference, DEFAULT_INFERENCE)
+  assert.equal(loadConfig(dir).inference.enabled, false)
+  fs.writeFileSync(configFile(dir), JSON.stringify({ inference: { enabled: true, model: 'mlx-community/Qwen2.5-7B-Instruct-4bit' } }))
+  const cfg = loadConfig(dir)
+  assert.equal(cfg.inference.enabled, true)
+  assert.equal(cfg.inference.model, 'mlx-community/Qwen2.5-7B-Instruct-4bit')
+  fs.writeFileSync(configFile(dir), JSON.stringify({ inference: { enabled: 'yes' } }))
+  assert.equal(loadConfig(dir).inference.enabled, false, 'only boolean true enables inference')
+})
+
+test('buildSidecarSpecs passes inference env to both sidecars when enabled', () => {
+  const appRoot = '/repo/voice-assistant'
+  const base = { mcpUrl: 'http://x/api/mcp/mcp', apiKey: '', nodePort: 4177, voicePort: 4180, voiceEnabled: true }
+  const existing = new Set([`${appRoot}/voice/.venv/bin/python`, `${appRoot}/voice/server.py`])
+
+  const off = buildSidecarSpecs({ appRoot, execPath: '/e', config: { ...base, inference: { ...DEFAULT_INFERENCE, enabled: false } }, env: {}, existsSync: (p) => existing.has(p) })
+  assert.equal(off.orchestrator.env.INFERENCE_ENABLED, undefined)
+  assert.equal(off.voice.env.LOCAL_INFERENCE, undefined)
+
+  const on = buildSidecarSpecs({
+    appRoot,
+    execPath: '/e',
+    config: { ...base, inference: { enabled: true, model: 'mlx-community/Qwen2.5-3B-Instruct-4bit' } },
+    env: {},
+    existsSync: (p) => existing.has(p),
+  })
+  assert.equal(on.orchestrator.env.INFERENCE_ENABLED, '1')
+  assert.equal(on.orchestrator.env.INFERENCE_URL, 'http://127.0.0.1:4180')
+  assert.equal(on.orchestrator.env.INFERENCE_MODEL, 'mlx-community/Qwen2.5-3B-Instruct-4bit')
+  assert.equal(on.voice.env.LOCAL_INFERENCE, '1')
+  assert.equal(on.voice.env.INFERENCE_MODEL, 'mlx-community/Qwen2.5-3B-Instruct-4bit')
 })
 
 test('buildSidecarSpecs resolves packaged resources', () => {

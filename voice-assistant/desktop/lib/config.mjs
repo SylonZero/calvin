@@ -7,12 +7,18 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+export const DEFAULT_INFERENCE = {
+  enabled: false,
+  model: 'mlx-community/Qwen2.5-3B-Instruct-4bit',
+}
+
 export const DEFAULT_CONFIG = {
   mcpUrl: 'http://localhost:4123/api/mcp/mcp',
   apiKey: '',
   nodePort: 4177,
   voicePort: 4180,
   voiceEnabled: true,
+  inference: { ...DEFAULT_INFERENCE },
 }
 
 export function configFile(dir) {
@@ -55,6 +61,13 @@ export function loadConfig(dir) {
   if (cfg.userName) cfg.userName = String(cfg.userName)
   if (cfg.userEmail) cfg.userEmail = String(cfg.userEmail)
   if (cfg.keysFile) cfg.keysFile = String(cfg.keysFile)
+  const inf = raw && typeof raw.inference === 'object' && raw.inference !== null ? raw.inference : {}
+  cfg.inference = {
+    ...DEFAULT_INFERENCE,
+    ...inf,
+    enabled: inf.enabled === true,
+    model: String(inf.model || DEFAULT_INFERENCE.model),
+  }
   return cfg
 }
 
@@ -97,6 +110,13 @@ export function buildSidecarSpecs({
   const keysFile = config.keysFile || path.resolve(appRoot, '..', 'codeplans-local', 'local-api-keys.json')
   if (existsSync(keysFile)) orchestratorEnv.CODEPLANS_KEYS_FILE = keysFile
 
+  const inference = config.inference || {}
+  if (inference.enabled) {
+    orchestratorEnv.INFERENCE_ENABLED = '1'
+    orchestratorEnv.INFERENCE_URL = `http://127.0.0.1:${config.voicePort}`
+    orchestratorEnv.INFERENCE_MODEL = String(inference.model || DEFAULT_INFERENCE.model)
+  }
+
   const orchestrator = {
     label: 'orchestrator',
     command: execPath,
@@ -110,6 +130,10 @@ export function buildSidecarSpecs({
     VOICE_PORT: String(config.voicePort),
     NODE_URL: `http://127.0.0.1:${config.nodePort}`,
     PYTHONUNBUFFERED: '1',
+  }
+  if (inference.enabled) {
+    voiceEnv.LOCAL_INFERENCE = '1'
+    voiceEnv.INFERENCE_MODEL = String(inference.model || DEFAULT_INFERENCE.model)
   }
   const voiceScript = isPackaged ? path.join(resourcesPath, 'voice', 'server.py') : path.join(appRoot, 'voice', 'server.py')
   const pythonCandidates = isPackaged
