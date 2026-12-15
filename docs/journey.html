@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodePlans voice assistant journey</title>
+<meta name="claude:search" content="A vertical timeline documenting the build of the CodePlans Voice Assistant: the design round, the MVP build, the Pipecat speech stack and the Electron desktop shell, with token spend, tool calls, work items and commits for each phase. Read top to bottom. Build log, project journey, timeline.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* Design plan: a technical field log. Cool paper, deep teal accent, warm amber for
+     feedback and attention; display face for phase titles, mono for all measurements.
+     Layout: summary tiles → token chart → vertical timeline on a single spine. */
+  :root {
+    --paper: #f2f4f0;
+    --surface: #ffffff;
+    --surface-2: #e9ede8;
+    --ink: #16201e;
+    --muted: #5b6a66;
+    --line: #d3dad5;
+    --accent: #0d6a62;
+    --accent-ink: #ffffff;
+    --accent-soft: #d9eee9;
+    --signal: #a94a17;
+    --signal-soft: #f7e7d9;
+    --good: #2c7a4c;
+    --good-soft: #dcefe2;
+    --chart-cache: #b7c8c3;
+    --chart-fresh: #0d6a62;
+    --chart-output: #cf8a3e;
+    --shadow: 0 1px 2px rgba(16, 32, 29, 0.06), 0 8px 24px rgba(16, 32, 29, 0.05);
+    --font-display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", sans-serif;
+    --font-body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --radius: 14px;
+    --maxw: 1060px;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #0d1514;
+      --surface: #14201e;
+      --surface-2: #1a2926;
+      --ink: #e6eeeb;
+      --muted: #92a5a0;
+      --line: #263733;
+      --accent: #5fd0c3;
+      --accent-ink: #06211e;
+      --accent-soft: #16302c;
+      --signal: #f0a36b;
+      --signal-soft: #33231a;
+      --good: #6bd69a;
+      --good-soft: #183026;
+      --chart-cache: #2c4540;
+      --chart-fresh: #5fd0c3;
+      --chart-output: #e6a15f;
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 28px rgba(0, 0, 0, 0.28);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #0d1514;
+    --surface: #14201e;
+    --surface-2: #1a2926;
+    --ink: #e6eeeb;
+    --muted: #92a5a0;
+    --line: #263733;
+    --accent: #5fd0c3;
+    --accent-ink: #06211e;
+    --accent-soft: #16302c;
+    --signal: #f0a36b;
+    --signal-soft: #33231a;
+    --good: #6bd69a;
+    --good-soft: #183026;
+    --chart-cache: #2c4540;
+    --chart-fresh: #5fd0c3;
+    --chart-output: #e6a15f;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 28px rgba(0, 0, 0, 0.28);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: var(--maxw); margin: 0 auto; padding: 28px 20px 64px; }
+  a { color: var(--accent); }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 10px;
+  }
+  h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; letter-spacing: -0.01em; }
+  h1 { font-size: clamp(30px, 5vw, 46px); line-height: 1.05; margin: 0 0 12px; font-weight: 650; }
+  h2 { font-size: 22px; margin: 0; font-weight: 600; }
+  h3 { font-size: 20px; margin: 0; font-weight: 600; line-height: 1.2; }
+  p { margin: 0; }
+  .lede { max-width: 64ch; color: var(--muted); font-size: 17px; }
+  .hero { padding: 18px 0 8px; }
+
+  /* KPI tiles */
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 26px;
+  }
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 14px 14px 12px;
+    box-shadow: var(--shadow);
+    min-width: 0;
+  }
+  .kpi .v {
+    font-family: var(--font-mono);
+    font-size: 24px;
+    font-weight: 500;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    display: block;
+  }
+  .kpi .l { font-size: 12px; color: var(--muted); display: block; margin-top: 4px; line-height: 1.3; }
+  @media (max-width: 900px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 520px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  /* Section headers */
+  .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 40px 0 14px; flex-wrap: wrap; }
+  .section-head .hint { font-size: 13px; color: var(--muted); font-family: var(--font-mono); }
+
+  /* Chart */
+  .chart-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 18px 18px 14px;
+  }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-bottom: 14px; font-family: var(--font-mono); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .swatch.cache { background: var(--chart-cache); }
+  .swatch.fresh { background: var(--chart-fresh); }
+  .swatch.output { background: var(--chart-output); }
+  .bars { display: flex; flex-direction: column; gap: 12px; }
+  .bar-row {
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr) 88px;
+    gap: 12px;
+    align-items: center;
+    font-size: 13px;
+  }
+  .bar-row .name { color: var(--ink); font-weight: 500; line-height: 1.25; }
+  .bar-row .name small { display: block; color: var(--muted); font-family: var(--font-mono); font-weight: 400; font-size: 11px; }
+  .bar-track { height: 26px; background: var(--surface-2); border-radius: 6px; overflow: hidden; display: flex; border: 1px solid var(--line); }
+  .seg { height: 100%; display: block; }
+  .seg.cache { background: var(--chart-cache); }
+  .seg.fresh { background: var(--chart-fresh); min-width: 3px; }
+  .seg.output { background: var(--chart-output); min-width: 3px; }
+  .bar-row .val { font-family: var(--font-mono); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bar-sub {
+    grid-column: 2 / 4;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: -6px;
+    font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 640px) {
+    .bar-row { grid-template-columns: 1fr 74px; }
+    .bar-row .name { grid-column: 1 / 3; }
+    .bar-row .bar-track { grid-column: 1 / 2; }
+    .bar-row .val { grid-column: 2 / 3; }
+    .bar-sub { grid-column: 1 / 3; }
+  }
+  .chart-note { margin-top: 14px; font-size: 12.5px; color: var(--muted); max-width: 72ch; }
+
+  /* Timeline */
+  .timeline { position: relative; margin-top: 6px; }
+  .timeline::before {
+    content: "";
+    position: absolute;
+    left: 23px;
+    top: 8px;
+    bottom: 8px;
+    width: 2px;
+    background: var(--line);
+  }
+  .timeline ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 22px; }
+  .phase { position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 16px; scroll-margin-top: 16px; }
+  .marker {
+    position: relative;
+    z-index: 1;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: var(--surface);
+    border: 2px solid var(--accent);
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .phase.is-feedback .marker { border-color: var(--signal); color: var(--signal); }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 20px 22px 18px;
+    min-width: 0;
+  }
+  .phase-head { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
+  .when { font-family: var(--font-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .when strong { color: var(--accent); font-weight: 500; }
+  .summary { color: var(--ink); margin-top: 8px; max-width: 70ch; }
+  .bullets { margin: 12px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; font-size: 14.5px; color: var(--ink); }
+  .bullets li::marker { color: var(--accent); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+  .chip {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    white-space: nowrap;
+  }
+  .chip.neutral { background: var(--surface-2); color: var(--muted); }
+  .chip.good { background: var(--good-soft); color: var(--good); }
+  .chip.signal { background: var(--signal-soft); color: var(--signal); }
+
+  .quote {
+    margin-top: 14px;
+    margin: 14px 0 0;
+    padding: 10px 14px;
+    border-left: 3px solid var(--signal);
+    background: var(--signal-soft);
+    border-radius: 0 10px 10px 0;
+    font-size: 14.5px;
+    color: var(--ink);
+  }
+  .quote .who { display: block; font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--signal); margin-bottom: 3px; }
+
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+  }
+  .metric { min-width: 0; }
+  .metric .m-v { font-family: var(--font-mono); font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; display: block; line-height: 1.2; }
+  .metric .m-l { font-size: 11.5px; color: var(--muted); display: block; margin-top: 2px; line-height: 1.3; }
+  .metric .m-s { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); display: block; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  @media (max-width: 640px) { .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  .links { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 14px; font-size: 12.5px; font-family: var(--font-mono); }
+  .links a { text-decoration: none; border-bottom: 1px dotted var(--accent); }
+  .links a:hover { border-bottom-style: solid; }
+
+  /* Footer / next */
+  .closing { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 18px; margin-top: 40px; }
+  @media (max-width: 760px) { .closing { grid-template-columns: 1fr; } }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 18px 20px;
+  }
+  .panel h2 { font-size: 18px; margin-bottom: 8px; }
+  .panel ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+  .panel li::marker { color: var(--accent); }
+  footer { margin-top: 34px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+  footer p + p { margin-top: 4px; }
+  footer code { font-family: var(--font-mono); font-size: 11.5px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+
+  .jump { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+  .jump a {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-decoration: none;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 5px 11px;
+  }
+  .jump a:hover { border-color: var(--accent); color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <p class="eyebrow">Build log · fireworks buildathon · 15 Dec 2026</p>
+    <h1>CodePlans Voice Assistant, phase by phase</h1>
+    <p class="lede">From a design conversation to a merged Electron desktop app: six phases of work recorded as CodePlans work items, tracked with per-phase token spend and tool calls, and shipped to GitLab as we went.</p>
+    <div class="kpis" role="list" aria-label="Totals across the six phases">
+      <div class="kpi" role="listitem"><span class="v">6</span><span class="l">phases logged</span></div>
+      <div class="kpi" role="listitem"><span class="v">23</span><span class="l">CodePlans work items</span></div>
+      <div class="kpi" role="listitem"><span class="v">396</span><span class="l">tool calls</span></div>
+      <div class="kpi" role="listitem"><span class="v">184.8M</span><span class="l">tokens total (98.9% cache reads)</span></div>
+      <div class="kpi" role="listitem"><span class="v">68</span><span class="l">tests passing at the end</span></div>
+      <div class="kpi" role="listitem"><span class="v">5</span><span class="l">git commits on main / branch</span></div>
+    </div>
+    <nav class="jump" aria-label="Jump to a phase">
+      <a href="#design">1 · Design</a>
+      <a href="#iter1">2 · Iteration 1</a>
+      <a href="#iter2">3 · Iteration 2</a>
+      <a href="#repo">4 · Repo &amp; close-out</a>
+      <a href="#iter3">5 · Iteration 3</a>
+      <a href="#merge">6 · Merge &amp; shortcuts</a>
+    </nav>
+  </header>
+
+  <div class="section-head">
+    <h2>Token spend per phase</h2>
+    <span class="hint">session transcript · UTC windows · one scale</span>
+  </div>
+  <section class="chart-card" aria-label="Token spend per phase chart">
+    <div class="legend" aria-hidden="true">
+      <span><i class="swatch cache"></i> cache read</span>
+      <span><i class="swatch fresh"></i> fresh input</span>
+      <span><i class="swatch output"></i> output</span>
+    </div>
+    <div class="bars">
+      <!-- max total = 49.25M (iteration 3) -->
+      <div class="bar-row">
+        <div class="name">1 · Design &amp; decisions<small>19:26–19:46</small></div>
+        <div class="bar-track" title="7.63M total">
+          <span class="seg fresh" style="width:2.35%"></span>
+          <span class="seg output" style="width:1.01%"></span>
+          <span class="seg cache" style="width:11.69%"></span>
+        </div>
+        <div class="val">7.63M</div>
+        <div class="bar-sub">fresh 179.2K · output 76.8K · cache read 7.38M</div>
+      </div>
+      <div class="bar-row">
+        <div class="name">2 · Iteration 1 — MVP build<small>19:46–19:53</small></div>
+        <div class="bar-track" title="29.22M total">
+          <span class="seg fresh" style="width:5.51%"></span>
+          <span class="seg output" style="width:2.84%"></span>
+          <span class="seg cache" style="width:50.88%"></span>
+        </div>
+        <div class="val">29.22M</div>
+        <div class="bar-sub">fresh 420.5K · output 216.7K · cache read 28.58M</div>
+      </div>
+      <div class="bar-row">
+        <div class="name">3 · Iteration 2 — Pipecat speech stack<small>20:48–21:09</small></div>
+        <div class="bar-track" title="48.26M total">
+          <span class="seg fresh" style="width:3.42%"></span>
+          <span class="seg output" style="width:1.54%"></span>
+          <span class="seg cache" style="width:93.03%"></span>
+        </div>
+        <div class="val">48.26M</div>
+        <div class="bar-sub">fresh 260.8K · output 117.6K · cache read 47.88M</div>
+      </div>
+      <div class="bar-row">
+        <div class="name">4 · Repo &amp; plan close-out<small>21:20–21:36</small></div>
+        <div class="bar-track" title="27.71M total">
+          <span class="seg fresh" style="width:1.59%"></span>
+          <span class="seg output" style="width:0.86%"></span>
+          <span class="seg cache" style="width:53.84%"></span>
+        </div>
+        <div class="val">27.71M</div>
+        <div class="bar-sub">fresh 121.7K · output 65.8K · cache read 27.53M</div>
+      </div>
+      <div class="bar-row">
+        <div class="name">5 · Iteration 3 — Desktop shell<small>21:36–21:47</small></div>
+        <div class="bar-track" title="49.25M total">
+          <span class="seg fresh" style="width:3.95%"></span>
+          <span class="seg output" style="width:2.30%"></span>
+          <span class="seg cache" style="width:95.12%"></span>
+        </div>
+        <div class="val">49.25M</div>
+        <div class="bar-sub">fresh 301.1K · output 175.1K · cache read 48.77M</div>
+      </div>
+      <div class="bar-row">
+        <div class="name">6 · Merge, shortcuts &amp; docs<small>22:20–22:33</small></div>
+        <div class="bar-track" title="22.68M total">
+          <span class="seg fresh" style="width:0.69%"></span>
+          <span class="seg output" style="width:0.56%"></span>
+          <span class="seg cache" style="width:44.69%"></span>
+        </div>
+        <div class="val">22.68M</div>
+        <div class="bar-sub">fresh 52.9K · output 42.3K · cache read 22.58M</div>
+      </div>
+    </div>
+    <p class="chart-note">Totals come from the assistant-message <code>usage</code> blocks in the Claude Code session transcript, grouped by each phase’s UTC window. Cache reads dominate the total (182.7M of 184.8M) and cost far less than fresh input; fresh input across all six phases was 1.34M and output 694K.</p>
+  </section>
+
+  <div class="section-head">
+    <h2>The journey</h2>
+    <span class="hint">vertical timeline · newest at the bottom</span>
+  </div>
+  <section class="timeline" aria-label="Build timeline">
+    <ol>
+      <!-- 1. DESIGN -->
+      <li class="phase" id="design">
+        <div class="marker" aria-hidden="true">1</div>
+        <article class="card">
+          <div class="phase-head">
+            <h3>Design &amp; decisions</h3>
+            <span class="when"><strong>19:26–19:46 UTC</strong> · 20 min</span>
+          </div>
+          <p class="summary">The first round was pure design. The CodePlans instance started empty, so the product, its three assets and the architecture spec were written first, then refined through the user’s review comments before any code existed.</p>
+          <ul class="bullets">
+            <li>Created product <strong>CodePlans Voice Assistant</strong> and assets <em>Voice Front-end</em>, <em>Assistant Orchestrator</em>, <em>CodePlans MCP Client</em>.</li>
+            <li>Architecture spec v1 → v3: voice stack chosen (Pipecat cascaded pipeline), product-scoped default, multi-org keys out of scope, and the showcased mutation narrowed to <strong>review decisions only</strong> (<code>approve_spec</code> / <code>decide_review</code>).</li>
+            <li>Code plan <em>Voice-activated CodePlans assistant — MVP</em> created with 7 tasks; a local seeded CodePlans instance on port 4123 stood up for destructive testing.</li>
+            <li>Demo video task deferred; demo script defined as the test-first acceptance walkthrough.</li>
+          </ul>
+          <div class="chips" aria-label="Key tools used in this phase">
+            <span class="chip">Bash ×20</span><span class="chip">create_task ×7</span><span class="chip">link_spec ×6</span><span class="chip">create_asset ×4</span><span class="chip neutral">17 tool types</span>
+          </div>
+          <div class="metrics">
+            <div class="metric"><span class="m-v">7.63M</span><span class="m-l">tokens</span><span class="m-s">179.2K fresh · 76.8K out</span></div>
+            <div class="metric"><span class="m-v">59</span><span class="m-l">tool calls</span><span class="m-s">101 assistant turns</span></div>
+            <div class="metric"><span class="m-v">2</span><span class="m-l">work items</span><span class="m-s">spec v1 → v3</span></div>
+            <div class="metric"><span class="m-v">1 plan</span><span class="m-l">created</span><span class="m-s">7 tasks · 3 assets</span></div>
+          </div>
+          <div class="links">
+            <a href="https://gitlab.com/SylonZero/codeplans-voice-assistant" target="_blank" rel="noopener">GitLab repo</a>
+            <span style="color:var(--muted)">spec b5b25ca8 · plan 64964c8c</span>
+          </div>
+        </article>
+      </li>
+
+      <!-- 2. ITERATION 1 -->
+      <li class="phase is-feedback" id="iter1">
+        <div class="marker" aria-hidden="true">2</div>
+        <article class="card">
+          <div class="phase-head">
+            <h3>Iteration 1 — MVP build</h3>
+            <span class="when"><strong>19:46–19:53 UTC</strong> · 7 min of agent time</span>
+          </div>
+          <p class="summary">The first code plan executed end to end: a Node orchestrator talking to CodePlans over MCP, a browser UI with a transcript and tool-call log, and the review-decision confirmation gate — verified against the local seeded instance.</p>
+          <ul class="bullets">
+            <li>Built <code>mcp-client</code>, session context, deterministic intent router, navigation / My Work / review skills, and the confirmation gate (read-back → explicit “yes”, 120 s expiry, note required for change requests).</li>
+            <li>Voice front-end used the browser Web Speech API (SpeechRecognition + speechSynthesis) with a text fallback.</li>
+            <li>60 automated tests pass; 29-beat demo script passes 29/29 including an approval recorded as <code>via=agent</code>, <code>approvedVersion=2</code>.</li>
+            <li>Spec v4 recorded the implementation notes; plan later closed out with 8 capabilities graduated.</li>
+          </ul>
+          <blockquote class="quote">
+            <span class="who">Feedback that shaped iteration 2</span>
+            “The one we have now is functional but barely — punctuation and diction is very odd and un-natural.” → use a proper speech stack as in the spec.
+          </blockquote>
+          <div class="chips" aria-label="Key tools used in this phase">
+            <span class="chip">Write ×28</span><span class="chip">Bash ×25</span><span class="chip">Edit ×18</span><span class="chip">create_work_item ×9</span><span class="chip neutral">13 tool types</span>
+          </div>
+          <div class="metrics">
+            <div class="metric"><span class="m-v">29.22M</span><span class="m-l">tokens</span><span class="m-s">420.5K fresh · 216.7K out</span></div>
+            <div class="metric"><span class="m-v">107</span><span class="m-l">tool calls</span><span class="m-s">162 assistant turns</span></div>
+            <div class="metric"><span class="m-v">9</span><span class="m-l">work items</span><span class="m-s">tasks 1–7 + harness</span></div>
+            <div class="metric"><span class="m-v">60</span><span class="m-l">tests green</span><span class="m-s">demo 29/29 beats</span></div>
+          </div>
+        </article>
+      </li>
+
+      <!-- 3. ITERATION 2 -->
+      <li class="phase" id="iter2">
+        <div class="marker" aria-hidden="true">3</div>
+        <article class="card">
+          <div class="phase-head">
+            <h3>Iteration 2 — Pipecat speech stack</h3>
+            <span class="when"><strong>20:48–21:09 UTC</strong> · 21 min</span>
+          </div>
+          <p class="summary">Replaced the browser voice APIs with the spec’s local/laptop profile: a Python Pipecat service over WebSocket running Silero VAD, Smart Turn v3.2, Moonshine STT and Kokoro TTS, while the browser became a thin PCM transport.</p>
+          <ul class="bullets">
+            <li>New <code>voice/server.py</code> pipeline: Silero VAD (0.2 s stop) → Moonshine <em>small-streaming</em> → Smart Turn v3.2 → Node orchestrator → Kokoro-82M (<em>af_heart</em>, 24 kHz).</li>
+            <li>Browser: AudioWorklet captures 16 kHz PCM and streams over WebSocket; 24 kHz TTS plays through scheduled buffers; barge-in on <code>interrupt</code>.</li>
+            <li>Headless e2e (<code>say</code> + ffmpeg → WebSocket): 3-turn run produced 3 transcripts, 3 replies and 14.84 s of TTS audio, 0 errors.</li>
+            <li>Spec v5 recorded the new pipeline; the orchestrator, skills and confirmation gate were untouched.</li>
+          </ul>
+          <div class="chips" aria-label="Key tools used in this phase">
+            <span class="chip">Bash ×56</span><span class="chip">Edit ×17</span><span class="chip">Write ×6</span><span class="chip neutral">8 tool types</span>
+          </div>
+          <div class="metrics">
+            <div class="metric"><span class="m-v">48.26M</span><span class="m-l">tokens</span><span class="m-s">260.8K fresh · 117.6K out</span></div>
+            <div class="metric"><span class="m-v">84</span><span class="m-l">tool calls</span><span class="m-s">155 assistant turns</span></div>
+            <div class="metric"><span class="m-v">1</span><span class="m-l">work item</span><span class="m-s">spec v5</span></div>
+            <div class="metric"><span class="m-v">14.84s</span><span class="m-l">TTS audio verified</span><span class="m-s">3 turns · 0 errors</span></div>
+          </div>
+        </article>
+      </li>
+
+      <!-- 4. REPO & CLOSE-OUT -->
+      <li class="phase" id="repo">
+        <div class="marker" aria-hidden="true">4</div>
+        <article class="card">
+          <div class="phase-head">
+            <h3>Repo &amp; plan close-out</h3>
+            <span class="when"><strong>21:20–21:36 UTC</strong> · 15 min</span>
+          </div>
+          <p class="summary">Put the work under version control on GitLab and closed out the MVP plan: work items graduated into asset capabilities, the demo-video task removed as premature, and the spec trimmed to match.</p>
+          <ul class="bullets">
+            <li>Created private GitLab project <strong>SylonZero/codeplans-voice-assistant</strong>; initial commit <code>f31b8fd</code> — 27 files, 4,249 insertions (excludes local DB, venv and dev keys).</li>
+            <li>Adopted the token-usage convention: every work item now carries a <code>Token usage:</code> line from <code>scripts/token-usage.mjs</code>.</li>
+            <li>MVP code plan completed (7/7 tasks); 8 resolved features graduated into capabilities across the three assets.</li>
+            <li>Architecture spec v6: recorded demo video deferred to a later release; demo script stays as the acceptance test.</li>
+          </ul>
+          <div class="chips" aria-label="Key tools used in this phase">
+            <span class="chip">Bash ×15</span><span class="chip">update_work_item ×10</span><span class="chip">graduate_work_item ×8</span><span class="chip">update_plan_asset ×3</span><span class="chip neutral">11 tool types</span>
+          </div>
+          <div class="metrics">
+            <div class="metric"><span class="m-v">27.71M</span><span class="m-l">tokens</span><span class="m-s">121.7K fresh · 65.8K out</span></div>
+            <div class="metric"><span class="m-v">45</span><span class="m-l">tool calls</span><span class="m-s">72 assistant turns</span></div>
+            <div class="metric"><span class="m-v">2</span><span class="m-l">work items</span><span class="m-s">spec v6 · plan closed</span></div>
+            <div class="metric"><span class="m-v">8</span><span class="m-l">capabilities graduated</span><span class="m-s">1 · 4 · 3 per asset</span></div>
+          </div>
+          <div class="links">
+            <a href="https://gitlab.com/SylonZero/codeplans-voice-assistant/-/commit/f31b8fd" target="_blank" rel="noopener">commit f31b8fd</a>
+          </div>
+        </article>
+      </li>
+
+      <!-- 5. ITERATION 3 -->
+      <li class="phase" id="iter3">
+        <div class="marker" aria-hidden="true">5</div>
+        <article class="card">
+          <div class="phase-head">
+            <h3>Iteration 3 — Desktop shell</h3>
+            <span class="when"><strong>21:36–21:47 UTC</strong> · 10 min</span>
+          </div>
+          <p class="summary">Wrapped the assistant as an Electron desktop app: a new Desktop Shell asset, a spec weighing Electron against Tauri, and a 7-task plan that the main process now owns the whole stack — orchestrator and speech sidecars included.</p>
+          <ul class="bullets">
+            <li>Desktop spec: chose Electron (Chromium audio stack already verified; embedded Node runs the orchestrator via <code>ELECTRON_RUN_AS_NODE</code>); Tauri noted as a later option.</li>
+            <li>Electron main process: spawns both sidecars, health-gates on <code>/api/config</code> and <code>/health</code>, logs to userData, shuts down with SIGTERM → SIGKILL, degrades to text-only if speech fails.</li>
+            <li>Desktop config (<code>config.json</code>, 0600) + API-key sessions in <code>server.mjs</code>; mic permission handler; menu + <code>CmdOrCtrl+Shift+V</code> voice toggle; single-instance lock.</li>
+            <li>electron-builder macOS build: 258 MB <code>.app</code> with <code>NSMicrophoneUsageDescription</code>; smoke tests pass dev and packaged; 68/68 tests.</li>
+          </ul>
+          <div class="chips" aria-label="Key tools used in this phase">
+            <span class="chip">Bash ×15</span><span class="chip">Edit ×11</span><span class="chip">create_work_item ×9</span><span class="chip">Write ×8</span><span class="chip neutral">14 tool types</span>
+          </div>
+          <div class="metrics">
+            <div class="metric"><span class="m-v">49.25M</span><span class="m-l">tokens</span><span class="m-s">301.1K fresh · 175.1K out</span></div>
+            <div class="metric"><span class="m-v">76</span><span class="m-l">tool calls</span><span class="m-s">109 assistant turns</span></div>
+            <div class="metric"><span class="m-v">8</span><span class="m-l">work items</span><span class="m-s">7 tasks + planning</span></div>
+            <div class="metric"><span class="m-v">258 MB</span><span class="m-l">packaged .app</span><span class="m-s">smoke OK · 68 tests</span></div>
+          </div>
+          <div class="links">
+            <a href="https://gitlab.com/SylonZero/codeplans-voice-assistant/-/commit/e3b7705" target="_blank" rel="noopener">commit e3b7705</a>
+            <span style="color:var(--muted)">branch feature/iteration-3-desktop · spec b5d35bd9 · plan 6ba98f36</span>
+          </div>
+        </article>
+      </li>
+
+      <!-- 6. MERGE -->
+      <li class="phase" id="merge">
+        <div class="marker" aria-hidden="true">6</div>
+        <article class="card">
+          <div class="phase-head">
+            <h3>Merge, shortcuts &amp; docs</h3>
+            <span class="when"><strong>22:20–22:33 UTC</strong> · 6.5 min</span>
+          </div>
+          <p class="summary">After the user tested the desktop app and confirmed it worked, the branch was merged into <code>main</code> and workspace-level npm shortcuts were added so the whole stack can be started with one command.</p>
+          <ul class="bullets">
+            <li>Merged <code>feature/iteration-3-desktop</code> into <code>main</code> (merge commit <code>aa892c1</code>); branch kept for history.</li>
+            <li>Root <code>package.json</code> shortcuts: <code>setup</code>, <code>dev</code> (both services), <code>dev:assistant</code>, <code>dev:voice</code>, <code>dev:codeplans</code>, <code>desktop</code>, <code>desktop:smoke</code>, <code>desktop:build</code>, <code>test</code>, <code>demo</code>, <code>voice:check</code>.</li>
+            <li><code>scripts/dev.mjs</code> runs both services with prefixed logs and refuses to start when 4177/4180 are busy (the desktop app owns its own sidecars there).</li>
+            <li>README command table and corrected desktop config paths.</li>
+          </ul>
+          <div class="chips" aria-label="Key tools used in this phase">
+            <span class="chip">Bash ×13</span><span class="chip">Write ×5</span><span class="chip">Edit ×5</span><span class="chip neutral">5 tool types</span>
+          </div>
+          <div class="metrics">
+            <div class="metric"><span class="m-v">22.68M</span><span class="m-l">tokens</span><span class="m-s">52.9K fresh · 42.3K out</span></div>
+            <div class="metric"><span class="m-v">25</span><span class="m-l">tool calls</span><span class="m-s">46 assistant turns</span></div>
+            <div class="metric"><span class="m-v">1</span><span class="m-l">work item</span><span class="m-s">merge + shortcuts</span></div>
+            <div class="metric"><span class="m-v">3</span><span class="m-l">commits pushed</span><span class="m-s">aa892c1 · c00880a · b06280d</span></div>
+          </div>
+          <div class="links">
+            <a href="https://gitlab.com/SylonZero/codeplans-voice-assistant/-/commit/aa892c1" target="_blank" rel="noopener">commit aa892c1</a>
+            <a href="https://gitlab.com/SylonZero/codeplans-voice-assistant/-/commit/c00880a" target="_blank" rel="noopener">commit c00880a</a>
+            <a href="https://gitlab.com/SylonZero/codeplans-voice-assistant/-/commit/b06280d" target="_blank" rel="noopener">commit b06280d</a>
+          </div>
+        </article>
+      </li>
+    </ol>
+  </section>
+
+  <section class="closing" aria-label="Where it stands and what comes next">
+    <div class="panel">
+      <h2>Where it stands</h2>
+      <ul>
+        <li>A working desktop app on <code>main</code>: Electron shell + Node orchestrator + Pipecat speech service (Silero VAD, Smart Turn v3.2, Moonshine, Kokoro).</li>
+        <li>Two specs (architecture v6, desktop v1), two code plans (MVP completed, desktop 7/7 tasks active), four assets, 23 resolved work items.</li>
+        <li>Public surface: product/asset switching by voice, My Work bands and lens panels, review queue drilldown, and confirmation-gated review decisions.</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h2>Next up</h2>
+      <ul>
+        <li>Bundle the Python speech service with PyInstaller so the packaged app has voice out of the box (today it is text-only when packaged).</li>
+        <li>An LLM classifier for free-form utterances beyond the deterministic vocabulary.</li>
+        <li>Recording the demo video remains deferred to a later release; the demo script stays as the acceptance test.</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer>
+    <p>Sources: CodePlans fireworks instance — 23 work items, 2 specs, 2 code plans, 4 design notes; Claude Code session transcript usage blocks for token and tool-call counts; git history on <a href="https://gitlab.com/SylonZero/codeplans-voice-assistant" target="_blank" rel="noopener">gitlab.com/SylonZero/codeplans-voice-assistant</a>.</p>
+    <p>Times are UTC on 15 Dec 2026. Phase windows follow the CodePlans timestamps; idle gaps between phases were user testing and review.</p>
+  </footer>
+</main>
+</body>
+</html>
