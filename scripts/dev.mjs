@@ -94,10 +94,15 @@ if (busy.length) {
 }
 
 console.log(`[dev] starting orchestrator on http://localhost:${PORT} …`)
-run('assistant', process.execPath, [path.join(ASSISTANT, 'src', 'server.mjs')], {
+const assistantEnv = {
   PORT: String(PORT),
+  VOICE_PORT: String(VOICE_PORT),
   VOICE_WS_URL: `ws://localhost:${VOICE_PORT}`,
-})
+}
+if (['1', 'true', 'yes', 'on'].includes((process.env.INFERENCE_ENABLED || '').toLowerCase())) {
+  assistantEnv.INFERENCE_URL = process.env.INFERENCE_URL || `http://127.0.0.1:${VOICE_PORT}`
+}
+run('assistant', process.execPath, [path.join(ASSISTANT, 'src', 'server.mjs')], assistantEnv)
 
 if (existsSync(PYTHON) && existsSync(VOICE_SCRIPT)) {
   console.log(`[dev] starting speech service on ws://localhost:${VOICE_PORT} …`)

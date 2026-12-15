@@ -6,6 +6,7 @@
 
 import { createContext, contextSummary, clearPending, setLens, setActiveProduct, setActiveAsset } from './context.mjs'
 import { parseIntent } from './intent-router.mjs'
+import { NEVER_INFERRED, acceptHumanizedSpeech, buildInferenceContext, validateInferredRoute } from './inference-client.mjs'
 import * as nav from './skills/navigation.mjs'
 import * as work from './skills/my-work.mjs'
 import * as review from './skills/review.mjs'
@@ -27,10 +28,13 @@ function previewResult(value) {
 }
 
 export class Orchestrator {
-  constructor({ client, user = null, context = null } = {}) {
+  constructor({ client, user = null, context = null, inference = null } = {}) {
     this.client = client
     this.ctx = context || createContext({ user })
     if (user && !this.ctx.user) this.ctx.user = user
+    // Optional local inference client (v0.2.0). Advisory only: every result is
+    // validated against the deterministic contract and falls back on failure.
+    this.inference = inference
   }
 
   reset() {
@@ -70,6 +74,44 @@ export class Orchestrator {
       ctx.awaitingNote = null
     }
 
+    // --- Optional local inference: intent routing (advisory, validated) ---
+    let inferenceTrace = null
+    const inference = this.inference
+    if (inference && !ctx.pendingConfirmation && !ctx.awaitingNote && !NEVER_INFERRED.has(intent.intent)) {
+      const started = Date.now()
+      try {
+        const route = await inference.route({ utterance, context: buildInferenceContext(ctx) })
+        const checked = validateInferredRoute(route, ctx)
+        if (checked.ok) {
+          intent = { intent: checked.intent, args: checked.args }
+          inferenceTrace = {
+            model: inference.model,
+            route: true,
+            respond: false,
+            confidence: checked.confidence,
+            reason: checked.reason,
+            routeMs: Date.now() - started,
+          }
+        } else {
+          inferenceTrace = {
+            model: inference.model,
+            route: false,
+            respond: false,
+            reason: checked.reason,
+            routeMs: Date.now() - started,
+          }
+        }
+      } catch (err) {
+        inferenceTrace = {
+          model: inference.model,
+          route: false,
+          respond: false,
+          reason: `route failed: ${err?.message || err}`,
+          routeMs: Date.now() - started,
+        }
+      }
+    }
+
     let out
     try {
       out = await this.#dispatch(intent, traced, utterance)
@@ -80,15 +122,51 @@ export class Orchestrator {
       }
     }
 
+    // --- Optional local inference: humanize non-mutating replies ---
+    // Confirmation read-backs and decisions always stay template-exact.
+    const respondEligible =
+      Boolean(inference) &&
+      typeof out?.speech === 'string' &&
+      out.speech.length > 0 &&
+      !out.pending &&
+      !ctx.pendingConfirmation &&
+      !NEVER_INFERRED.has(intent.intent) &&
+      intent.intent !== 'unknown' &&
+      intent.intent !== 'empty'
+    if (respondEligible) {
+      const started = Date.now()
+      try {
+        const reply = await inference.respond({
+          utterance,
+          intent: intent.intent,
+          templateSpeech: out.speech,
+          detail: out.detail || '',
+          state: contextSummary(ctx),
+        })
+        const speech = acceptHumanizedSpeech(reply.speech)
+        if (speech) {
+          out = { ...out, speech, templateSpeech: out.speech }
+          if (!inferenceTrace) inferenceTrace = { model: inference.model, route: false, respond: false }
+          inferenceTrace.respond = true
+          inferenceTrace.respondMs = Date.now() - started
+        }
+      } catch {
+        /* keep the template speech */
+      }
+    }
+    if (inferenceTrace) inferenceTrace.used = Boolean(inferenceTrace.route || inferenceTrace.respond)
+
     ctx.history.push({ role: 'assistant', text: out.speech, at: new Date().toISOString() })
     return {
       utterance,
       intent: intent.intent,
       speech: out.speech,
+      templateSpeech: out.templateSpeech || null,
       detail: out.detail || null,
       toolCalls,
       state: contextSummary(ctx),
       pending: Boolean(ctx.pendingConfirmation),
+      inference: inferenceTrace,
     }
   }
 

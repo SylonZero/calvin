@@ -38,6 +38,7 @@ Open http://localhost:4177 (or the desktop window), pick a user, Start session, 
 | `npm run setup` | `setup:voice` (venv + `requirements.txt`) and `setup:desktop` (`desktop/npm install`) |
 | `npm run setup:voice` | Create `voice-assistant/voice/.venv` and install Pipecat deps (`PYTHON_BIN` picks the interpreter, 3.11 recommended) |
 | `npm run dev` | Start orchestrator (:4177) + speech service (:4180) with prefixed logs; Ctrl+C stops both (text-only if no venv) |
+| `npm run dev:inference` | Same as `dev` with optional local MLX inference enabled (see voice-assistant README) |
 | `npm run dev:assistant` / `npm run dev:voice` | Start one service on its own |
 | `npm run dev:codeplans` | Start the local seeded CodePlans test instance on :4123 (needs `codeplans-local/` clone; seeds on first run) |
 | `npm run desktop` | Launch the Electron desktop app (owns its own sidecars) |
