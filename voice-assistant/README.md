@@ -72,7 +72,7 @@ npm run smoke        # --smoke-test: start → sidecars healthy → window loade
 npm run build        # electron-builder unsigned macOS .app → desktop/dist/
 ```
 
-**Config** — `~/Library/Application Support/CodePlans Voice Assistant/config.json` (created on first launch, mode 0600; set `DESKTOP_CONFIG_DIR` to use another folder):
+**Config** — created on first launch with mode 0600. When running from source (`npm run desktop` / `npm start`) it is `~/Library/Application Support/codeplans-voice-assistant-desktop/config.json`; the packaged app uses `~/Library/Application Support/CodePlans Voice Assistant/config.json`. Set `DESKTOP_CONFIG_DIR` to use another folder.
 
 ```json
 {
