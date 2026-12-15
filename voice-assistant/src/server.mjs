@@ -31,6 +31,9 @@ const PORT = Number(process.env.PORT || 4177)
 const MCP_URL = process.env.CODEPLANS_MCP_URL || 'http://localhost:4123/api/mcp/mcp'
 const KEYS_FILE = process.env.CODEPLANS_KEYS_FILE || path.resolve(ROOT, '..', 'codeplans-local', 'local-api-keys.json')
 const VOICE_WS_URL = process.env.VOICE_WS_URL || `ws://localhost:${process.env.VOICE_PORT || 4180}`
+// Desktop / single-key mode: one CodePlans API key from the environment is
+// offered as an "api-key" session in addition to any demo keys file.
+const ENV_API_KEY = (process.env.CODEPLANS_API_KEY || '').trim()
 
 /** @type {Map<string, { orchestrator: Orchestrator, user: object }>} */
 const sessions = new Map()
@@ -55,7 +58,16 @@ function loadKeyEntries() {
 const keyEntries = loadKeyEntries()
 
 function publicUsers() {
-  return keyEntries.map(({ id, name, role, email }) => ({ id, name, role, email }))
+  const users = keyEntries.map(({ id, name, role, email }) => ({ id, name, role, email }))
+  if (ENV_API_KEY) {
+    users.push({
+      id: 'api-key',
+      name: process.env.CODEPLANS_USER_NAME || 'API key user',
+      role: 'API key session',
+      email: process.env.CODEPLANS_USER_EMAIL || null,
+    })
+  }
+  return users
 }
 
 function sendJson(res, status, body) {
@@ -122,7 +134,15 @@ async function handleApi(req, res, url) {
     const body = await readBody(req)
     let user
     let apiKey
-    if (body.userId) {
+    if (body.userId === 'api-key') {
+      if (!ENV_API_KEY) return sendJson(res, 404, { error: 'No API key configured (CODEPLANS_API_KEY)' })
+      user = {
+        name: process.env.CODEPLANS_USER_NAME || 'API key user',
+        email: process.env.CODEPLANS_USER_EMAIL || null,
+        role: 'API key session',
+      }
+      apiKey = ENV_API_KEY
+    } else if (body.userId) {
       const entry = keyEntries.find((e) => e.id === body.userId)
       if (!entry) return sendJson(res, 404, { error: `Unknown demo user: ${body.userId}` })
       user = { name: entry.name, email: entry.email, userId: entry.userId, role: entry.role }

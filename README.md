@@ -12,6 +12,7 @@ voice-assistant/      the assistant
   src/                Node orchestrator: CodePlans MCP client, intent router, skills, confirmation gate
   public/             browser UI: PCM mic capture/playback over WebSocket + transcript/tool-call panel
   voice/              Python Pipecat speech service (Silero VAD, Smart Turn v3.2, Moonshine STT, Kokoro TTS)
+  desktop/            Electron desktop shell (main process, sidecars, config, permissions, packaging)
   demo/               test-first demo script (29 beats, 4 sessions)
   scripts/            demo script runner
   tests/              unit + local e2e tests

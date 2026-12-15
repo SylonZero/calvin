@@ -1,0 +1,74 @@
+{
+  "name": "codeplans-voice-assistant-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop shell for the CodePlans Voice Assistant: Electron main process, sidecar lifecycle (Node orchestrator + Python speech service), desktop config, mic permissions, packaging.",
+  "author": "Sai Prakash",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "electron . --smoke-test",
+    "build": "electron-builder --mac --dir",
+    "dist": "electron-builder --mac"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.codeplans.voice-assistant",
+    "productName": "CodePlans Voice Assistant",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.mjs",
+      "preload.cjs",
+      "lib/**",
+      "entitlements.mac.plist"
+    ],
+    "extraResources": [
+      {
+        "from": "../src",
+        "to": "app/src"
+      },
+      {
+        "from": "../public",
+        "to": "app/public"
+      },
+      {
+        "from": "../package.json",
+        "to": "app/package.json"
+      },
+      {
+        "from": "../voice",
+        "to": "voice",
+        "filter": [
+          "server.py",
+          "requirements.txt",
+          "test_voice_e2e.py",
+          "!**/.venv/**",
+          "!**/__pycache__/**"
+        ]
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "CodePlans Voice Assistant uses the microphone to capture your voice commands."
+      },
+      "entitlements": "entitlements.mac.plist",
+      "entitlementsInherit": "entitlements.mac.plist",
+      "hardenedRuntime": false
+    }
+  }
+}

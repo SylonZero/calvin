@@ -9,6 +9,7 @@ voice-assistant/voice/.venv/
 
 # Node
 node_modules/
+dist/
 
 # Secrets / local env
 .env

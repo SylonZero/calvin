@@ -365,6 +365,14 @@ async function init() {
     const chip = e.target.closest('.chip')
     if (chip) sendUtterance(chip.dataset.text)
   })
+
+  // Desktop shell bridge: menu / CmdOrCtrl+Shift+V toggles voice.
+  if (window.codeplansDesktop?.onToggleVoice) {
+    window.codeplansDesktop.onToggleVoice(() => {
+      if (voiceConnected || voice?.isConnected) stopVoice()
+      else startVoice()
+    })
+  }
 }
 
 init()

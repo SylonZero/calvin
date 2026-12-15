@@ -60,6 +60,38 @@ cd voice
 
 Synthesizes an utterance with macOS `say`, streams it to the voice WebSocket in real time like the browser does, and reports the transcript, assistant result and TTS audio it gets back.
 
+## Desktop app (Electron)
+
+`desktop/` wraps the assistant as a desktop app (spec: *Desktop app — Electron shell wrapping the voice assistant* in CodePlans). The Electron main process owns the lifecycle of both sidecars — the Node orchestrator (run with Electron's embedded Node via `ELECTRON_RUN_AS_NODE=1`) and the Python speech service — waits for them to be healthy, then opens the existing UI in a BrowserWindow at `http://127.0.0.1:<nodePort>`.
+
+```bash
+cd desktop
+npm install          # electron + electron-builder (downloads the Electron binary once)
+npm start            # launches the app (spawns both sidecars itself — stop any dev servers on 4177/4180 first)
+npm run smoke        # --smoke-test: start → sidecars healthy → window loaded → SMOKE OK, exit 0
+npm run build        # electron-builder unsigned macOS .app → desktop/dist/
+```
+
+**Config** — `~/Library/Application Support/CodePlans Voice Assistant/config.json` (created on first launch, mode 0600; set `DESKTOP_CONFIG_DIR` to use another folder):
+
+```json
+{
+  "mcpUrl": "http://localhost:4123/api/mcp/mcp",
+  "apiKey": "",
+  "nodePort": 4177,
+  "voicePort": 4180,
+  "voiceEnabled": true
+}
+```
+
+- `apiKey` — a CodePlans API key (`cpk_…`). When set, the orchestrator exposes an **API key user** session in the user picker (`CODEPLANS_API_KEY` → `/api/config` + `/api/session`), so the app works against a real CodePlans instance without any demo keys file. Optional `userName` / `userEmail` set the display name.
+- `keysFile` — optional path to a demo keys file; in dev the local `codeplans-local/local-api-keys.json` is picked up automatically when it exists.
+- Menu → **Open config file** opens it in the default editor (restart the app after editing); **Open logs folder** opens `userData/logs/` (`orchestrator.log`, `voice.log`).
+- **Voice → Start / Stop Voice** (`CmdOrCtrl+Shift+V`) toggles the microphone from anywhere in the app.
+- If the speech service is unavailable the window still opens in text-only mode; if the orchestrator fails to start the app shows an error with the log tail.
+- Microphone permission: the shell allows `media` only for the local app origin; packaged builds declare `NSMicrophoneUsageDescription` and the audio-input entitlement (`desktop/entitlements.mac.plist`).
+- Packaging note: the packaged `.app` currently expects the speech service from `extraResources` (a PyInstaller bundle is the planned follow-up); dev mode uses `voice/.venv/bin/python`. Signing/notarization and auto-update are out of scope for iteration 3.
+
 ## Testing
 
 ```bash
@@ -110,6 +142,7 @@ voice-assistant/
     server.mjs            HTTP server + JSON API + static UI
   public/                 index.html, app.js, voice-client.js, pcm-worklet.js, styles.css
   voice/                  Python Pipecat speech service (server.py, requirements.txt, test_voice_e2e.py)
+  desktop/                Electron shell: main.mjs, preload.cjs, lib/config.mjs, lib/sidecars.mjs, entitlements.mac.plist
   demo/demo-script.json   test-first demo script / shot list
   scripts/run-demo.mjs    demo script runner / acceptance test
   tests/                  unit + local e2e tests
