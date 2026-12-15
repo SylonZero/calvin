@@ -1,0 +1,5 @@
+# Speech service — Pipecat local/laptop profile (Python 3.11)
+pipecat-ai[websocket,local-smart-turn,moonshine,mlx-whisper,kokoro]==1.18.0
+fastapi
+uvicorn[standard]
+httpx

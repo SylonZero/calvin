@@ -1,0 +1,238 @@
+/**
+ * Orchestrator — holds a session's context, routes an utterance to a skill,
+ * and returns what to say, what to show, and a trace of every CodePlans tool
+ * call made along the way.
+ */
+
+import { createContext, contextSummary, clearPending, setLens, setActiveProduct, setActiveAsset } from './context.mjs'
+import { parseIntent } from './intent-router.mjs'
+import * as nav from './skills/navigation.mjs'
+import * as work from './skills/my-work.mjs'
+import * as review from './skills/review.mjs'
+
+function previewResult(value) {
+  try {
+    if (value == null) return 'null'
+    if (Array.isArray(value)) return `[${value.length} item${value.length === 1 ? '' : 's'}] ${JSON.stringify(value[0] ?? null).slice(0, 120)}`
+    if (typeof value === 'object') {
+      if (value.title) return `${value.title}${value.version ? ' (v' + value.version + ')' : ''}`
+      const keys = Object.keys(value)
+      const small = ['total', 'state', 'decision', 'status'].filter((k) => k in value).map((k) => `${k}=${value[k]}`)
+      return small.length ? small.join(' ') : `{${keys.slice(0, 6).join(', ')}${keys.length > 6 ? ', …' : ''}}`
+    }
+    return String(value).slice(0, 140)
+  } catch {
+    return ''
+  }
+}
+
+export class Orchestrator {
+  constructor({ client, user = null, context = null } = {}) {
+    this.client = client
+    this.ctx = context || createContext({ user })
+    if (user && !this.ctx.user) this.ctx.user = user
+  }
+
+  reset() {
+    const user = this.ctx.user
+    const fresh = createContext({ user })
+    fresh.sessionId = this.ctx.sessionId
+    fresh.productsCache = this.ctx.productsCache
+    this.ctx = fresh
+  }
+
+  async handle(utterance) {
+    const toolCalls = []
+    const traced = {
+      callTool: async (name, args = {}) => {
+        const started = Date.now()
+        try {
+          const result = await this.client.callTool(name, args)
+          toolCalls.push({ name, args, ok: true, durationMs: Date.now() - started, summary: previewResult(result) })
+          return result
+        } catch (err) {
+          toolCalls.push({ name, args, ok: false, durationMs: Date.now() - started, summary: err?.message || String(err) })
+          throw err
+        }
+      },
+    }
+
+    const ctx = this.ctx
+    ctx.history.push({ role: 'user', text: utterance, at: new Date().toISOString() })
+    let intent = parseIntent(utterance, ctx)
+
+    // A new, unrelated command discards a pending confirmation so an old
+    // read-back can never be confirmed by an unrelated "yes" later.
+    if (ctx.pendingConfirmation && intent.intent !== 'confirm' && intent.intent !== 'cancel') {
+      clearPending(ctx)
+    }
+    if (ctx.awaitingNote && intent.intent !== 'provide_note' && intent.intent !== 'cancel') {
+      ctx.awaitingNote = null
+    }
+
+    let out
+    try {
+      out = await this.#dispatch(intent, traced, utterance)
+    } catch (err) {
+      const failed = toolCalls.find((t) => !t.ok)
+      out = {
+        speech: `Sorry, I hit an error${failed ? ` calling ${failed.name}` : ''}: ${err?.message || err}`,
+      }
+    }
+
+    ctx.history.push({ role: 'assistant', text: out.speech, at: new Date().toISOString() })
+    return {
+      utterance,
+      intent: intent.intent,
+      speech: out.speech,
+      detail: out.detail || null,
+      toolCalls,
+      state: contextSummary(ctx),
+      pending: Boolean(ctx.pendingConfirmation),
+    }
+  }
+
+  async #dispatch(intent, deps, utterance) {
+    const ctx = this.ctx
+    const { callTool } = deps
+    const args = intent.args || {}
+    const workDeps = { callTool }
+
+    switch (intent.intent) {
+      case 'empty':
+        return { speech: 'I did not catch that. Try "what needs me" or "switch to Codeplans API".' }
+      case 'help':
+        return {
+          speech: 'I can switch products and assets, summarize your My Work, walk your review queue, and record a review decision after you confirm. Try: "what\'s on my plate", "switch to Codeplans API", "open API Gateway", "review queue", "what\'s blocking", "tell me about the first one", "approve it".',
+          detail: [
+            'Examples:',
+            '  • what\'s on my plate · what needs me · what\'s in flight · what am I watching',
+            '  • switch to Codeplans API · open API Gateway · where am I · who owns this · what depends on this',
+            '  • review queue · what\'s blocking · catch up · look again · not yet requested',
+            '  • tell me about the first one · why is it ranked here',
+            '  • approve it · request changes because … · comment on it saying … · yes / no',
+            '  • switch to architect view · across all products · reset',
+          ].join('\n'),
+        }
+      case 'reset':
+        this.reset()
+        return { speech: 'Started a fresh session. Nothing is active — say "what\'s on my plate" or "switch to" a product.' }
+      case 'confirm':
+        return review.confirmPending(ctx, deps)
+      case 'cancel':
+        return review.cancelPending(ctx)
+      case 'switch_lens': {
+        if (ctx.lenses?.length && !ctx.lenses.includes(args.lens)) {
+          return { speech: `Your role does not have the ${work.lensLabel(args.lens)} lens. Available lenses: ${ctx.lenses.map(work.lensLabel).join(', ')}.` }
+        }
+        setLens(ctx, args.lens)
+        const res = await work.myWork(ctx, workDeps, { all: Boolean(ctx.lastWorkAll) })
+        return { speech: `Switched to the ${work.lensLabel(args.lens)} lens. ${res.speech}`, detail: res.detail }
+      }
+      case 'decide':
+        return review.prepareDecision(ctx, { decision: args.decision, note: args.note })
+      case 'provide_note':
+        return review.provideNote(ctx, { note: args.note, decision: args.decision })
+      case 'where_am_i':
+        return nav.whereAmI(ctx)
+      case 'list_products':
+        return nav.listProducts(ctx, deps)
+      case 'list_assets':
+        return nav.listAssets(ctx, deps)
+      case 'switch_product':
+        return nav.switchProduct(ctx, deps, { query: args.query })
+      case 'switch_asset':
+        return nav.switchAsset(ctx, deps, { query: args.query })
+      case 'who_owns':
+        return nav.whoOwns(ctx, deps, { query: args.query })
+      case 'dependencies':
+        return nav.dependencies(ctx, deps, { query: args.query })
+      case 'search':
+        return nav.searchAll(ctx, deps, { query: args.query })
+      case 'my_work':
+        return work.myWork(ctx, workDeps, { all: Boolean(args.all) })
+      case 'needs_you':
+        return work.needsYou(ctx, workDeps)
+      case 'in_flight':
+        return work.inFlight(ctx, workDeps)
+      case 'watching':
+        return work.watching(ctx, workDeps)
+      case 'panel':
+        return work.panel(ctx, workDeps, { panel: args.panel })
+      case 'review_queue':
+        return review.reviewQueue(ctx, deps, { all: Boolean(args.all) })
+      case 'review_section':
+        return review.reviewSection(ctx, deps, { section: args.section })
+      case 'explain_why':
+        return review.explainWhy(ctx)
+      case 'read_item':
+        return this.#readFromList(deps, args.index ?? 0)
+      case 'next_item':
+        return this.#readFromList(deps, (ctx.lastReadIndex ?? -1) + 1)
+      case 'read_focus':
+        return this.#readFocus(deps)
+      default: {
+        if (/^(hi|hello|hey|good morning|good afternoon|good evening)\b/i.test(String(utterance).trim())) {
+          const name = ctx.user?.name ? `, ${ctx.user.name.split(' ')[0]}` : ''
+          return { speech: `Hi${name}. Ask me "what's on my plate" or say "switch to" and a product name. Say "help" for everything I can do.` }
+        }
+        return {
+          speech: `I didn't understand "${String(utterance).trim()}". Say "help" to hear what I can do, or try "what needs me" or "review queue".`,
+        }
+      }
+    }
+  }
+
+  async #readFromList(deps, index) {
+    const ctx = this.ctx
+    const list = ctx.lastList
+    if (!list || !list.items?.length) {
+      return { speech: 'Nothing to open yet. Ask "what needs me", "review queue", or "list products" first.' }
+    }
+    const i = index === -1 ? list.items.length - 1 : index
+    const item = list.items[i]
+    if (!item) return { speech: `There is no item ${i + 1} in the list of ${list.items.length}.` }
+
+    if (list.kind === 'products') return nav.switchProduct(ctx, deps, { query: item.name })
+    if (list.kind === 'assets') return nav.switchAsset(ctx, deps, { query: item.name })
+
+    ctx.lastReadIndex = i
+    if (list.kind === 'search') {
+      if (item.subjectType === 'spec' || item.subjectType === 'code_plan') {
+        return review.readSubject(ctx, deps, { subject: { subjectType: item.subjectType, subjectId: item.subjectId }, item: { title: item.title } })
+      }
+      if (item.productId) {
+        const product = (ctx.productsCache?.products || []).find((p) => p.id === item.productId)
+        if (product) {
+          setActiveProduct(ctx, product)
+          if (item.assetId) {
+            const prod = await deps.callTool('get_product', { slug: product.slug })
+            const asset = (prod.assets || []).find((a) => a.id === item.assetId)
+            if (asset) {
+              setActiveAsset(ctx, asset)
+              return { speech: `Switched to ${product.name} and opened ${asset.name}.`, detail: nav.describeAsset(asset, product.name) }
+            }
+          }
+          return { speech: `Switched to ${product.name}.` }
+        }
+      }
+      return { speech: `"${item.title}" — ${item.subtitle || ''}` }
+    }
+    return review.readItem(ctx, deps, { index: i })
+  }
+
+  async #readFocus(deps) {
+    const ctx = this.ctx
+    if (ctx.focusReview) {
+      return review.readSubject(ctx, deps, {
+        subject: { subjectType: ctx.focusReview.subjectType, subjectId: ctx.focusReview.subjectId },
+        item: { title: ctx.focusReview.title, why: ctx.focusReview.why, section: ctx.focusReview.section, rank: ctx.focusReview.rank },
+      })
+    }
+    if (ctx.activeAsset) {
+      const asset = await deps.callTool('get_asset', { id: ctx.activeAsset.id })
+      return { speech: nav.describeAsset(asset, asset.productName), detail: `${asset.description || ''}\nRepo: ${asset.repositoryUrl || '—'}${asset.repoPath ? ' · ' + asset.repoPath : ''}` }
+    }
+    return { speech: 'Nothing is in focus. Open an asset, or say "review queue" and pick an item.' }
+  }
+}

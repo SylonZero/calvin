@@ -1,0 +1,263 @@
+/**
+ * Intent router — turns an utterance into a structured intent.
+ *
+ * Deterministic, offline, and testable. The vocabulary is deliberately broad
+ * (synonyms, filler words, "it"/"this" ellipsis) so voice utterances feel
+ * natural without needing an LLM in the loop for iteration 1. The orchestrator
+ * treats this as a pluggable classifier: swapping in an LLM later only has to
+ * return the same { intent, args } shape.
+ */
+
+import { pendingIsExpired } from './context.mjs'
+
+export const LENS_WORDS = {
+  developer: 'developer',
+  'code owner': 'code_owner',
+  codeowner: 'code_owner',
+  'code-owner': 'code_owner',
+  architect: 'architect',
+  'eng manager': 'eng_manager',
+  'engineering manager': 'eng_manager',
+  'eng_manager': 'eng_manager',
+  'manager': 'eng_manager',
+  admin: 'eng_manager',
+}
+
+export const REVIEW_SECTIONS = {
+  blocking: 'blocking',
+  'blocked': 'blocking',
+  'blocking others': 'blocking',
+  'look again': 'look_again',
+  'look_again': 'look_again',
+  'catch up': 'catch_up',
+  'catch_up': 'catch_up',
+  'catchup': 'catch_up',
+  'requested of me': 'requested',
+  'requested': 'requested',
+  'unrequested': 'unrequested',
+  'not yet requested': 'unrequested',
+  'optional': 'optional',
+}
+
+export const PANEL_WORDS = [
+  ['ownedAssets', /\b(my |owned )?assets\b|\bassets i own\b/],
+  ['staleDeliveries', /\bstale deliveries\b|\bstale\b/],
+  ['reviewQueue', /\breview queue\b/],
+  ['coordination', /\bcoordination\b/],
+  ['unlinkedSpecs', /\bunlinked specs?\b/],
+  ['plansAtRisk', /\bplans? at risk\b|\bat[- ]risk plans?\b/],
+  ['releaseReadiness', /\brelease readiness\b|\brelease ready\b/],
+  ['mergedNotShipped', /\bmerged not shipped\b|\bmerged,? not shipped\b/],
+]
+
+const ORDINALS = {
+  first: 0, '1st': 0, one: 0, top: 0,
+  second: 1, '2nd': 1, two: 1,
+  third: 2, '3rd': 2, three: 2,
+  fourth: 3, '4th': 3, four: 3,
+  fifth: 4, '5th': 4, five: 4,
+  sixth: 5, '6th': 5, six: 5,
+  seventh: 6, '7th': 6, seven: 6,
+  eighth: 7, '8th': 7, eight: 7,
+  ninth: 8, '9th': 8, nine: 8,
+  tenth: 9, '10th': 9, ten: 9,
+  last: -1,
+}
+
+export function normalize(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[’']/g, '')
+    .replace(/[^a-z0-9\s_-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function matchOrdinal(norm) {
+  const m = norm.match(/\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|1st|2nd|3rd|4th|5th|6th|7th|8th|9th|10th|one|two|three|four|five|six|seven|eight|nine|ten)\b/)
+  if (m) return ORDINALS[m[1]]
+  const n = norm.match(/\b(?:number|item|number\s*|#)\s*(\d{1,2})\b/)
+  if (n) return Number(n[1]) - 1
+  return null
+}
+
+function matchLens(norm) {
+  for (const [word, lens] of Object.entries(LENS_WORDS)) {
+    const re = new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`)
+    if (re.test(norm)) return lens
+  }
+  return null
+}
+
+const AFFIRMATIVE = /^(yes|yeah|yep|yup|ya|confirm|confirmed|correct|affirmative|do it|go ahead|go for it|proceed|sure|ok|okay|please do|i confirm)\b/
+const NEGATIVE = /^(no|nope|nah|cancel|stop|abort|dont|do not|never mind|nevermind|forget it|not now)\b/
+
+/**
+ * @param {string} text
+ * @param {object} ctx session context
+ * @returns {{ intent: string, args: object }}
+ */
+export function parseIntent(text, ctx = {}) {
+  const raw = String(text || '').trim()
+  const norm = normalize(raw)
+  if (!norm) return { intent: 'empty', args: {} }
+
+  // --- Confirmation gate: an explicit yes/no while a confirmation is pending ---
+  const pending = ctx.pendingConfirmation
+  const pendingLive = pending && !pendingIsExpired(pending)
+  if (pendingLive) {
+    if (AFFIRMATIVE.test(norm)) return { intent: 'confirm', args: {} }
+    if (NEGATIVE.test(norm)) return { intent: 'cancel', args: {} }
+  }
+
+  // --- Global commands ---
+  if (/^(help|what can you do|what can i say|commands|options)\b/.test(norm)) return { intent: 'help', args: {} }
+  if (/^(reset|start over|restart|clear session|reset session|new session|sign out|log out)\b/.test(norm)) {
+    return { intent: 'reset', args: {} }
+  }
+  if (/^(cancel|never mind|nevermind|forget it|stop)\b/.test(norm)) return { intent: 'cancel', args: {} }
+
+  // --- Waiting for a note (changes requested / comment) ---
+  if (ctx.awaitingNote) {
+    const note = extractNote(raw)
+    if (note) return { intent: 'provide_note', args: { note, decision: ctx.awaitingNote.decision } }
+  }
+
+  // --- Lens switching ---
+  if (
+    /\b(switch|change|use|show|view|be in|as|give me|put me in)\b.*\b(view|lens|mode|perspective)\b/.test(norm) ||
+    /\b(architect|developer|code owner|codeowner|eng manager|engineering manager|admin)\s+(view|lens|mode|perspective)\b/.test(norm) ||
+    /^(i am|im|as)\s+(an?\s+)?(architect|developer|code owner|eng manager|engineering manager|admin)\b/.test(norm)
+  ) {
+    const lens = matchLens(norm)
+    if (lens) return { intent: 'switch_lens', args: { lens } }
+  }
+
+  // --- Review decisions (action intents; gated by confirmation later) ---
+  if (/\b(request changes|requested changes|changes requested|changes_requested|needs changes|needs work|ask for changes|send it back)\b/.test(norm)) {
+    return { intent: 'decide', args: { decision: 'changes_requested', note: extractNote(raw) } }
+  }
+  if (/\b(decline|reject|veto)\b/.test(norm)) {
+    return { intent: 'decide', args: { decision: 'changes_requested', note: extractNote(raw) } }
+  }
+  if (/\b(comment|add a note|leave a note)\b/.test(norm) && /\b(on it|on this|for it|for this|review|spec|plan)\b/.test(norm)) {
+    return { intent: 'decide', args: { decision: 'commented', note: extractNote(raw) } }
+  }
+  if (/\b(approve|approves|approved|ratify|ratified|sign off|signoff|looks good|lgtm)\b/.test(norm)) {
+    // "approved" / "approvals" inside a query about status shouldn't record anything
+    if (/\b(what|which|show|list|how many|status|who)\b.*\b(approved|approvals?)\b/.test(norm) && !/^(approve|ratify|i approve|sign off|lgtm|looks good)/.test(norm)) {
+      return { intent: 'search', args: { query: raw.replace(/^(show|list|what|which|how many|find|search)( me| for)?/i, '').trim() } }
+    }
+    return { intent: 'decide', args: { decision: 'approved', note: extractNote(raw) } }
+  }
+
+  // --- Navigation / context ---
+  if (/\b(where am i|what am i looking at|what.s my context|current context|what.s active|what am i viewing|which product am i in|what product am i on)\b/.test(norm)) {
+    return { intent: 'where_am_i', args: {} }
+  }
+  if (/^(list|show|what|which)?\s*(are )?(my |the |all )?products\b/.test(norm) && !/\bswitch|\bopen|\bgo to/.test(norm)) {
+    return { intent: 'list_products', args: {} }
+  }
+  if (/^(list|show|what|which)?\s*(are )?(the )?(assets|components)\b/.test(norm)) {
+    return { intent: 'list_assets', args: {} }
+  }
+
+  const switchTo = norm.match(/\b(?:switch|change|go|move|take me|jump)\s+(?:to\s+)?(?:the\s+)?(?:product\s+)?(.+)/)
+  if (switchTo) {
+    const target = switchTo[1].replace(/\b(product|please)\b/g, '').trim()
+    if (/\basset\b/.test(norm)) {
+      return { intent: 'switch_asset', args: { query: switchTo[1].replace(/\b(asset|please)\b/g, '').trim() } }
+    }
+    return { intent: 'switch_product', args: { query: target } }
+  }
+
+  if (/\bopen\s+(?:the\s+)?(?:asset\s+)?(.+)/.test(norm)) {
+    const m = norm.match(/\bopen\s+(?:the\s+)?(?:asset\s+)?(.+)/)
+    const target = m[1].replace(/\b(asset|please|for me)\b/g, '').trim()
+    if (/^(it|this|that|this one|that one)$/.test(target)) return { intent: 'read_focus', args: {} }
+    if (/^(first|second|third|fourth|fifth|last|top|number \d+|the (first|second|third|fourth|fifth|last|top) one?)$/.test(target)) {
+      return { intent: 'read_item', args: { index: matchOrdinal(target) } }
+    }
+    return { intent: 'switch_asset', args: { query: target } }
+  }
+
+  if (/\bwho owns\b/.test(norm)) {
+    const m = norm.match(/\bwho owns\s+(?:the\s+)?(?:asset\s+)?(.+)/)
+    const target = m && !/^(this|it|that|this asset|that asset)$/.test(m[1].trim()) ? m[1].replace(/\b(asset|please)\b/g, '').trim() : null
+    return { intent: 'who_owns', args: { query: target } }
+  }
+  if (/\bwhat depends on\b|\bdependencies of\b|\bwhat does\b.*\bdepend on\b/.test(norm)) {
+    const m = norm.match(/\b(?:what depends on|dependencies of|what does)\s+(?:the\s+)?(.+?)(?:\s+depend on)?$/)
+    const target = m && !/^(this|it|that|this asset|that asset)$/.test(m[1].trim()) ? m[1].replace(/\b(asset|please)\b/g, '').trim() : null
+    return { intent: 'dependencies', args: { query: target } }
+  }
+
+  if (/^(search|find|look up|look for)\b/.test(norm)) {
+    const q = raw.replace(/^(search( for)?|find|look up|look for)\s+/i, '').trim()
+    return { intent: 'search', args: { query: q } }
+  }
+
+  // --- My Work & review queue ---
+  const allScope = /\b(across all products|all products|every product|all my products|entire workspace|workspace wide|workspace-wide)\b/.test(norm)
+  if (/\b(my work|on my plate|what.s on my plate|what do i have|what.s waiting on me|what is waiting on me|what.s on my desk|my queue|what.s new for me|catch me up|what.s on my todo|my tasks)\b/.test(norm)) {
+    return { intent: 'my_work', args: { all: allScope } }
+  }
+  if (/\b(what needs me|what needs my attention|what needs attention|what.s next|walk me through|what needs a decision|what.s blocking me|needs you|needs me)\b/.test(norm)) {
+    return { intent: 'needs_you', args: {} }
+  }
+  if (/\b(in flight|in-flight|what am i working on|what.s in progress|active plans|what am i carrying|what am i building)\b/.test(norm)) {
+    return { intent: 'in_flight', args: {} }
+  }
+  if (/\b(watching|what am i watching|what am i following|followed|following)\b/.test(norm)) {
+    return { intent: 'watching', args: {} }
+  }
+
+  // Review queue sections (check before the generic "review queue" summary)
+  if (/\b(what.s blocking|what is blocking|blocking|blocking others|blocked)\b/.test(norm) && !/\bplans? at risk\b/.test(norm)) {
+    return { intent: 'review_section', args: { section: 'blocking' } }
+  }
+  if (/\b(look again|changed since i decided|went stale|stale approval)\b/.test(norm)) {
+    return { intent: 'review_section', args: { section: 'look_again' } }
+  }
+  if (/\b(catch up|catch_up|ratify|ratification)\b/.test(norm)) {
+    return { intent: 'review_section', args: { section: 'catch_up' } }
+  }
+  if (/\b(requested of me|requested of you|requests? for me|requested reviews?)\b/.test(norm)) {
+    return { intent: 'review_section', args: { section: 'requested' } }
+  }
+  if (/\b(unrequested|not yet requested|no review yet)\b/.test(norm)) {
+    return { intent: 'review_section', args: { section: 'unrequested' } }
+  }
+  if (/\b(optional reviews?|optional)\b/.test(norm) && /\breview/.test(norm)) {
+    return { intent: 'review_section', args: { section: 'optional' } }
+  }
+  if (/\b(review queue|my reviews|show (me )?reviews|what reviews|reviews? waiting|pending reviews?|reviews? to give|reviews?)\b/.test(norm)) {
+    return { intent: 'review_queue', args: { all: allScope } }
+  }
+
+  // Lens panels
+  for (const [panel, re] of PANEL_WORDS) {
+    if (re.test(norm)) return { intent: 'panel', args: { panel } }
+  }
+
+  // --- Selection / reading from the last list ---
+  if (/^(next|next one|the next one|continue)\b/.test(norm)) return { intent: 'next_item', args: {} }
+  if (/\b(tell me about|read|explain|details? (for|on|about)|describe|open|look at|show me|what about)\b/.test(norm)) {
+    const idx = matchOrdinal(norm)
+    if (idx !== null) return { intent: 'read_item', args: { index: idx } }
+    if (/\b(tell me about|read|explain|describe|look at)\s+(it|this|that|this one|that one)\b/.test(norm)) return { intent: 'read_focus', args: {} }
+  }
+  const bareOrdinal = norm.match(/^(?:the\s+)?(?:number\s*)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|top|1|2|3|4|5|6|7|8|9|10)(?:\s+one)?$/)
+  if (bareOrdinal) return { intent: 'read_item', args: { index: matchOrdinal(norm) } }
+  if (/\bwhy (is )?(it|this|that) (ranked|here|first|so high)\b|\bwhy\b.*\brank/.test(norm)) return { intent: 'explain_why', args: {} }
+
+  return { intent: 'unknown', args: { text: raw } }
+}
+
+/** Extract an optional note: `note: ...`, `because ...`, `saying ...`. */
+export function extractNote(raw) {
+  const text = String(raw || '').trim()
+  const m = text.match(/\b(?:note|because|saying|with note|saying that)\s*[:\-]?\s*(.+)$/i)
+  if (m && m[1].trim().length > 0) return m[1].trim()
+  return null
+}

@@ -1,0 +1,23 @@
+# Local CodePlans test instance (separate clone; holds local SQLite DB, dev keys, venv)
+codeplans-local/
+
+# Python virtualenvs and caches
+.venv/
+voice-assistant/voice/.venv/
+**/__pycache__/
+*.pyc
+
+# Node
+node_modules/
+
+# Secrets / local env
+.env
+.env.local
+local-api-keys.json
+
+# Runtime and test artefacts
+*.log
+*.pcm
+*.aiff
+*.wav
+.DS_Store

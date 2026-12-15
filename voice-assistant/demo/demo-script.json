@@ -1,0 +1,220 @@
+{
+  "title": "CodePlans Voice Assistant — iteration 1 demo script",
+  "description": "Test-first demo script. Each beat is a spoken utterance, the CodePlans tool calls it should make, and what the assistant should say. Run it against the local seeded CodePlans instance (http://localhost:4123) to acceptance-test iteration 1. The same beats are the shot list for the recorded buildathon demo video.",
+  "reset": "Stop the local server, delete codeplans-local/data/codeplans.db*, re-run pnpm db:migrate && pnpm db:seed && pnpm db:seed-demo, restart PORT=4123 pnpm dev, and re-run the mint-keys script. The approve beat consumes the blocking review, so a fresh seed is needed before re-running the full script.",
+  "sessions": [
+    {
+      "id": "alex-guardrails",
+      "title": "Alex Chen — safety guardrails (no mutation recorded)",
+      "user": "Alex Chen (Owner, architect, eng manager)",
+      "description": "Shows the confirmation gate: a change request needs a note, is read back, and is cancelled with 'no'. Nothing is recorded.",
+      "beats": [
+        {
+          "id": "G1",
+          "title": "Review queue summary",
+          "say": "Review queue",
+          "expect": { "intent": "review_queue", "tools": ["get_review_queue"], "speechIncludes": ["review queue", "blocking", "API Gateway v2 contract"] }
+        },
+        {
+          "id": "G2",
+          "title": "Drill into blocking",
+          "say": "What's blocking?",
+          "expect": { "intent": "review_section", "tools": ["get_review_queue"], "speechIncludes": ["blocking", "API Gateway v2 contract", "version 2"] }
+        },
+        {
+          "id": "G3",
+          "title": "Read the top blocking item",
+          "say": "Tell me about the first one",
+          "expect": { "intent": "read_item", "tools": ["get_spec", "get_review"], "speechIncludes": ["API Gateway v2 contract", "version 2", "You can decide"] }
+        },
+        {
+          "id": "G4",
+          "title": "Request changes asks for the required note",
+          "say": "Request changes",
+          "expect": { "intent": "decide", "speechIncludes": ["What note"], "pending": false }
+        },
+        {
+          "id": "G5",
+          "title": "Provide the note → read-back, nothing recorded yet",
+          "say": "Because the v1 sunset window is too short",
+          "expect": { "intent": "provide_note", "speechIncludes": ["Confirm", "Request changes", "v1 sunset window is too short", "agent-recorded"], "pending": true, "tools": [] }
+        },
+        {
+          "id": "G6",
+          "title": "Cancel with 'no' — nothing is recorded",
+          "say": "No",
+          "expect": { "intent": "cancel", "speechIncludes": ["Cancelled", "Nothing was recorded"], "pending": false, "tools": [] }
+        },
+        {
+          "id": "G7",
+          "title": "The review is still waiting after cancel",
+          "say": "What needs me?",
+          "expect": { "intent": "needs_you", "tools": ["get_my_work"], "speechIncludes": ["Review API Gateway v2 contract"] }
+        }
+      ]
+    },
+    {
+      "id": "alex",
+      "title": "Alex Chen — owner, architect (api), eng manager of Platform",
+      "user": "Alex Chen (Owner, architect, eng manager)",
+      "description": "The primary presenter flow: My Work, product/asset switching, review queue, read, approve with read-back and confirmation.",
+      "beats": [
+        {
+          "id": "A1",
+          "title": "My Work summary across all products",
+          "say": "What's on my plate?",
+          "expect": { "intent": "my_work", "tools": ["get_my_work"], "speechIncludes": ["My Work", "eng manager", "need"] }
+        },
+        {
+          "id": "A2",
+          "title": "Switch product by voice",
+          "say": "Switch to Codeplans API",
+          "expect": { "intent": "switch_product", "tools": ["list_products"], "speechIncludes": ["Switched to Codeplans API"], "state": { "product": "Codeplans API" } }
+        },
+        {
+          "id": "A3",
+          "title": "My Work is now scoped to the active product",
+          "say": "What's on my plate?",
+          "expect": { "intent": "my_work", "tools": ["get_my_work"], "speechIncludes": ["in Codeplans API"], "toolsArgs": { "get_my_work": "productId" } }
+        },
+        {
+          "id": "A4",
+          "title": "Open an asset by voice",
+          "say": "Open API Gateway",
+          "expect": { "intent": "switch_asset", "tools": ["get_product"], "speechIncludes": ["Opened", "API Gateway", "Sarah Kim"], "state": { "asset": "API Gateway" } }
+        },
+        {
+          "id": "A5",
+          "title": "Who owns this asset",
+          "say": "Who owns this?",
+          "expect": { "intent": "who_owns", "tools": ["get_asset", "list_product_people"], "speechIncludes": ["API Gateway", "Sarah Kim"] }
+        },
+        {
+          "id": "A6",
+          "title": "What depends on this asset",
+          "say": "What depends on this?",
+          "expect": { "intent": "dependencies", "tools": ["get_asset"], "speechIncludes": ["API Gateway"] }
+        },
+        {
+          "id": "A7",
+          "title": "Where am I? (session context)",
+          "say": "Where am I?",
+          "expect": { "intent": "where_am_i", "speechIncludes": ["Alex Chen", "Codeplans API", "API Gateway"] }
+        },
+        {
+          "id": "A8",
+          "title": "What needs me — walk the queue",
+          "say": "What needs me?",
+          "expect": { "intent": "needs_you", "tools": ["get_my_work"], "speechIncludes": ["Review API Gateway v2 contract"] }
+        },
+        {
+          "id": "A9",
+          "title": "Review queue summary for the active product",
+          "say": "Review queue",
+          "expect": { "intent": "review_queue", "tools": ["get_review_queue"], "speechIncludes": ["review queue", "blocking"] }
+        },
+        {
+          "id": "A10",
+          "title": "Drill into blocking",
+          "say": "What's blocking?",
+          "expect": { "intent": "review_section", "tools": ["get_review_queue"], "speechIncludes": ["API Gateway v2 contract", "last required reviewer", "overdue"] }
+        },
+        {
+          "id": "A11",
+          "title": "Read the subject",
+          "say": "Tell me about the first one",
+          "expect": { "intent": "read_item", "tools": ["get_spec", "get_review"], "speechIncludes": ["API Gateway v2 contract", "version 2", "You can decide"] }
+        },
+        {
+          "id": "A12",
+          "title": "Why is it ranked here",
+          "say": "Why is it ranked here?",
+          "expect": { "intent": "explain_why", "speechIncludes": ["last required reviewer", "overdue"] }
+        },
+        {
+          "id": "A13",
+          "title": "Ask to approve — read-back, nothing recorded yet",
+          "say": "Approve it",
+          "expect": { "intent": "decide", "speechIncludes": ["Confirm", "Approve", "API Gateway v2 contract", "version 2", "agent-recorded", "Say yes"], "pending": true, "tools": [] }
+        },
+        {
+          "id": "A14",
+          "title": "Confirm — record the decision",
+          "say": "Yes",
+          "expect": { "intent": "confirm", "tools": ["decide_review"], "speechIncludes": ["Recorded", "API Gateway v2 contract", "approved"], "pending": false, "mutates": true }
+        },
+        {
+          "id": "A15",
+          "title": "The queue reflects the recorded decision",
+          "drySkip": true,
+          "say": "What needs me?",
+          "expect": { "intent": "needs_you", "tools": ["get_my_work"], "speechExcludes": ["Review API Gateway v2 contract"] }
+        }
+      ]
+    },
+    {
+      "id": "mike",
+      "title": "Mike Jones — contributor, code owner of Web Application and UI Component Library",
+      "user": "Mike Jones (Contributor, code owner)",
+      "description": "Shows the role-aware lens: Mike's default lens is code owner, and he has no architect lens.",
+      "beats": [
+        {
+          "id": "M1",
+          "title": "My Work in Mike's default lens",
+          "say": "What's on my plate?",
+          "expect": { "intent": "my_work", "tools": ["get_my_work"], "speechIncludes": ["code owner lens", "default"] }
+        },
+        {
+          "id": "M2",
+          "title": "What needs Mike",
+          "say": "What needs me?",
+          "expect": { "intent": "needs_you", "tools": ["get_my_work"], "speechIncludes": ["Review Real-time Collaboration"] }
+        },
+        {
+          "id": "M3",
+          "title": "Mike's review queue",
+          "say": "Review queue",
+          "expect": { "intent": "review_queue", "tools": ["get_review_queue"], "speechIncludes": ["review queue"] }
+        },
+        {
+          "id": "M4",
+          "title": "Architect lens is refused for Mike",
+          "say": "Switch to architect view",
+          "expect": { "intent": "switch_lens", "speechIncludes": ["does not have the architect lens"] }
+        }
+      ]
+    },
+    {
+      "id": "lisa",
+      "title": "Lisa Wang — architect of Platform, eng manager of Mobile, code owner",
+      "user": "Lisa Wang (Architect, eng manager, code owner)",
+      "description": "Shows the architect/eng-manager lens panels: needs you, in flight, plans at risk.",
+      "beats": [
+        {
+          "id": "L1",
+          "title": "What needs Lisa",
+          "say": "What needs me?",
+          "expect": { "intent": "needs_you", "tools": ["get_my_work"], "speechIncludes": ["Add evidence"] }
+        },
+        {
+          "id": "L2",
+          "title": "What's in flight",
+          "say": "What's in flight?",
+          "expect": { "intent": "in_flight", "tools": ["get_my_work"], "speechIncludes": ["in flight"] }
+        },
+        {
+          "id": "L3",
+          "title": "Plans at risk panel",
+          "say": "Plans at risk",
+          "expect": { "intent": "panel", "tools": ["get_my_work"], "speechIncludes": ["plans at risk", "overdue"] }
+        },
+        {
+          "id": "L4",
+          "title": "Owned assets panel",
+          "say": "My owned assets",
+          "expect": { "intent": "panel", "tools": ["get_my_work"], "speechIncludes": ["owned assets"] }
+        }
+      ]
+    }
+  ]
+}

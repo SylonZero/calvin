@@ -1,0 +1,106 @@
+/**
+ * Session context — who is speaking, which lens they are in, which product and
+ * asset they are focused on, the list most recently spoken (for "the first
+ * one"), the review subject in focus, and any pending confirmation.
+ */
+
+const DEFAULT_CONFIRMATION_TTL_MS = 120_000
+
+export function createContext({ user = null } = {}) {
+  return {
+    sessionId: null,
+    user, // { name, email, userId }
+    lens: null, // null = use the lens CodePlans returned as defaultLens
+    lenses: [],
+    defaultLens: null,
+    activeProduct: null, // { id, name, slug, description }
+    activeAsset: null, // { id, name, productId, ... }
+    lastList: null, // { kind: 'needsYou'|'reviewQueue'|'reviewSection'|'assets'|'products'|'panel', items: [] }
+    focusReview: null, // { subjectType, subjectId, title, version, reviewId, canDecide, canRatify, productName, why }
+    pendingConfirmation: null, // { kind:'review_decision', decision, note, reviewId, subjectType, subjectId, title, version, readback, expiresAt }
+    awaitingNote: null, // { decision } — waiting for the note for a changes_requested / commented decision
+    productsCache: null, // { at, products }
+    lastWork: null, // last get_my_work result
+    lastReviewSummary: null,
+    history: [],
+  }
+}
+
+export function setActiveProduct(ctx, product) {
+  const changed = ctx.activeProduct?.id !== product?.id
+  ctx.activeProduct = product
+    ? { id: product.id, name: product.name, slug: product.slug, description: product.description }
+    : null
+  if (changed) ctx.activeAsset = null
+}
+
+export function setActiveAsset(ctx, asset) {
+  ctx.activeAsset = asset
+    ? { id: asset.id, name: asset.name, productId: asset.productId, type: asset.type }
+    : null
+}
+
+export function setLens(ctx, lens) {
+  ctx.lens = lens || null
+}
+
+export function effectiveLens(ctx) {
+  return ctx.lens || ctx.defaultLens || 'developer'
+}
+
+export function pendingIsExpired(pending, now = Date.now()) {
+  return !pending || now > pending.expiresAt
+}
+
+export function createPendingConfirmation({
+  decision,
+  note = null,
+  reviewId = null,
+  subjectType,
+  subjectId,
+  title,
+  version,
+  readback,
+  ttlMs = DEFAULT_CONFIRMATION_TTL_MS,
+  now = Date.now(),
+}) {
+  return {
+    kind: 'review_decision',
+    decision,
+    note,
+    reviewId,
+    subjectType,
+    subjectId,
+    title,
+    version,
+    readback,
+    createdAt: now,
+    expiresAt: now + ttlMs,
+  }
+}
+
+export function clearPending(ctx) {
+  ctx.pendingConfirmation = null
+}
+
+export function contextSummary(ctx) {
+  return {
+    user: ctx.user,
+    lens: effectiveLens(ctx),
+    lenses: ctx.lenses,
+    defaultLens: ctx.defaultLens,
+    product: ctx.activeProduct,
+    asset: ctx.activeAsset,
+    focus: ctx.focusReview
+      ? { title: ctx.focusReview.title, subjectType: ctx.focusReview.subjectType, version: ctx.focusReview.version }
+      : null,
+    pendingConfirmation: ctx.pendingConfirmation
+      ? {
+          title: ctx.pendingConfirmation.title,
+          decision: ctx.pendingConfirmation.decision,
+          version: ctx.pendingConfirmation.version,
+          expiresAt: ctx.pendingConfirmation.expiresAt,
+        }
+      : null,
+  }
+}

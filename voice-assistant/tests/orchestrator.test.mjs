@@ -1,0 +1,256 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { Orchestrator } from '../src/orchestrator.mjs'
+
+const PRODUCTS = [
+  { id: 'p-api', name: 'Codeplans API', slug: 'codeplans-api', description: 'Backend API services', assetCount: 4, activePlanCount: 2, specCount: 1, workItemCount: 4 },
+  { id: 'p-web', name: 'Codeplans Platform', slug: 'codeplans-platform', description: 'Core web app', assetCount: 8, activePlanCount: 3, specCount: 3, workItemCount: 12 },
+]
+
+const ASSETS = [
+  { id: 'a-gw', productId: 'p-api', name: 'API Gateway', type: 'service', layer: 'edge', owners: [{ name: 'Sarah Kim' }], health: 'healthy', techDebtScore: 18, openDebtCount: 1, dependencies: [], description: 'Public-facing API gateway' },
+  { id: 'a-worker', productId: 'p-api', name: 'Worker Service', type: 'service', owners: [], health: 'healthy', techDebtScore: 22, dependencies: [] },
+]
+
+const NEEDS_YOU = [
+  { key: 'review:r1', kind: 'review', verb: 'Review', title: 'API Gateway v2 contract', detail: 'Spec · requested by Sarah Kim · required', reason: 'architect', productName: 'Codeplans API', urgent: true, lenses: ['architect'], section: 'blocking', rank: 1, url: '/specs/s1#review' },
+  { key: 'triage:w1', kind: 'triage', verb: 'Triage', title: 'Export plans to CSV', detail: 'feature · low · no owner or plan', reason: 'eng_manager', productName: 'Codeplans Platform', urgent: false, lenses: ['eng_manager'], url: '/work-items?item=w1' },
+]
+
+const RQ_ROW = {
+  key: 'review:r1', subjectType: 'spec', subjectId: 's1', title: 'API Gateway v2 contract', productId: 'p-api', product: 'Codeplans API',
+  section: 'blocking', verb: 'Review', reason: 'architect', lenses: ['architect'], why: ['last required reviewer', 'overdue'], effort: 'small',
+  reviewId: 'r1', reviewState: 'open', version: 2, deliveryState: 'in_flight', canDecide: true, canRatify: true, rank: 1,
+}
+
+const RQ_SUMMARY = {
+  total: 1, totals: { spec: 1, code_plan: 0 },
+  sections: [
+    { section: 'blocking', label: 'Blocking others', count: 1, top: 'API Gateway v2 contract' },
+    { section: 'look_again', label: 'Look again', count: 0, top: null },
+    { section: 'catch_up', label: 'Catch up', count: 0, top: null },
+  ],
+  next: [RQ_ROW],
+  suggestedPass: [{ section: 'blocking', count: 1 }],
+}
+
+const SPEC = { id: 's1', title: 'API Gateway v2 contract', body: '## Versioning\n\nAll routes move under `/v2`. `/v1` stays for 12 months.', version: 2, status: 'in_review', specType: 'api', productName: 'Codeplans API' }
+
+function makeClient({ canDecide = true, canRatify = true, decided = false } = {}) {
+  const calls = []
+  const client = {
+    calls,
+    async callTool(name, args = {}) {
+      calls.push({ name, args })
+      switch (name) {
+        case 'list_products':
+          return PRODUCTS
+        case 'get_product':
+          return { ...PRODUCTS.find((p) => p.slug === args.slug), assets: ASSETS, dependencies: [] }
+        case 'get_asset':
+          return { ...ASSETS[0], productName: 'Codeplans API', dependencyEdges: [{ direction: 'upstream', assetName: 'Auth Service' }, { direction: 'downstream', assetName: 'Mobile BFF' }] }
+        case 'list_product_people':
+          return { members: [{ name: 'Alex Chen', responsibility: 'architect', area: 'api' }, { name: 'Sarah Kim', responsibility: 'eng_manager', area: null }], codeOwners: [{ name: 'Sarah Kim', assets: [{ name: 'API Gateway' }] }] }
+        case 'get_my_work':
+          return {
+            lenses: ['developer', 'code_owner', 'architect', 'eng_manager'],
+            defaultLens: 'eng_manager',
+            needsYou: decided ? NEEDS_YOU.filter((n) => n.kind !== 'review') : NEEDS_YOU,
+            inFlight: { taskGroups: [], plans: [], specs: [] },
+            watching: [],
+            panels: { ownedAssets: [], staleDeliveries: [], reviewQueue: [], coordination: [], unlinkedSpecs: [], plansAtRisk: [], releaseReadiness: [], mergedNotShipped: [] },
+          }
+        case 'get_review_queue':
+          if (args.section) return { items: decided ? [] : [RQ_ROW], total: decided ? 0 : 1 }
+          return RQ_SUMMARY
+        case 'get_spec':
+          return SPEC
+        case 'get_review':
+          return {
+            current: decided ? null : { id: 'r1', subjectVersion: 2, state: 'open', requestedByName: 'Sarah Kim', dueAt: '2026-10-03', note: 'Mainly want eyes on the v1 sunset window.' },
+            viewer: { canDecide, canRatify },
+          }
+        case 'decide_review':
+          return { state: args.decision, decision: args.decision }
+        default:
+          throw new Error(`Unexpected tool in fake client: ${name}`)
+      }
+    },
+  }
+  return client
+}
+
+const USER = { name: 'Alex Chen', email: 'alex.chen@codeplans.local', role: 'Owner, architect, eng manager' }
+
+async function walkToRead(o) {
+  await o.handle('Review queue')
+  await o.handle("What's blocking?")
+  return o.handle('Tell me about the first one')
+}
+
+test('my work summary calls get_my_work and reports bands', async () => {
+  const client = makeClient()
+  const o = new Orchestrator({ client, user: USER })
+  const res = await o.handle("What's on my plate?")
+  assert.equal(res.intent, 'my_work')
+  assert.deepEqual(res.toolCalls.map((c) => c.name), ['get_my_work'])
+  assert.match(res.speech, /My Work across all products/)
+  assert.match(res.speech, /2 things need you/)
+  assert.match(res.detail, /NEEDS YOU \(2\)/)
+})
+
+test('switch product then open asset updates session context', async () => {
+  const client = makeClient()
+  const o = new Orchestrator({ client, user: USER })
+  let res = await o.handle('Switch to Codeplans API')
+  assert.equal(res.intent, 'switch_product')
+  assert.equal(res.state.product.name, 'Codeplans API')
+
+  res = await o.handle('Open API Gateway')
+  assert.equal(res.intent, 'switch_asset')
+  assert.equal(res.state.asset.name, 'API Gateway')
+  assert.match(res.speech, /Opened API Gateway/)
+  assert.match(res.speech, /Sarah Kim/)
+
+  res = await o.handle('Where am I?')
+  assert.match(res.speech, /Codeplans API/)
+  assert.match(res.speech, /API Gateway/)
+
+  res = await o.handle('What depends on this?')
+  assert.match(res.speech, /depends on Auth Service/)
+  assert.match(res.speech, /depended on by Mobile BFF/)
+})
+
+test('ambiguous product names are clarified, then selectable by ordinal', async () => {
+  const client = makeClient()
+  const o = new Orchestrator({ client, user: USER })
+  let res = await o.handle('Switch to Codeplans')
+  assert.match(res.speech, /found 2 products/)
+  assert.equal(res.state.product, null)
+  res = await o.handle('The first one')
+  assert.equal(res.state.product.name, 'Codeplans API')
+})
+
+test('review queue → blocking → read → approve needs confirmation → yes records decide_review', async () => {
+  const client = makeClient()
+  const o = new Orchestrator({ client, user: USER })
+
+  let res = await o.handle('Review queue')
+  assert.equal(res.intent, 'review_queue')
+  assert.match(res.speech, /review queue has 1 item/)
+  assert.match(res.speech, /blocking/)
+
+  res = await o.handle("What's blocking?")
+  assert.match(res.speech, /API Gateway v2 contract/)
+  assert.match(res.speech, /last required reviewer/)
+
+  res = await walkToRead(o)
+  assert.equal(res.intent, 'read_item')
+  assert.match(res.speech, /API Gateway v2 contract, a spec at version 2/)
+  assert.match(res.speech, /You can decide this one/)
+  assert.deepEqual(res.toolCalls.map((c) => c.name), ['get_spec', 'get_review'])
+
+  res = await o.handle('Approve it')
+  assert.equal(res.intent, 'decide')
+  assert.equal(res.pending, true)
+  assert.match(res.speech, /Confirm: Approve "API Gateway v2 contract" — spec, version 2/)
+  assert.match(res.speech, /agent-recorded/)
+  assert.equal(client.calls.some((c) => c.name === 'decide_review'), false, 'must not mutate before confirmation')
+
+  res = await o.handle('Yes')
+  assert.equal(res.intent, 'confirm')
+  assert.equal(res.pending, false)
+  assert.match(res.speech, /Recorded\. "API Gateway v2 contract" \(version 2\) is now approved/)
+  const decision = client.calls.find((c) => c.name === 'decide_review')
+  assert.deepEqual(decision.args, { reviewId: 'r1', decision: 'approved', expectedVersion: 2 })
+})
+
+test('changes_requested requires a note, reads back, and no cancels without mutating', async () => {
+  const client = makeClient()
+  const o = new Orchestrator({ client, user: USER })
+  await walkToRead(o)
+
+  let res = await o.handle('Request changes')
+  assert.equal(res.intent, 'decide')
+  assert.match(res.speech, /What note should I attach/)
+  assert.equal(res.pending, false)
+
+  res = await o.handle('Because the v1 sunset window is too short')
+  assert.equal(res.intent, 'provide_note')
+  assert.equal(res.pending, true)
+  assert.match(res.speech, /Confirm: Request changes on "API Gateway v2 contract"/)
+  assert.match(res.speech, /v1 sunset window is too short/)
+
+  res = await o.handle('No')
+  assert.equal(res.intent, 'cancel')
+  assert.match(res.speech, /Cancelled\. Nothing was recorded/)
+  assert.equal(client.calls.some((c) => c.name === 'decide_review'), false)
+})
+
+test('an unrelated command discards a pending confirmation so a later yes cannot record it', async () => {
+  const client = makeClient()
+  const o = new Orchestrator({ client, user: USER })
+  await walkToRead(o)
+  let res = await o.handle('Approve it')
+  assert.equal(res.pending, true)
+
+  res = await o.handle("What's in flight?")
+  assert.equal(res.intent, 'in_flight')
+  assert.equal(res.pending, false)
+
+  res = await o.handle('Yes')
+  assert.notEqual(res.intent, 'confirm')
+  assert.equal(client.calls.some((c) => c.name === 'decide_review'), false)
+})
+
+test('a non-reviewer cannot record an approval', async () => {
+  const client = makeClient({ canDecide: false, canRatify: false })
+  const o = new Orchestrator({ client, user: USER })
+  await walkToRead(o)
+  const res = await o.handle('Approve it')
+  assert.equal(res.pending, false)
+  assert.match(res.speech, /not a reviewer who can decide/)
+  assert.equal(client.calls.some((c) => c.name === 'decide_review'), false)
+})
+
+test('lens switch filters needsYou to that lens', async () => {
+  const client = makeClient()
+  const o = new Orchestrator({ client, user: USER })
+  await o.handle("What's on my plate?")
+  let res = await o.handle('Switch to architect view')
+  assert.equal(res.intent, 'switch_lens')
+  assert.match(res.speech, /architect lens/)
+  assert.match(res.detail, /NEEDS YOU \(1\)/)
+
+  res = await o.handle('Switch to code owner view')
+  assert.match(res.speech, /nothing needs you right now/i)
+})
+
+test('lens unavailable to the role is refused', async () => {
+  const client = makeClient()
+  const o = new Orchestrator({ client, user: USER })
+  await o.handle("What's on my plate?")
+  // Simulate a developer-only user by shrinking the returned lenses.
+  o.ctx.lenses = ['developer']
+  const res = await o.handle('Switch to architect view')
+  assert.match(res.speech, /does not have the architect lens/)
+})
+
+test('unknown utterance gets a helpful fallback', async () => {
+  const client = makeClient()
+  const o = new Orchestrator({ client, user: USER })
+  const res = await o.handle('purple monkey dishwasher')
+  assert.equal(res.intent, 'unknown')
+  assert.match(res.speech, /didn't understand/)
+})
+
+test('reset clears context', async () => {
+  const client = makeClient()
+  const o = new Orchestrator({ client, user: USER })
+  await o.handle('Switch to Codeplans API')
+  assert.equal(o.ctx.activeProduct.name, 'Codeplans API')
+  const res = await o.handle('Reset')
+  assert.equal(res.intent, 'reset')
+  assert.equal(o.ctx.activeProduct, null)
+  assert.equal(o.ctx.user.name, 'Alex Chen')
+})

@@ -1,0 +1,370 @@
+/* CodePlans Voice Assistant — browser front-end.
+ *
+ * Voice: microphone audio is streamed to the Pipecat speech service (Silero VAD
+ * + Smart Turn + local STT + Kokoro TTS) over WebSocket (see voice-client.js).
+ * Text: the input box and quick-phrase chips call the Node orchestrator over HTTP.
+ */
+
+import { VoiceClient } from '/voice-client.js'
+
+const $ = (id) => document.getElementById(id)
+
+let sessionId = null
+let busy = false
+let voice = null
+let voiceConnected = false
+let voiceConfig = { voiceUrl: null }
+let lastToolCalls = []
+
+const els = {
+  connDot: $('connDot'),
+  mcpUrl: $('mcpUrl'),
+  userSelect: $('userSelect'),
+  startBtn: $('startBtn'),
+  resetBtn: $('resetBtn'),
+  transcript: $('transcript'),
+  toollog: $('toollog'),
+  talkBtn: $('talkBtn'),
+  talkLabel: $('talkLabel'),
+  textForm: $('textForm'),
+  textInput: $('textInput'),
+  sendBtn: $('sendBtn'),
+  ttsToggle: $('ttsToggle'),
+  toast: $('toast'),
+  chips: $('chips'),
+  ctxUser: $('ctxUser'),
+  ctxLens: $('ctxLens'),
+  ctxProduct: $('ctxProduct'),
+  ctxAsset: $('ctxAsset'),
+  ctxFocus: $('ctxFocus'),
+  ctxPending: $('ctxPending'),
+  ctxPendingWrap: $('ctxPendingWrap'),
+}
+
+function toast(message, ms = 4000) {
+  els.toast.textContent = message
+  els.toast.hidden = false
+  clearTimeout(toast._t)
+  toast._t = setTimeout(() => (els.toast.hidden = true), ms)
+}
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  return data
+}
+
+// ---------- transcript rendering ----------
+function clearEmptyState() {
+  const empty = els.transcript.querySelector('.empty-state')
+  if (empty) empty.remove()
+}
+
+function addUserMessage(text, { interim = false } = {}) {
+  clearEmptyState()
+  const row = document.createElement('div')
+  row.className = 'msg user'
+  if (interim) row.classList.add('interim')
+  const bubble = document.createElement('div')
+  bubble.className = 'bubble'
+  bubble.textContent = text
+  row.appendChild(bubble)
+  els.transcript.appendChild(row)
+  scrollTranscript()
+  return row
+}
+
+function addAssistantMessage(result) {
+  clearEmptyState()
+  const row = document.createElement('div')
+  row.className = 'msg assistant'
+  const bubble = document.createElement('div')
+  bubble.className = 'bubble'
+  const speech = document.createElement('div')
+  speech.className = 'speech'
+  speech.textContent = result.speech
+  bubble.appendChild(speech)
+
+  if (result.pending) {
+    const badge = document.createElement('div')
+    badge.className = 'badge pending-badge'
+    badge.textContent = 'Waiting for your yes / no'
+    bubble.appendChild(badge)
+  }
+
+  const meta = document.createElement('div')
+  meta.className = 'msg-meta'
+  const intent = document.createElement('span')
+  intent.className = 'intent'
+  intent.textContent = result.intent || 'assistant'
+  meta.appendChild(intent)
+  if (result.toolCalls?.length) {
+    const count = document.createElement('span')
+    count.className = 'toolcount'
+    count.textContent = `${result.toolCalls.length} tool call${result.toolCalls.length === 1 ? '' : 's'}`
+    meta.appendChild(count)
+  }
+  bubble.appendChild(meta)
+
+  if (result.detail) {
+    const details = document.createElement('details')
+    details.className = 'detail'
+    const summary = document.createElement('summary')
+    summary.textContent = 'Detail'
+    const pre = document.createElement('pre')
+    pre.textContent = result.detail
+    details.appendChild(summary)
+    details.appendChild(pre)
+    bubble.appendChild(details)
+  }
+
+  if (result.toolCalls?.length) {
+    const calls = document.createElement('div')
+    calls.className = 'calls'
+    for (const call of result.toolCalls) {
+      const c = document.createElement('div')
+      c.className = `call ${call.ok ? 'ok' : 'fail'}`
+      c.innerHTML = `<span class="call-name">${escapeHtml(call.name)}</span> <span class="call-args">${escapeHtml(JSON.stringify(call.args))}</span> <span class="call-ms">${call.durationMs} ms</span> <span class="call-summary">${escapeHtml(call.summary || '')}</span>`
+      calls.appendChild(c)
+    }
+    bubble.appendChild(calls)
+  }
+
+  row.appendChild(bubble)
+  els.transcript.appendChild(row)
+  scrollTranscript()
+  updateToolLog(result.toolCalls || [])
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+}
+
+function scrollTranscript() {
+  els.transcript.scrollTop = els.transcript.scrollHeight
+}
+
+function updateToolLog(calls) {
+  if (!calls.length) return
+  if (els.toollog.querySelector('.muted')) els.toollog.innerHTML = ''
+  for (const call of calls) {
+    const div = document.createElement('div')
+    div.className = `toollog-row ${call.ok ? 'ok' : 'fail'}`
+    div.innerHTML = `<div class="tl-head"><span class="tl-name">${escapeHtml(call.name)}</span><span class="tl-ms">${call.durationMs} ms</span></div>
+      <div class="tl-args">${escapeHtml(JSON.stringify(call.args))}</div>
+      <div class="tl-summary">${escapeHtml(call.summary || '')}</div>`
+    els.toollog.prepend(div)
+  }
+}
+
+function renderState(state) {
+  if (!state) return
+  els.ctxUser.textContent = state.user ? `${state.user.name}${state.user.role ? ' · ' + state.user.role : ''}` : '—'
+  els.ctxLens.textContent = state.lens ? state.lens.replace(/_/g, ' ') + (state.lenses?.length ? ` (${state.lenses.join(', ')})` : '') : '—'
+  els.ctxProduct.textContent = state.product ? state.product.name : '—'
+  els.ctxAsset.textContent = state.asset ? state.asset.name : '—'
+  els.ctxFocus.textContent = state.focus ? `${state.focus.title} v${state.focus.version}` : '—'
+  if (state.pendingConfirmation) {
+    els.ctxPendingWrap.hidden = false
+    els.ctxPending.textContent = `${state.pendingConfirmation.decision.replace('_', ' ')} “${state.pendingConfirmation.title}” — say yes or no`
+  } else {
+    els.ctxPendingWrap.hidden = true
+  }
+}
+
+function setTalkUi(mode) {
+  // mode: 'idle' | 'listening' | 'speaking' | 'connecting'
+  els.talkBtn.classList.toggle('listening', mode === 'listening')
+  els.talkBtn.classList.toggle('speaking', mode === 'speaking')
+  els.talkLabel.textContent =
+    mode === 'connecting' ? 'Connecting…' : mode === 'listening' ? 'Listening… (tap to stop)' : mode === 'speaking' ? 'Speaking… (tap to stop)' : 'Start voice'
+}
+
+// ---------- voice (Pipecat over WebSocket) ----------
+let interimRow = null
+
+function handleVoiceEvent(msg) {
+  switch (msg.type) {
+    case 'ready':
+      voiceConnected = true
+      setTalkUi('listening')
+      break
+    case 'transcript': {
+      // final or partial STT from the Pipecat pipeline
+      if (interimRow) {
+        interimRow.remove()
+        interimRow = null
+      }
+      if (msg.text) {
+        if (msg.final) addUserMessage(msg.text)
+        else interimRow = addUserMessage(msg.text, { interim: true })
+      }
+      break
+    }
+    case 'assistant': {
+      const result = msg.result || msg
+      addAssistantMessage(result)
+      if (result.state) renderState(result.state)
+      break
+    }
+    case 'speaking':
+      if (voiceConnected) setTalkUi(msg.active ? 'speaking' : 'listening')
+      break
+    case 'interrupt':
+      voice?.stopPlayback()
+      break
+    case 'tts_error':
+    case 'error':
+      toast(msg.message || 'Voice error')
+      break
+    case 'voice_disconnected':
+      voiceConnected = false
+      setTalkUi('idle')
+      break
+    default:
+      break
+  }
+}
+
+async function startVoice() {
+  if (!sessionId) return toast('Start a session first')
+  if (voiceConnected || voice?.isConnected) return
+  if (!navigator.mediaDevices?.getUserMedia) return toast('This browser does not expose microphone capture (needs https or localhost)')
+  setTalkUi('connecting')
+  els.talkBtn.disabled = true
+  try {
+    voice = new VoiceClient({ onEvent: handleVoiceEvent })
+    voice.muted = !els.ttsToggle.checked
+    await voice.connect(sessionId, { voiceUrl: voiceConfig.voiceUrl })
+    voiceConnected = true
+    setTalkUi('listening')
+  } catch (err) {
+    voiceConnected = false
+    setTalkUi('idle')
+    toast(err.message || 'Could not start voice', 6000)
+  } finally {
+    els.talkBtn.disabled = false
+  }
+}
+
+function stopVoice() {
+  if (interimRow) {
+    interimRow.remove()
+    interimRow = null
+  }
+  voice?.disconnect()
+  voice = null
+  voiceConnected = false
+  setTalkUi('idle')
+}
+
+// ---------- session ----------
+async function startSession() {
+  const userId = els.userSelect.value
+  if (!userId) return toast('Pick a demo user first')
+  els.startBtn.disabled = true
+  try {
+    if (voiceConnected) stopVoice()
+    const res = await api('/api/session', { userId })
+    sessionId = res.sessionId
+    els.transcript.innerHTML = ''
+    els.toollog.innerHTML = '<span class="muted">No calls yet.</span>'
+    renderState(res.state)
+    els.connDot.classList.add('on')
+    els.resetBtn.disabled = false
+    els.talkBtn.disabled = false
+    els.textInput.disabled = false
+    els.sendBtn.disabled = false
+    addAssistantMessage({
+      speech: `Session started as ${res.user.name}. Tap "Start voice" and speak, or type below. Try "What's on my plate?" or "Switch to Codeplans API".`,
+      intent: 'session',
+      toolCalls: [],
+    })
+    els.textInput.focus()
+  } catch (err) {
+    toast(`Could not start session: ${err.message}`, 5000)
+  } finally {
+    els.startBtn.disabled = false
+  }
+}
+
+async function resetSession() {
+  if (!sessionId) return
+  try {
+    if (voiceConnected) stopVoice()
+    const res = await api('/api/reset', { sessionId })
+    renderState(res.state)
+    toast('Session reset')
+  } catch (err) {
+    toast(err.message)
+  }
+}
+
+async function sendUtterance(text) {
+  const utterance = String(text || '').trim()
+  if (!utterance || !sessionId || busy) return
+  busy = true
+  addUserMessage(utterance)
+  els.textInput.value = ''
+  try {
+    const result = await api('/api/utterance', { sessionId, text: utterance })
+    addAssistantMessage(result)
+    renderState(result.state)
+  } catch (err) {
+    addAssistantMessage({ speech: `Error: ${err.message}`, intent: 'error', toolCalls: [] })
+  } finally {
+    busy = false
+    els.textInput.focus()
+  }
+}
+
+// ---------- wiring ----------
+async function init() {
+  try {
+    const cfg = await api('/api/config')
+    voiceConfig = { voiceUrl: cfg.voiceUrl || null }
+    els.mcpUrl.textContent = cfg.mcpUrl + (cfg.voiceUrl ? ` · voice ${cfg.voiceUrl}` : '')
+    els.userSelect.innerHTML = ''
+    for (const u of cfg.users) {
+      const opt = document.createElement('option')
+      opt.value = u.id
+      opt.textContent = `${u.name}${u.role ? ' — ' + u.role : ''}`
+      els.userSelect.appendChild(opt)
+    }
+    if (!cfg.users.length) {
+      els.userSelect.innerHTML = '<option value="">No demo keys found</option>'
+      els.startBtn.disabled = true
+      toast('No demo API keys found — set CODEPLANS_KEYS_FILE or mint keys in codeplans-local', 6000)
+    }
+  } catch (err) {
+    toast(`Config failed: ${err.message}`)
+  }
+
+  els.talkBtn.addEventListener('click', () => {
+    if (voiceConnected || voice?.isConnected) stopVoice()
+    else startVoice()
+  })
+  els.startBtn.addEventListener('click', startSession)
+  els.resetBtn.addEventListener('click', resetSession)
+  els.ttsToggle.addEventListener('change', () => {
+    if (voice) {
+      voice.muted = !els.ttsToggle.checked
+      if (voice.muted) voice.stopPlayback()
+    }
+  })
+  els.textForm.addEventListener('submit', (e) => {
+    e.preventDefault()
+    sendUtterance(els.textInput.value)
+  })
+  els.chips.addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip')
+    if (chip) sendUtterance(chip.dataset.text)
+  })
+}
+
+init()
