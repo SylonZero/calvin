@@ -42,7 +42,8 @@ Open http://localhost:4177 (or the desktop window), pick a user, Start session, 
 | `npm run dev:assistant` / `npm run dev:voice` | Start one service on its own |
 | `npm run dev:codeplans` | Start the local seeded CodePlans test instance on :4123 (needs `codeplans-local/` clone; seeds on first run) |
 | `npm run desktop` | Launch the Electron desktop app (owns its own sidecars) |
-| `npm run desktop:smoke` | `electron . --smoke-test` — sidecars healthy → window loaded → SMOKE OK |
+| `npm run desktop:inference` | Launch the desktop app with optional local MLX inference turned on (`--inference`) |
+| `npm run desktop:smoke` / `desktop:smoke:inference` | `electron . --smoke-test` (with/without inference) — sidecars healthy → window loaded → SMOKE OK |
 | `npm run desktop:build` | electron-builder unsigned macOS `.app` → `voice-assistant/desktop/dist/` |
 | `npm test` | 68 tests (router, MCP client, orchestrator, desktop config, API-key session, local e2e) |
 | `npm run demo` / `npm run demo:dry` | Demo script against the local instance (full / without the mutating beat) |
