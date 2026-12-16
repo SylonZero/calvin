@@ -1,2 +1,5 @@
 export * from './policy.mjs'
-export { LocalInferenceClient } from './client.mjs'
+export { BundledMlxProvider, LocalInferenceClient, BUNDLED_MLX_MODELS, DEFAULT_BUNDLED_MODEL } from './bundled-mlx.mjs'
+export { OpenAiCompatibleProvider, OPENAI_COMPATIBLE_PRESETS, providerLabel, resolveBaseUrl, parseRouteContent, cleanReply } from './openai-compatible.mjs'
+export { createInferenceProvider, describeInference, bundledMlxUrl } from './factory.mjs'
+export * from './prompts.mjs'

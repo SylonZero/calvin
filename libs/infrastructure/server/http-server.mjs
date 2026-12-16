@@ -27,7 +27,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { CodePlansClient } from '../mcp-client.mjs'
-import { LocalInferenceClient } from '../inference/client.mjs'
+import { createInferenceProvider, describeInference } from '../inference/factory.mjs'
+import { acceptHumanizedSpeech, validateInferredRoute } from '../inference/policy.mjs'
 import { SettingsStore } from '../config/settings-store.mjs'
 import { normalizeAccountUrl, testAccountConnection } from './account.mjs'
 
@@ -119,16 +120,13 @@ export function createAppServer({
   const DEMO_MODE = Boolean(demoKeysFile)
   const keyEntries = DEMO_MODE ? loadKeyEntries(demoKeysFile) : []
   const store = settings || new SettingsStore({ filePath: settingsFile, env })
-  const INFERENCE_ENABLED = ['1', 'true', 'yes', 'on'].includes((env.INFERENCE_ENABLED || '').trim().toLowerCase())
-  const INFERENCE_URL = (env.INFERENCE_URL || `http://127.0.0.1:${env.VOICE_PORT || 4180}`).replace(/\/$/, '')
-  const INFERENCE_MODEL = env.INFERENCE_MODEL || 'mlx-community/Qwen2.5-3B-Instruct-4bit'
-  const inferenceClient = INFERENCE_ENABLED
-    ? new LocalInferenceClient({
-        url: INFERENCE_URL,
-        model: INFERENCE_MODEL,
-        timeoutMs: Number(env.INFERENCE_TIMEOUT_MS || 12000),
-      })
-    : null
+  /** Build the configured inference provider from the settings store (env fallback). */
+  function currentInferenceProvider(overrides = null) {
+    const inf = store.inference
+    const merged = overrides ? { ...inf, ...overrides, enabled: true } : inf
+    if (overrides && !overrides.apiKey && merged.apiKey === undefined) merged.apiKey = inf.apiKey
+    return createInferenceProvider(merged, { env })
+  }
 
   /** @type {Map<string, { orchestrator: Orchestrator, user: object, apiKey: string }>} */
   const sessions = new Map()
@@ -182,7 +180,7 @@ export function createAppServer({
         appName,
         mcpUrl: DEMO_MODE ? MCP_URL : redacted.account.mcpUrl || MCP_URL,
         voiceUrl: VOICE_WS_URL,
-        inference: { enabled: INFERENCE_ENABLED, model: INFERENCE_MODEL },
+        inference: describeInference(store.inference),
         users,
         hasKeysFile: keyEntries.length > 0,
         demoMode: DEMO_MODE,
@@ -244,6 +242,95 @@ export function createAppServer({
       return sendJson(res, 200, { ok: true, settings: store.redacted() })
     }
 
+    if (req.method === 'PUT' && url.pathname === '/api/settings/inference') {
+      const body = await readBody(req)
+      const provider = body.provider === 'openai-compatible' ? 'openai-compatible' : 'bundled-mlx'
+      const presetRaw = typeof body.preset === 'string' ? body.preset.trim().toLowerCase() : ''
+      const preset = provider === 'openai-compatible' && ['ollama', 'lmstudio', 'llamacpp', 'custom'].includes(presetRaw) ? presetRaw : null
+      if (provider === 'openai-compatible' && !preset) {
+        return sendJson(res, 400, { ok: false, error: { code: 'invalid_preset', message: 'Choose a preset: ollama, lmstudio, llamacpp or custom.' } })
+      }
+      const baseUrl = typeof body.baseUrl === 'string' && body.baseUrl.trim() ? body.baseUrl.trim().replace(/\/$/, '') : null
+      if (provider === 'openai-compatible' && preset === 'custom' && !baseUrl) {
+        return sendJson(res, 400, { ok: false, error: { code: 'missing_base_url', message: 'Enter the base URL of your OpenAI-compatible server (for example http://localhost:8080/v1).' } })
+      }
+      const patch = {
+        enabled: body.enabled === true,
+        provider,
+        preset,
+        model: typeof body.model === 'string' && body.model.trim() ? body.model.trim() : undefined,
+        baseUrl,
+        apiKey: typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : null,
+        timeoutMs: body.timeoutMs === undefined ? undefined : Number(body.timeoutMs),
+      }
+      // Keep the stored model when the client did not send one.
+      if (patch.model === undefined) delete patch.model
+      if (patch.timeoutMs === undefined || !Number.isFinite(patch.timeoutMs)) delete patch.timeoutMs
+      store.updateInference(patch)
+      // Apply immediately to existing sessions.
+      const providerInstance = currentInferenceProvider()
+      for (const session of sessions.values()) session.orchestrator.inference = providerInstance
+      return sendJson(res, 200, { ok: true, settings: store.redacted(), inference: describeInference(store.inference) })
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/settings/inference/probe') {
+      const body = await readBody(req)
+      const provider = currentInferenceProvider(body)
+      if (!provider) return sendJson(res, 200, { ok: false, detail: 'Inference provider is not configured (a base URL or model may be missing).' })
+      try {
+        const probe = await provider.probe()
+        return sendJson(res, 200, { ok: Boolean(probe?.ok), detail: probe?.detail || '', version: probe?.version || null })
+      } catch (err) {
+        return sendJson(res, 200, { ok: false, detail: err?.message || String(err) })
+      }
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/settings/inference/models') {
+      const body = await readBody(req)
+      const provider = currentInferenceProvider(body)
+      if (!provider) return sendJson(res, 200, { ok: false, error: 'Inference provider is not configured (a base URL may be missing).', models: [] })
+      try {
+        const models = await provider.listModels()
+        return sendJson(res, 200, { ok: true, models })
+      } catch (err) {
+        return sendJson(res, 200, { ok: false, error: err?.message || String(err), models: [] })
+      }
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/settings/inference/test') {
+      const body = await readBody(req)
+      const provider = currentInferenceProvider(body)
+      if (!provider) return sendJson(res, 200, { ok: false, error: 'Inference provider is not configured (a base URL or model may be missing).' })
+      const sampleUtterance = 'Give me a quick overview of my workload'
+      const sampleContext = { user: null, lens: 'developer', lenses: ['developer', 'code_owner', 'architect', 'eng_manager'], product: null, asset: null, focusReview: null, lastList: [], pendingConfirmation: false }
+      const template = 'You have 2 items that need you and 1 plan in flight.'
+      try {
+        const route = await provider.route({ utterance: sampleUtterance, context: sampleContext })
+        const checked = validateInferredRoute(route, { lenses: sampleContext.lenses })
+        let speech = template
+        let humanized = false
+        try {
+          const reply = await provider.respond({ utterance: sampleUtterance, intent: checked.ok ? checked.intent : 'my_work', templateSpeech: template, detail: '', state: { lens: 'developer' } })
+          const accepted = acceptHumanizedSpeech(reply?.speech)
+          if (accepted) {
+            speech = accepted
+            humanized = true
+          }
+        } catch {
+          /* keep template speech */
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          model: provider.model,
+          route: { ok: checked.ok, intent: checked.ok ? checked.intent : route?.intent || null, confidence: checked.ok ? checked.confidence : route?.confidence ?? null, reason: checked.ok ? checked.reason || '' : checked.reason },
+          speech,
+          humanized,
+        })
+      } catch (err) {
+        return sendJson(res, 200, { ok: false, error: err?.message || String(err) })
+      }
+    }
+
     if (req.method === 'POST' && url.pathname === '/api/session') {
       const body = await readBody(req)
       let user
@@ -281,7 +368,7 @@ export function createAppServer({
       }
       const sessionMcpUrl = DEMO_MODE ? MCP_URL : store.account.mcpUrl || MCP_URL
       const client = new CodePlansClient({ url: sessionMcpUrl, apiKey })
-      const orchestrator = new Orchestrator({ client, user, inference: inferenceClient })
+      const orchestrator = new Orchestrator({ client, user, inference: currentInferenceProvider() })
       const sessionId = crypto.randomUUID()
       sessions.set(sessionId, { orchestrator, user, apiKey, createdAt: Date.now() })
       // Verify the key works before handing back the session.

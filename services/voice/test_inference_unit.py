@@ -43,3 +43,30 @@ class CleanSpokenTextTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CuratedModelsTest(unittest.TestCase):
+    def test_default_model_is_in_curated_list(self):
+        import inference
+
+        self.assertIn(inference.DEFAULT_MODEL, inference.CURATED_MODELS)
+        self.assertGreaterEqual(len(inference.CURATED_MODELS), 3)
+
+    def test_model_from_env_uses_override_or_default(self):
+        import inference
+
+        self.assertEqual(inference.model_from_env({}), inference.DEFAULT_MODEL)
+        self.assertEqual(inference.model_from_env({"INFERENCE_MODEL": "  "}), inference.DEFAULT_MODEL)
+        self.assertEqual(inference.model_from_env({"INFERENCE_MODEL": " mlx-community/Qwen2.5-7B-Instruct-4bit "}), "mlx-community/Qwen2.5-7B-Instruct-4bit")
+
+    def test_status_reports_model_state(self):
+        import inference
+
+        rt = inference.LocalInferenceRuntime(enabled=True, model="mlx-community/Qwen2.5-7B-Instruct-4bit")
+        st = rt.status()
+        self.assertTrue(st["enabled"])
+        self.assertEqual(st["model"], "mlx-community/Qwen2.5-7B-Instruct-4bit")
+        self.assertFalse(st["loaded"])
+        self.assertFalse(st["loading"])
+        self.assertIsNone(st["error"])
+        self.assertIn("mlx-community/Qwen2.5-3B-Instruct-4bit", st["models"])

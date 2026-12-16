@@ -360,6 +360,176 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     if (e.target === wizard || e.target.closest('[data-wizard-close]')) closeWizard()
   })
 
+
+  // ---------- Inference section (provider picker, probe, model picker, sample test) ----------
+  const BUNDLED_MODELS = [
+    { id: 'mlx-community/Qwen2.5-3B-Instruct-4bit', label: 'Qwen2.5 3B Instruct (4-bit) — default' },
+    { id: 'mlx-community/Qwen2.5-7B-Instruct-4bit', label: 'Qwen2.5 7B Instruct (4-bit)' },
+    { id: 'mlx-community/gemma-2-9b-it-4bit', label: 'Gemma 2 9B Instruct (4-bit)' },
+  ]
+  const INFERENCE_CHOICES = [
+    { value: 'bundled-mlx', label: 'Bundled MLX', desc: 'Runs a local MLX model inside the speech service (Apple Silicon). Downloads on first use.' },
+    { value: 'ollama', label: 'Ollama', desc: 'Use a model served by Ollama (OpenAI-compatible API on :11434).' },
+    { value: 'lmstudio', label: 'LM Studio', desc: 'Use a model loaded in LM Studio (:1234).' },
+    { value: 'openai-compatible', label: 'OpenAI-compatible (llama.cpp / custom)', desc: 'Any local OpenAI-compatible server — llama.cpp server (:8080) or a custom URL.' },
+  ]
+  const PRESET_BASE = {
+    ollama: 'http://localhost:11434/v1',
+    lmstudio: 'http://localhost:1234/v1',
+    'openai-compatible': 'http://localhost:8080/v1',
+  }
+  function choiceFromSettings(inf = {}) {
+    if (inf.provider !== 'openai-compatible') return 'bundled-mlx'
+    if (inf.preset === 'ollama') return 'ollama'
+    if (inf.preset === 'lmstudio') return 'lmstudio'
+    return 'openai-compatible'
+  }
+
+  function renderInferenceSection(el, ctx) {
+    const inf = ctx.settings?.inference || {}
+    const initialChoice = choiceFromSettings(inf)
+    el.innerHTML = `
+      <h3>Inference</h3>
+      <p class="hint">Optional local inference for free-form routing and natural spoken replies. Everything runs on your machine — when off or unreachable, Jarvis falls back to its deterministic router and template replies.</p>
+      <label class="radio-card"><input type="checkbox" id="infEnabled" ${inf.enabled ? 'checked' : ''} /><span><strong>Use local inference</strong><small>Leave off to always use the deterministic router.</small></span></label>
+      <div class="radio-list" id="infProviders" role="radiogroup" aria-label="Inference provider">
+        ${INFERENCE_CHOICES.map((c) => `<label class="radio-card"><input type="radio" name="infProvider" value="${c.value}" ${c.value === initialChoice ? 'checked' : ''} /><span><strong>${esc(c.label)}</strong><small>${esc(c.desc)}</small></span></label>`).join('')}
+      </div>
+      <label for="infBaseUrl">Base URL <small class="hint">(prefilled per provider; editable)</small>
+        <input id="infBaseUrl" type="url" placeholder="${esc(PRESET_BASE[initialChoice] || '')}" value="${esc(inf.baseUrl || PRESET_BASE[initialChoice] || '')}" ${initialChoice === 'bundled-mlx' ? 'disabled' : ''} />
+      </label>
+      <label for="infApiKey" id="infKeyRow">Bearer token <small class="hint">(optional — custom endpoints only)</small>
+        <input id="infApiKey" type="password" autocomplete="off" placeholder="${inf.apiKey ? '•••• saved — leave blank to keep' : 'optional'}" />
+      </label>
+      <div class="form-row">
+        <label for="infModelSelect">Model
+          <select id="infModelSelect"></select>
+        </label>
+        <label for="infModelInput">Model id <small class="hint">(overrides the list if filled)</small>
+          <input id="infModelInput" type="text" autocomplete="off" placeholder="e.g. llama3.1 or mlx-community/Qwen2.5-7B-Instruct-4bit" value="${esc(inf.model || '')}" />
+        </label>
+      </div>
+      <div class="account-actions">
+        <button type="button" class="btn" id="infProbe">Test connection</button>
+        <button type="button" class="btn" id="infSample">Sample test</button>
+        <span class="test-result" id="infResult" aria-live="polite"></span>
+      </div>
+      <div class="section-actions">
+        <button type="button" class="btn primary" id="infSave">Save inference settings</button>
+      </div>`
+
+    const q = (id) => el.querySelector(`#${id}`)
+    const enabledEl = q('infEnabled')
+    const baseUrlEl = q('infBaseUrl')
+    const apiKeyEl = q('infApiKey')
+    const keyRow = q('infKeyRow')
+    const selectEl = q('infModelSelect')
+    const inputEl = q('infModelInput')
+    const resultEl = q('infResult')
+    let fetchedModels = []
+
+    const currentChoice = () => el.querySelector('input[name="infProvider"]:checked')?.value || 'bundled-mlx'
+    const setResult = (text, cls = '') => {
+      resultEl.className = `test-result ${cls}`
+      resultEl.textContent = text
+    }
+    function fillModelSelect() {
+      const choice = currentChoice()
+      const current = inputEl.value.trim() || inf.model || ''
+      const options = choice === 'bundled-mlx' ? BUNDLED_MODELS.map((m) => ({ id: m.id, label: m.label })) : fetchedModels.map((id) => ({ id, label: id }))
+      selectEl.innerHTML = `<option value="">${options.length ? '— pick a model —' : '— test connection to list models —'}</option>` + options.map((m) => `<option value="${esc(m.id)}" ${m.id === current ? 'selected' : ''}>${esc(m.label)}</option>`).join('')
+    }
+    function applyChoice() {
+      const choice = currentChoice()
+      const isBundled = choice === 'bundled-mlx'
+      baseUrlEl.disabled = isBundled
+      keyRow.hidden = isBundled
+      if (isBundled) {
+        baseUrlEl.value = ''
+        inputEl.value = BUNDLED_MODELS.some((m) => m.id === (inputEl.value || inf.model)) ? inputEl.value || inf.model : BUNDLED_MODELS[0].id
+      } else if (!baseUrlEl.value || Object.values(PRESET_BASE).includes(baseUrlEl.value)) {
+        baseUrlEl.value = PRESET_BASE[choice] || ''
+      }
+      fetchedModels = []
+      fillModelSelect()
+    }
+    function draft() {
+      const choice = currentChoice()
+      const baseUrl = baseUrlEl.value.trim()
+      let provider = 'bundled-mlx'
+      let preset = null
+      if (choice !== 'bundled-mlx') {
+        provider = 'openai-compatible'
+        if (choice === 'ollama' || choice === 'lmstudio') preset = choice
+        else preset = !baseUrl || baseUrl === PRESET_BASE['openai-compatible'] ? 'llamacpp' : 'custom'
+      }
+      return {
+        enabled: enabledEl.checked,
+        provider,
+        preset,
+        baseUrl: provider === 'openai-compatible' ? baseUrl || null : null,
+        apiKey: provider === 'openai-compatible' ? apiKeyEl.value.trim() || undefined : undefined,
+        model: inputEl.value.trim() || selectEl.value || inf.model || '',
+      }
+    }
+
+    el.querySelectorAll('input[name="infProvider"]').forEach((r) => r.addEventListener('change', applyChoice))
+    selectEl.addEventListener('change', () => {
+      if (selectEl.value) inputEl.value = selectEl.value
+    })
+    q('infProbe').addEventListener('click', async () => {
+      const d = draft()
+      setResult('Testing…')
+      try {
+        const probe = await api('/api/settings/inference/probe', { provider: d.provider, preset: d.preset, baseUrl: d.baseUrl, apiKey: d.apiKey, model: d.model })
+        if (probe.ok) {
+          setResult(`✓ ${probe.detail}`, 'ok')
+          if (d.provider !== 'bundled-mlx') {
+            const models = await api('/api/settings/inference/models', { provider: d.provider, preset: d.preset, baseUrl: d.baseUrl, apiKey: d.apiKey, model: d.model })
+            if (models.ok) {
+              fetchedModels = models.models || []
+              fillModelSelect()
+              if (!inputEl.value && fetchedModels.length) inputEl.value = fetchedModels[0]
+            }
+          }
+        } else setResult(`✗ ${probe.detail || 'Connection failed'}`, 'error')
+      } catch (err) {
+        setResult(`✗ ${err.message}`, 'error')
+      }
+    })
+    q('infSample').addEventListener('click', async () => {
+      const d = draft()
+      setResult('Running sample…')
+      try {
+        const res = await api('/api/settings/inference/test', { provider: d.provider, preset: d.preset, baseUrl: d.baseUrl, apiKey: d.apiKey, model: d.model })
+        if (res.ok) {
+          const r = res.route
+          setResult(`✓ ${r.ok ? `routed "${r.intent}" (confidence ${Number(r.confidence).toFixed(2)})` : `route rejected: ${r.reason || 'unknown'}`} · reply: "${res.speech}"${res.humanized ? ' (humanized)' : ''}`, 'ok')
+        } else setResult(`✗ ${res.error || 'Sample test failed'}`, 'error')
+      } catch (err) {
+        setResult(`✗ ${err.message}`, 'error')
+      }
+    })
+    q('infSave').addEventListener('click', async () => {
+      const d = draft()
+      try {
+        const res = await api('/api/settings/inference', d, 'PUT')
+        if (!res.ok) return setResult(`✗ ${res.error?.message || 'Could not save'}`, 'error')
+        setResult('✓ Saved', 'ok')
+        await ctx.refresh?.()
+        await ctx.onSettingsChanged?.()
+        toast(d.enabled ? `Inference saved: ${res.inference?.label || d.provider} · ${d.model}` : 'Inference saved (off)')
+      } catch (err) {
+        setResult(`✗ ${err.message}`, 'error')
+      }
+    })
+
+    applyChoice()
+    fillModelSelect()
+  }
+
+  sections.push({ id: 'inference', title: 'Inference', render: renderInferenceSection })
+
   return {
     registerSection(section) {
       sections.push(section)

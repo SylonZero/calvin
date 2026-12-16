@@ -9,7 +9,12 @@ import path from 'node:path'
 
 export const DEFAULT_INFERENCE = {
   enabled: false,
+  provider: 'bundled-mlx',
+  preset: null,
   model: 'mlx-community/Qwen2.5-3B-Instruct-4bit',
+  baseUrl: null,
+  apiKey: null,
+  timeoutMs: 12000,
 }
 
 export const DEFAULT_ACCOUNT = { url: '', mcpUrl: '', apiKey: '', name: '', email: '' }
@@ -82,11 +87,20 @@ export function loadConfig(dir) {
   }
   if (cfg.account.url && !cfg.account.mcpUrl) cfg.account.mcpUrl = `${cfg.account.url.replace(/\/$/, '')}/api/mcp/mcp`
   const inf = raw && typeof raw.inference === 'object' && raw.inference !== null ? raw.inference : {}
+  const provider = inf.provider === 'openai-compatible' ? 'openai-compatible' : 'bundled-mlx'
+  const presetRaw = typeof inf.preset === 'string' ? inf.preset.trim().toLowerCase() : ''
+  const preset = provider === 'openai-compatible' && ['ollama', 'lmstudio', 'llamacpp', 'custom'].includes(presetRaw) ? presetRaw : null
+  const timeoutMs = Number(inf.timeoutMs)
   cfg.inference = {
     ...DEFAULT_INFERENCE,
     ...inf,
     enabled: inf.enabled === true,
+    provider,
+    preset,
     model: String(inf.model || DEFAULT_INFERENCE.model),
+    baseUrl: typeof inf.baseUrl === 'string' && inf.baseUrl.trim() ? inf.baseUrl.trim().replace(/\/$/, '') : null,
+    apiKey: typeof inf.apiKey === 'string' && inf.apiKey.trim() ? inf.apiKey.trim() : null,
+    timeoutMs: Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : DEFAULT_INFERENCE.timeoutMs,
   }
   return cfg
 }
@@ -141,10 +155,20 @@ export function buildSidecarSpecs({
   if (!isPackaged && existsSync(keysFile)) orchestratorEnv.CODEPLANS_KEYS_FILE = keysFile
 
   const inference = config.inference || {}
+  const provider = inference.provider === 'openai-compatible' ? 'openai-compatible' : 'bundled-mlx'
   if (inference.enabled) {
-    orchestratorEnv.INFERENCE_ENABLED = '1'
-    orchestratorEnv.INFERENCE_URL = `http://127.0.0.1:${config.voicePort}`
+    // The orchestrator reads inference settings from the settings file; env is
+    // the fallback and the override channel when the session forces inference on.
+    if (inference.forced) {
+      orchestratorEnv.INFERENCE_ENABLED = '1'
+      orchestratorEnv.JARVIS_INFERENCE_OVERRIDE = '1'
+    }
+    orchestratorEnv.INFERENCE_PROVIDER = provider
+    if (inference.preset) orchestratorEnv.INFERENCE_PRESET = String(inference.preset)
     orchestratorEnv.INFERENCE_MODEL = String(inference.model || DEFAULT_INFERENCE.model)
+    if (inference.baseUrl) orchestratorEnv.INFERENCE_BASE_URL = String(inference.baseUrl)
+    orchestratorEnv.INFERENCE_TIMEOUT_MS = String(inference.timeoutMs || DEFAULT_INFERENCE.timeoutMs)
+    if (provider === 'bundled-mlx') orchestratorEnv.INFERENCE_URL = `http://127.0.0.1:${config.voicePort}`
   }
 
   const orchestrator = {
@@ -161,7 +185,7 @@ export function buildSidecarSpecs({
     NODE_URL: `http://127.0.0.1:${config.nodePort}`,
     PYTHONUNBUFFERED: '1',
   }
-  if (inference.enabled) {
+  if (inference.enabled && provider === 'bundled-mlx') {
     voiceEnv.LOCAL_INFERENCE = '1'
     voiceEnv.INFERENCE_MODEL = String(inference.model || DEFAULT_INFERENCE.model)
   }

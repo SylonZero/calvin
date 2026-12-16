@@ -62,4 +62,4 @@ npm run lint:boundaries  # 0 violations expected
 npm run demo -- --dry    # demo script without the mutating beat (needs a fresh local seed)
 ```
 
-App details: [apps/jarvis-mvp/README.md](apps/jarvis-mvp/README.md) (MVP test harness, demo script, local inference), [apps/jarvis/README.md](apps/jarvis/README.md) (product app).
+App details: [apps/jarvis-mvp/README.md](apps/jarvis-mvp/README.md) (MVP test harness, demo script, local inference), [apps/jarvis/README.md](apps/jarvis/README.md) (product app: account settings, first-run wizard, inference providers, voice settings).
