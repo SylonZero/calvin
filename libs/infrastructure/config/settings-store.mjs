@@ -1,0 +1,219 @@
+/**
+ * Settings store — account, inference and voice configuration for Jarvis.
+ *
+ * Persists to a JSON file (mode 0600): in the desktop app that is the same
+ * config.json the Electron shell owns; in dev it is JARVIS_SETTINGS_FILE (or
+ * in-memory when unset). Environment variables are a fallback for dev and the
+ * MVP harness; stored values win over env so saving in the UI takes effect
+ * immediately without a restart.
+ *
+ * Never logs or returns the raw API key: the HTTP layer only sees redacted()
+ * or explicit getters used to build a session / test a connection.
+ */
+
+import fs from 'node:fs'
+import path from 'node:path'
+
+export const DEFAULT_ACCOUNT = { url: '', mcpUrl: '', apiKey: '', name: '', email: '' }
+export const DEFAULT_INFERENCE = {
+  enabled: false,
+  provider: 'bundled-mlx',
+  preset: null,
+  model: 'mlx-community/Qwen2.5-3B-Instruct-4bit',
+  baseUrl: null,
+  apiKey: null,
+  timeoutMs: 12000,
+}
+export const DEFAULT_VOICE = { voice: 'af_heart', speed: 1.0, language: 'en' }
+export const DEFAULT_MCP_URL = 'http://localhost:4123/api/mcp/mcp'
+
+const truthy = (v) => ['1', 'true', 'yes', 'on'].includes(String(v || '').trim().toLowerCase())
+
+export function normalizeAccount(raw = {}) {
+  const r = raw && typeof raw === 'object' ? raw : {}
+  return {
+    url: String(r.url || '').trim(),
+    mcpUrl: String(r.mcpUrl || '').trim(),
+    apiKey: String(r.apiKey || '').trim(),
+    name: String(r.name || '').trim(),
+    email: String(r.email || '').trim(),
+  }
+}
+
+export function normalizeInference(raw = {}) {
+  const r = raw && typeof raw === 'object' ? raw : {}
+  const provider = r.provider === 'openai-compatible' ? 'openai-compatible' : 'bundled-mlx'
+  const presetRaw = typeof r.preset === 'string' ? r.preset.trim().toLowerCase() : ''
+  const preset = provider === 'openai-compatible' && ['ollama', 'lmstudio', 'llamacpp', 'custom'].includes(presetRaw) ? presetRaw : null
+  const timeoutMs = Number(r.timeoutMs)
+  return {
+    enabled: r.enabled === true,
+    provider,
+    preset,
+    model: String(r.model || DEFAULT_INFERENCE.model),
+    baseUrl: typeof r.baseUrl === 'string' && r.baseUrl.trim() ? r.baseUrl.trim().replace(/\/$/, '') : null,
+    apiKey: typeof r.apiKey === 'string' && r.apiKey.trim() ? r.apiKey.trim() : null,
+    timeoutMs: Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : DEFAULT_INFERENCE.timeoutMs,
+  }
+}
+
+export function normalizeVoice(raw = {}) {
+  const r = raw && typeof raw === 'object' ? raw : {}
+  const speed = Number(r.speed)
+  return {
+    voice: String(r.voice || DEFAULT_VOICE.voice),
+    speed: Number.isFinite(speed) && speed > 0 ? Math.min(1.25, Math.max(0.8, speed)) : DEFAULT_VOICE.speed,
+    language: 'en',
+  }
+}
+
+export function redactKey(key) {
+  return key ? 'cpk_…' : ''
+}
+
+export class SettingsStore {
+  constructor({ filePath = null, env = process.env } = {}) {
+    this.filePath = filePath
+    this.env = env
+    this.memory = null
+  }
+
+  #readFile() {
+    if (!this.filePath) return this.memory || {}
+    try {
+      return JSON.parse(fs.readFileSync(this.filePath, 'utf8'))
+    } catch {
+      return {}
+    }
+  }
+
+  #writeFile(mergePatch) {
+    const current = this.#readFile()
+    const next = { ...current, ...mergePatch }
+    if (!this.filePath) {
+      this.memory = next
+      return
+    }
+    fs.mkdirSync(path.dirname(this.filePath), { recursive: true })
+    fs.writeFileSync(this.filePath, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 })
+    try {
+      fs.chmodSync(this.filePath, 0o600)
+    } catch {
+      /* best effort */
+    }
+  }
+
+  /** Effective settings: stored values win, env is the fallback. */
+  read() {
+    const file = this.#readFile()
+    const env = this.env || {}
+    const storedAccount = normalizeAccount(file.account || {})
+    const envAccount = normalizeAccount({
+      url: env.CODEPLANS_URL || '',
+      mcpUrl: env.CODEPLANS_MCP_URL || '',
+      apiKey: env.CODEPLANS_API_KEY || '',
+      name: env.CODEPLANS_USER_NAME || '',
+      email: env.CODEPLANS_USER_EMAIL || '',
+    })
+    const account = {
+      url: storedAccount.url || envAccount.url,
+      mcpUrl: storedAccount.mcpUrl || envAccount.mcpUrl || (storedAccount.url || envAccount.url ? '' : DEFAULT_MCP_URL),
+      apiKey: storedAccount.apiKey || envAccount.apiKey,
+      name: storedAccount.name || envAccount.name,
+      email: storedAccount.email || envAccount.email,
+    }
+    if (!account.mcpUrl && account.url) account.mcpUrl = `${account.url.replace(/\/$/, '')}/api/mcp/mcp`
+
+    const storedInference = normalizeInference(file.inference || {})
+    const envInference = normalizeInference({
+      enabled: truthy(env.INFERENCE_ENABLED) || truthy(env.LOCAL_INFERENCE),
+      provider: env.INFERENCE_PROVIDER,
+      preset: env.INFERENCE_PRESET,
+      model: env.INFERENCE_MODEL || undefined,
+      baseUrl: env.INFERENCE_BASE_URL || null,
+      timeoutMs: env.INFERENCE_TIMEOUT_MS ? Number(env.INFERENCE_TIMEOUT_MS) : undefined,
+    })
+    // Stored inference wins; env can enable when nothing is stored.
+    const inference = file.inference
+      ? storedInference
+      : { ...envInference, model: envInference.model || DEFAULT_INFERENCE.model }
+
+    const storedVoice = normalizeVoice(file.voice || {})
+    const envVoice = normalizeVoice({
+      voice: env.KOKORO_VOICE || undefined,
+      speed: env.KOKORO_SPEED ? Number(env.KOKORO_SPEED) : undefined,
+      language: env.VOICE_LANGUAGE || 'en',
+    })
+    const voice = file.voice ? storedVoice : envVoice
+
+    return { account, inference, voice }
+  }
+
+  get account() {
+    return this.read().account
+  }
+
+  get inference() {
+    return this.read().inference
+  }
+
+  get voice() {
+    return this.read().voice
+  }
+
+  /** True when an account has both an API key and an MCP URL. */
+  accountConfigured() {
+    const a = this.account
+    return Boolean(a.apiKey && a.mcpUrl)
+  }
+
+  /** Settings safe to return over HTTP: no raw keys. */
+  redacted() {
+    const { account, inference, voice } = this.read()
+    return {
+      configured: Boolean(account.apiKey && account.mcpUrl),
+      needsSetup: !(account.apiKey && account.mcpUrl),
+      account: {
+        url: account.url,
+        mcpUrl: account.mcpUrl,
+        name: account.name,
+        email: account.email,
+        hasApiKey: Boolean(account.apiKey),
+        apiKey: redactKey(account.apiKey),
+      },
+      inference: { ...inference, apiKey: inference.apiKey ? '••••' : null },
+      voice,
+    }
+  }
+
+  updateAccount(account) {
+    const next = normalizeAccount(account)
+    this.#writeFile({ account: next })
+    return next
+  }
+
+  signOutAccount() {
+    const current = this.#readFile()
+    const next = { ...current }
+    if (next.account) {
+      next.account = { ...normalizeAccount(next.account), apiKey: '' }
+    }
+    if (!this.filePath) this.memory = next
+    else this.#writeFile(next)
+    return this.redacted()
+  }
+
+  updateInference(patch) {
+    const current = this.#readFile()
+    const merged = normalizeInference({ ...(current.inference || {}), ...patch })
+    this.#writeFile({ inference: merged })
+    return merged
+  }
+
+  updateVoice(patch) {
+    const current = this.#readFile()
+    const merged = normalizeVoice({ ...(current.voice || {}), ...patch })
+    this.#writeFile({ voice: merged })
+    return merged
+  }
+}

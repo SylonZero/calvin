@@ -137,3 +137,54 @@ test('buildSidecarSpecs resolves packaged resources', () => {
   assert.equal(specs.voice.command, `${resourcesPath}/voice/bin/codeplans-voice`)
   assert.deepEqual(specs.voice.args, [])
 })
+
+test('loadConfig normalizes the account block and legacy apiKey seeds it', () => {
+  const dir = tmpDir()
+  const cfg = loadConfig(dir)
+  assert.deepEqual(cfg.account, { url: '', mcpUrl: '', apiKey: '', name: '', email: '' })
+
+  fs.writeFileSync(configFile(dir), JSON.stringify({ apiKey: 'cpk_legacy', mcpUrl: 'https://legacy/api/mcp/mcp', userName: 'Legacy User' }))
+  const legacy = loadConfig(dir)
+  assert.equal(legacy.account.apiKey, 'cpk_legacy')
+  assert.equal(legacy.account.mcpUrl, 'https://legacy/api/mcp/mcp')
+  assert.equal(legacy.account.name, 'Legacy User')
+
+  fs.writeFileSync(configFile(dir), JSON.stringify({ account: { url: 'https://cp.example.com', apiKey: 'cpk_new', name: 'New' } }))
+  const modern = loadConfig(dir)
+  assert.equal(modern.account.apiKey, 'cpk_new')
+  assert.equal(modern.account.mcpUrl, 'https://cp.example.com/api/mcp/mcp', 'mcpUrl derived from url')
+})
+
+test('buildSidecarSpecs passes the settings file and account env to jarvis; packaged has no demo keys', () => {
+  const appRoot = '/repo/apps/desktop'
+  const existing = new Set(['/repo/codeplans-local/local-api-keys.json', '/repo/services/voice/.venv/bin/python', '/repo/services/voice/server.py'])
+  const config = {
+    mcpUrl: 'http://localhost:4123/api/mcp/mcp',
+    apiKey: '',
+    account: { url: 'https://cp.example.com', mcpUrl: 'https://cp.example.com/api/mcp/mcp', apiKey: 'cpk_acct', name: 'Alex', email: 'alex@example.com' },
+    nodePort: 4177,
+    voicePort: 4180,
+    voiceEnabled: true,
+  }
+  const dev = buildSidecarSpecs({ appRoot, execPath: '/e', config, configFile: '/user/config.json', env: {}, existsSync: (p) => existing.has(p) })
+  assert.equal(dev.orchestrator.env.JARVIS_SETTINGS_FILE, '/user/config.json')
+  assert.equal(dev.orchestrator.env.CODEPLANS_API_KEY, 'cpk_acct')
+  assert.equal(dev.orchestrator.env.CODEPLANS_MCP_URL, 'https://cp.example.com/api/mcp/mcp')
+  assert.equal(dev.orchestrator.env.CODEPLANS_USER_NAME, 'Alex')
+  assert.equal(dev.orchestrator.env.CODEPLANS_USER_EMAIL, 'alex@example.com')
+  assert.equal(dev.orchestrator.env.CODEPLANS_KEYS_FILE, '/repo/codeplans-local/local-api-keys.json', 'dev may pick up local demo keys')
+
+  const resourcesPath = '/Applications/App.app/Contents/Resources'
+  const packaged = buildSidecarSpecs({
+    appRoot: '/unused',
+    isPackaged: true,
+    resourcesPath,
+    execPath: '/Applications/App.app/Contents/MacOS/App',
+    config,
+    configFile: '/user/config.json',
+    env: {},
+    existsSync: (p) => existing.has(p) || p.startsWith(resourcesPath),
+  })
+  assert.equal(packaged.orchestrator.env.CODEPLANS_KEYS_FILE, undefined, 'packaged jarvis ships no demo keys')
+  assert.equal(packaged.orchestrator.env.JARVIS_SETTINGS_FILE, '/user/config.json')
+})
