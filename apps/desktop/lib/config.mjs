@@ -12,12 +12,15 @@ export const DEFAULT_INFERENCE = {
   model: 'mlx-community/Qwen2.5-3B-Instruct-4bit',
 }
 
+export const DEFAULT_ACCOUNT = { url: '', mcpUrl: '', apiKey: '', name: '', email: '' }
+
 export const DEFAULT_CONFIG = {
   mcpUrl: 'http://localhost:4123/api/mcp/mcp',
   apiKey: '',
   nodePort: 4177,
   voicePort: 4180,
   voiceEnabled: true,
+  account: { ...DEFAULT_ACCOUNT },
   inference: { ...DEFAULT_INFERENCE },
 }
 
@@ -61,6 +64,23 @@ export function loadConfig(dir) {
   if (cfg.userName) cfg.userName = String(cfg.userName)
   if (cfg.userEmail) cfg.userEmail = String(cfg.userEmail)
   if (cfg.keysFile) cfg.keysFile = String(cfg.keysFile)
+  const acc = raw && typeof raw.account === 'object' && raw.account !== null ? raw.account : {}
+  cfg.account = {
+    ...DEFAULT_ACCOUNT,
+    url: String(acc.url || ''),
+    mcpUrl: String(acc.mcpUrl || ''),
+    apiKey: String(acc.apiKey || ''),
+    name: String(acc.name || ''),
+    email: String(acc.email || ''),
+  }
+  // Legacy top-level apiKey/mcpUrl still work and seed the account block.
+  if (!cfg.account.apiKey && cfg.apiKey) {
+    cfg.account.apiKey = cfg.apiKey
+    cfg.account.mcpUrl = cfg.account.mcpUrl || cfg.mcpUrl
+    if (cfg.userName) cfg.account.name = cfg.account.name || cfg.userName
+    if (cfg.userEmail) cfg.account.email = cfg.account.email || cfg.userEmail
+  }
+  if (cfg.account.url && !cfg.account.mcpUrl) cfg.account.mcpUrl = `${cfg.account.url.replace(/\/$/, '')}/api/mcp/mcp`
   const inf = raw && typeof raw.inference === 'object' && raw.inference !== null ? raw.inference : {}
   cfg.inference = {
     ...DEFAULT_INFERENCE,
@@ -87,6 +107,7 @@ export function buildSidecarSpecs({
   resourcesPath = '',
   execPath,
   config,
+  configFile = null,
   env = process.env,
   existsSync = fs.existsSync,
 }) {
@@ -97,20 +118,27 @@ export function buildSidecarSpecs({
     ? path.join(resourcesPath, 'app', 'apps', 'jarvis', 'src', 'server.mjs')
     : path.resolve(appRoot, '..', 'jarvis', 'src', 'server.mjs')
 
+  const account = config.account || DEFAULT_ACCOUNT
+  const accountKey = account.apiKey || config.apiKey || ''
+  const accountMcpUrl = account.mcpUrl || config.mcpUrl
   const orchestratorEnv = {
     ...baseEnv,
     ELECTRON_RUN_AS_NODE: '1',
     PORT: String(config.nodePort),
-    CODEPLANS_MCP_URL: config.mcpUrl,
+    CODEPLANS_MCP_URL: accountMcpUrl,
     VOICE_WS_URL: `ws://127.0.0.1:${config.voicePort}`,
   }
-  if (config.apiKey) {
-    orchestratorEnv.CODEPLANS_API_KEY = config.apiKey
-    if (config.userName) orchestratorEnv.CODEPLANS_USER_NAME = config.userName
-    if (config.userEmail) orchestratorEnv.CODEPLANS_USER_EMAIL = config.userEmail
+  if (configFile) orchestratorEnv.JARVIS_SETTINGS_FILE = configFile
+  if (accountKey) {
+    orchestratorEnv.CODEPLANS_API_KEY = accountKey
+    const name = account.name || config.userName
+    const email = account.email || config.userEmail
+    if (name) orchestratorEnv.CODEPLANS_USER_NAME = name
+    if (email) orchestratorEnv.CODEPLANS_USER_EMAIL = email
   }
+  // Demo keys are a dev-only convenience for jarvis-mvp; the packaged jarvis app ships none.
   const keysFile = config.keysFile || path.resolve(appRoot, '..', '..', 'codeplans-local', 'local-api-keys.json')
-  if (existsSync(keysFile)) orchestratorEnv.CODEPLANS_KEYS_FILE = keysFile
+  if (!isPackaged && existsSync(keysFile)) orchestratorEnv.CODEPLANS_KEYS_FILE = keysFile
 
   const inference = config.inference || {}
   if (inference.enabled) {

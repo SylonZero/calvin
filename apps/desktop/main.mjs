@@ -16,7 +16,7 @@ import { app, BrowserWindow, Menu, dialog, session, shell } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildSidecarSpecs, ensureConfigFile, loadConfig, logsDir } from './lib/config.mjs'
+import { buildSidecarSpecs, configFile, ensureConfigFile, loadConfig, logsDir } from './lib/config.mjs'
 import { SidecarManager, waitForHttp } from './lib/sidecars.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -67,6 +67,7 @@ async function bootstrap() {
     resourcesPath: process.resourcesPath,
     execPath: process.execPath,
     config,
+    configFile: configFile(dir),
   })
   const baseUrl = specs.urls.orchestrator
   const origin = new URL(baseUrl).origin

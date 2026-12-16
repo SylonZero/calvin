@@ -6,6 +6,7 @@
  */
 
 import { VoiceClient } from '/voice-client.js'
+import { createSettingsUi } from '/settings.js'
 
 const $ = (id) => document.getElementById(id)
 
@@ -19,6 +20,7 @@ let voiceConnected = false
 let voiceConfig = { voiceUrl: null }
 let inferenceConfig = { enabled: false, model: null }
 let appConfig = null
+let settingsUi = null
 let lastToolCalls = []
 
 const els = {
@@ -55,9 +57,10 @@ function toast(message, ms = 4000) {
   toast._t = setTimeout(() => (els.toast.hidden = true), ms)
 }
 
-async function api(path, body) {
+async function api(path, body, method) {
+  const verb = method || (body === undefined ? 'GET' : 'POST')
   const res = await fetch(path, {
-    method: body === undefined ? 'GET' : 'POST',
+    method: verb,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
@@ -349,47 +352,66 @@ async function sendUtterance(text) {
 }
 
 // ---------- wiring ----------
+function applyConfig(cfg) {
+  voiceConfig = { voiceUrl: cfg.voiceUrl || null }
+  inferenceConfig = cfg.inference || inferenceConfig
+  renderInference()
+  els.mcpUrl.textContent = cfg.mcpUrl + (cfg.voiceUrl ? ` · voice ${cfg.voiceUrl}` : '')
+  if (APP_MODE === 'jarvis') {
+    // Product app: no demo-user picker. The session uses the configured account.
+    if (els.userSelect) {
+      els.userSelect.hidden = true
+      els.userSelect.closest('label')?.setAttribute('hidden', '')
+    }
+    if (cfg.needsSetup || !cfg.users?.length) {
+      els.startBtn.disabled = true
+    } else {
+      els.startBtn.disabled = false
+    }
+  } else {
+    els.userSelect.innerHTML = ''
+    for (const u of cfg.users) {
+      const opt = document.createElement('option')
+      opt.value = u.id
+      opt.textContent = `${u.name}${u.role ? ' — ' + u.role : ''}`
+      els.userSelect.appendChild(opt)
+    }
+    if (!cfg.users.length) {
+      els.userSelect.innerHTML = '<option value="">No demo keys found</option>'
+      els.startBtn.disabled = true
+      toast('No demo API keys found — set CODEPLANS_KEYS_FILE or mint keys in codeplans-local', 6000)
+    }
+  }
+}
+
 async function init() {
   try {
-    const cfg = await api('/api/config')
-    appConfig = cfg
-    voiceConfig = { voiceUrl: cfg.voiceUrl || null }
-    inferenceConfig = cfg.inference || inferenceConfig
-    renderInference()
-    els.mcpUrl.textContent = cfg.mcpUrl + (cfg.voiceUrl ? ` · voice ${cfg.voiceUrl}` : '')
-    if (APP_MODE === 'jarvis') {
-      // Product app: no demo-user picker. The session uses the configured account.
-      if (els.userSelect) {
-        els.userSelect.hidden = true
-        els.userSelect.closest('label')?.setAttribute('hidden', '')
-      }
-      if (cfg.needsSetup || !cfg.users?.length) {
-        els.startBtn.disabled = true
-        toast('Welcome to Jarvis — open Settings to connect your CodePlans account', 8000)
-      } else {
-        els.startBtn.disabled = false
-      }
-    } else {
-      els.userSelect.innerHTML = ''
-      for (const u of cfg.users) {
-        const opt = document.createElement('option')
-        opt.value = u.id
-        opt.textContent = `${u.name}${u.role ? ' — ' + u.role : ''}`
-        els.userSelect.appendChild(opt)
-      }
-      if (!cfg.users.length) {
-        els.userSelect.innerHTML = '<option value="">No demo keys found</option>'
-        els.startBtn.disabled = true
-        toast('No demo API keys found — set CODEPLANS_KEYS_FILE or mint keys in codeplans-local', 6000)
-      }
-    }
+    appConfig = await api('/api/config')
+    applyConfig(appConfig)
   } catch (err) {
     toast(`Config failed: ${err.message}`)
   }
 
+  settingsUi = createSettingsUi({
+    api,
+    toast,
+    onSettingsChanged: async () => {
+      try {
+        appConfig = await api('/api/config')
+        applyConfig(appConfig)
+      } catch (err) {
+        toast(`Config refresh failed: ${err.message}`)
+      }
+    },
+  })
+  window.jarvisOpenSettings = () => settingsUi.openSettings()
+  window.jarvisOpenWizard = () => settingsUi.openWizard()
+  if (APP_MODE === 'jarvis' && appConfig?.needsSetup) {
+    settingsUi.maybeAutoWizard()
+  }
+
   els.settingsBtn?.addEventListener('click', () => {
-    if (typeof window.jarvisOpenSettings === 'function') window.jarvisOpenSettings()
-    else toast('Settings are coming in the next iteration')
+    settingsUi.openSettings()
   })
   els.talkBtn.addEventListener('click', () => {
     if (voiceConnected || voice?.isConnected) stopVoice()

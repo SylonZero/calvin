@@ -45,6 +45,7 @@ npm run desktop          # desktop app around jarvis (spawns both sidecars itsel
 | `npm run desktop:inference` | Launch the desktop app with optional local MLX inference turned on (`--inference`) |
 | `npm run desktop:smoke` / `desktop:smoke:inference` | `electron . --smoke-test` (with/without inference) — sidecars healthy → window loaded → SMOKE OK |
 | `npm run desktop:build` | electron-builder unsigned macOS `.app` → `apps/desktop/dist/` |
+| Account settings / wizard | In Jarvis: **Settings** (topbar) or the automatic first-run wizard; stored in `config.json` `account` block (0600) — see [apps/jarvis/README.md](apps/jarvis/README.md) |
 | `npm test` | `nx run-many -t test` — all JS test targets (domain, infrastructure, jarvis, jarvis-mvp, desktop) |
 | `npm run test:voice` | Python inference unit checks (`services/voice/test_inference_unit.py`) |
 | `npm run lint:boundaries` | Dependency-direction lint for the monorepo |

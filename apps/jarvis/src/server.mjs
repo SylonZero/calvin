@@ -12,6 +12,7 @@
  *   CODEPLANS_MCP_URL     default http://localhost:4123/api/mcp/mcp
  *   CODEPLANS_API_KEY     API key for the configured account (desktop passes it)
  *   CODEPLANS_USER_NAME / CODEPLANS_USER_EMAIL
+ *   JARVIS_SETTINGS_FILE  settings file (desktop passes config.json); in-memory when unset
  */
 
 import path from 'node:path'
@@ -29,6 +30,7 @@ const app = createAppServer({
   appName: 'Jarvis',
   publicDirs: [path.join(APP_ROOT, 'public'), path.join(REPO_ROOT, 'libs', 'ui', 'public')],
   demoKeysFile: null,
+  settingsFile: process.env.JARVIS_SETTINGS_FILE || null,
   Orchestrator,
 })
 

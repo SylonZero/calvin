@@ -28,6 +28,8 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { CodePlansClient } from '../mcp-client.mjs'
 import { LocalInferenceClient } from '../inference/client.mjs'
+import { SettingsStore } from '../config/settings-store.mjs'
+import { normalizeAccountUrl, testAccountConnection } from './account.mjs'
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -104,6 +106,8 @@ export function createAppServer({
   publicDirs = [],
   demoKeysFile = null,
   env = process.env,
+  settingsFile = null,
+  settings = null,
   // Domain orchestrator class, injected by the app so infrastructure never imports domain.
   Orchestrator,
 } = {}) {
@@ -114,6 +118,7 @@ export function createAppServer({
   const ENV_API_KEY = (env.CODEPLANS_API_KEY || '').trim()
   const DEMO_MODE = Boolean(demoKeysFile)
   const keyEntries = DEMO_MODE ? loadKeyEntries(demoKeysFile) : []
+  const store = settings || new SettingsStore({ filePath: settingsFile, env })
   const INFERENCE_ENABLED = ['1', 'true', 'yes', 'on'].includes((env.INFERENCE_ENABLED || '').trim().toLowerCase())
   const INFERENCE_URL = (env.INFERENCE_URL || `http://127.0.0.1:${env.VOICE_PORT || 4180}`).replace(/\/$/, '')
   const INFERENCE_MODEL = env.INFERENCE_MODEL || 'mlx-community/Qwen2.5-3B-Instruct-4bit'
@@ -166,18 +171,77 @@ export function createAppServer({
 
   async function handleApi(req, res, url) {
     if (req.method === 'GET' && url.pathname === '/api/config') {
-      const users = publicUsers()
+      const redacted = store.redacted()
+      const users = DEMO_MODE
+        ? publicUsers()
+        : redacted.configured
+          ? [{ id: 'api-key', name: redacted.account.name || 'CodePlans user', role: 'API key session', email: redacted.account.email || null }]
+          : []
       return sendJson(res, 200, {
         appId,
         appName,
-        mcpUrl: MCP_URL,
+        mcpUrl: DEMO_MODE ? MCP_URL : redacted.account.mcpUrl || MCP_URL,
         voiceUrl: VOICE_WS_URL,
         inference: { enabled: INFERENCE_ENABLED, model: INFERENCE_MODEL },
         users,
         hasKeysFile: keyEntries.length > 0,
         demoMode: DEMO_MODE,
-        needsSetup: !DEMO_MODE && !ENV_API_KEY && users.length === 0,
+        needsSetup: !DEMO_MODE && !redacted.configured,
       })
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/settings') {
+      return sendJson(res, 200, store.redacted())
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/settings/account/test') {
+      const body = await readBody(req)
+      const stored = store.account
+      const apiKey = String(body.apiKey || '').trim() || stored.apiKey
+      const result = await testAccountConnection({
+        url: body.url ?? stored.url ?? stored.mcpUrl,
+        apiKey,
+        name: body.name ?? stored.name,
+        email: body.email ?? stored.email,
+      })
+      return sendJson(res, 200, result)
+    }
+
+    if (req.method === 'PUT' && url.pathname === '/api/settings/account') {
+      const body = await readBody(req)
+      const norm = normalizeAccountUrl(body.url)
+      if (!norm.ok) return sendJson(res, 400, { ok: false, error: { code: norm.code, message: norm.message } })
+      const stored = store.account
+      const apiKey = String(body.apiKey || '').trim() || stored.apiKey
+      if (!apiKey) return sendJson(res, 400, { ok: false, error: { code: 'missing_key', message: 'Enter a CodePlans API key (cpk_…).' } })
+      if (!apiKey.startsWith('cpk_')) {
+        return sendJson(res, 400, { ok: false, error: { code: 'invalid_key_format', message: 'CodePlans API keys start with cpk_.' } })
+      }
+      const name = String(body.name ?? stored.name ?? '').trim()
+      const email = String(body.email ?? stored.email ?? '').trim()
+      store.updateAccount({ url: norm.url, mcpUrl: norm.mcpUrl, apiKey, name, email })
+      // Best-effort reachability check + identity resolution; the account is saved either way.
+      const test = await testAccountConnection({ url: norm.url, apiKey, name, email })
+      let identity = null
+      if (test.ok) {
+        identity = test.identity
+        if ((!name && identity.name) || (!email && identity.email)) {
+          store.updateAccount({ url: norm.url, mcpUrl: norm.mcpUrl, apiKey, name: name || identity.name || '', email: email || identity.email || '' })
+        }
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        reachable: test.ok,
+        identity,
+        ...(test.ok ? {} : { warning: test.error }),
+        settings: store.redacted(),
+      })
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/settings/account/signout') {
+      store.signOutAccount()
+      if (!DEMO_MODE) sessions.clear()
+      return sendJson(res, 200, { ok: true, settings: store.redacted() })
     }
 
     if (req.method === 'POST' && url.pathname === '/api/session') {
@@ -185,13 +249,24 @@ export function createAppServer({
       let user
       let apiKey
       if (body.userId === 'api-key') {
-        if (!ENV_API_KEY) return sendJson(res, 404, { error: 'No API key configured (CODEPLANS_API_KEY)' })
-        user = {
-          name: env.CODEPLANS_USER_NAME || 'API key user',
-          email: env.CODEPLANS_USER_EMAIL || null,
-          role: 'API key session',
+        if (DEMO_MODE) {
+          if (!ENV_API_KEY) return sendJson(res, 404, { error: 'No API key configured (CODEPLANS_API_KEY)' })
+          user = {
+            name: env.CODEPLANS_USER_NAME || 'API key user',
+            email: env.CODEPLANS_USER_EMAIL || null,
+            role: 'API key session',
+          }
+          apiKey = ENV_API_KEY
+        } else {
+          const account = store.account
+          if (!account.apiKey) return sendJson(res, 404, { error: 'No CodePlans account configured — open Settings to connect one' })
+          user = {
+            name: account.name || 'CodePlans user',
+            email: account.email || null,
+            role: 'API key session',
+          }
+          apiKey = account.apiKey
         }
-        apiKey = ENV_API_KEY
       } else if (body.userId) {
         const entry = keyEntries.find((e) => e.id === body.userId)
         if (!entry) return sendJson(res, 404, { error: `Unknown demo user: ${body.userId}` })
@@ -204,7 +279,8 @@ export function createAppServer({
       } else {
         return sendJson(res, 400, { error: 'Provide userId or apiKey' })
       }
-      const client = new CodePlansClient({ url: MCP_URL, apiKey })
+      const sessionMcpUrl = DEMO_MODE ? MCP_URL : store.account.mcpUrl || MCP_URL
+      const client = new CodePlansClient({ url: sessionMcpUrl, apiKey })
       const orchestrator = new Orchestrator({ client, user, inference: inferenceClient })
       const sessionId = crypto.randomUUID()
       sessions.set(sessionId, { orchestrator, user, apiKey, createdAt: Date.now() })
