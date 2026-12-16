@@ -70,3 +70,35 @@ class CuratedModelsTest(unittest.TestCase):
         self.assertFalse(st["loading"])
         self.assertIsNone(st["error"])
         self.assertIn("mlx-community/Qwen2.5-3B-Instruct-4bit", st["models"])
+
+
+class VoiceSettingsTest(unittest.TestCase):
+    def test_resolve_voice_validates_and_falls_back(self):
+        import voice_settings as vs
+
+        self.assertEqual(vs.resolve_voice("bm_george"), "bm_george")
+        self.assertEqual(vs.resolve_voice("not-a-voice"), vs.DEFAULT_VOICE)
+        self.assertEqual(vs.resolve_voice(None), vs.DEFAULT_VOICE)
+        self.assertIn("bm_george", vs.VALID_VOICE_IDS)
+
+    def test_resolve_speed_clamps(self):
+        import voice_settings as vs
+
+        self.assertEqual(vs.resolve_speed(1.1), 1.1)
+        self.assertEqual(vs.resolve_speed(5), vs.SPEED_MAX)
+        self.assertEqual(vs.resolve_speed(0.1), vs.SPEED_MIN)
+        self.assertEqual(vs.resolve_speed("nope"), vs.SPEED_DEFAULT)
+
+    def test_resolve_language_is_english_only(self):
+        import voice_settings as vs
+
+        self.assertEqual(vs.resolve_language("en"), "en")
+        self.assertEqual(vs.resolve_language("fr"), "en")
+        self.assertEqual(vs.SUPPORTED_LANGUAGES, ["en"])
+
+    def test_config_from_env(self):
+        import voice_settings as vs
+
+        cfg = vs.config_from_env({"KOKORO_VOICE": "bm_george", "KOKORO_SPEED": "1.2"})
+        self.assertEqual(cfg, {"voice": "bm_george", "speed": 1.2, "language": "en"})
+        self.assertEqual(vs.config_from_env({})["voice"], "af_heart")

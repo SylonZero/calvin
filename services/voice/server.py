@@ -27,13 +27,15 @@ Env:
 """
 
 import asyncio
+import io
 import json
 import os
+import wave
 from typing import Any
 
 import httpx
 import uvicorn
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
 from inference import runtime_from_env
@@ -74,8 +76,24 @@ from pipecat.workers.runner import WorkerRunner
 VOICE_PORT = int(os.environ.get("VOICE_PORT", "4180"))
 NODE_URL = os.environ.get("NODE_URL", "http://localhost:4177").rstrip("/")
 STT_MODEL = os.environ.get("STT_MODEL", "small-streaming")
-KOKORO_VOICE = os.environ.get("KOKORO_VOICE", "af_heart")
 VAD_STOP_SECS = float(os.environ.get("VAD_STOP_SECS", "0.2"))
+
+from voice_settings import (  # noqa: E402
+    KOKORO_VOICES,
+    SPEED_DEFAULT,
+    SPEED_MAX,
+    SPEED_MIN,
+    SUPPORTED_LANGUAGES,
+    VALID_VOICE_IDS,
+    config_from_env,
+    resolve_language,
+    resolve_speed,
+    resolve_voice,
+)
+
+# Mutable runtime config: updated by POST /voice/config (from the Jarvis settings UI).
+VOICE_CONFIG = config_from_env()
+KOKORO_VOICE = VOICE_CONFIG["voice"]  # kept for backwards compatibility
 
 
 class BrowserAudioSerializer(FrameSerializer):
@@ -209,15 +227,85 @@ class InferRespondRequest(BaseModel):
     state: dict = {}
 
 
+class VoiceConfigRequest(BaseModel):
+    voice: str | None = None
+    speed: float | None = None
+    language: str | None = None
+
+
+class PreviewRequest(BaseModel):
+    text: str | None = None
+    voice: str | None = None
+    speed: float | None = None
+
+
+_preview_kokoro = None
+_preview_lock = asyncio.Lock()
+
+
+def _load_preview_kokoro():
+    global _preview_kokoro
+    if _preview_kokoro is None:
+        from kokoro_onnx import Kokoro
+        from pipecat.services.kokoro.tts import KOKORO_CACHE_DIR
+
+        _preview_kokoro = Kokoro(str(KOKORO_CACHE_DIR / "kokoro-v1.0.onnx"), str(KOKORO_CACHE_DIR / "voices-v1.0.bin"))
+    return _preview_kokoro
+
+
+def _synthesize_preview(text: str, voice: str, speed: float) -> bytes:
+    kokoro = _load_preview_kokoro()
+    lang = "en-gb" if voice.startswith("b") else "en-us"
+    samples, sample_rate = kokoro.create(text, voice=voice, speed=speed, lang=lang)
+    import numpy as np
+
+    pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype(np.int16).tobytes()
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(sample_rate)
+        wav.writeframes(pcm)
+    return buf.getvalue()
+
+
 @app.get("/health")
 async def health():
     return {
         "ok": True,
         "stt": f"moonshine:{STT_MODEL}",
-        "tts": f"kokoro:{KOKORO_VOICE}",
+        "tts": f"kokoro:{VOICE_CONFIG['voice']}",
+        "voice": dict(VOICE_CONFIG),
+        "voices": KOKORO_VOICES,
         "nodeUrl": NODE_URL,
         "inference": inference_runtime.status(),
     }
+
+
+@app.post("/voice/config")
+async def voice_config(req: VoiceConfigRequest):
+    """Update the TTS voice/speed/language at runtime (applies to new/reconnected voice sessions)."""
+    if req.voice is not None:
+        VOICE_CONFIG["voice"] = resolve_voice(req.voice)
+    if req.speed is not None:
+        VOICE_CONFIG["speed"] = resolve_speed(req.speed)
+    if req.language is not None:
+        VOICE_CONFIG["language"] = resolve_language(req.language)
+    return {"ok": True, "voice": dict(VOICE_CONFIG)}
+
+
+@app.post("/tts/preview")
+async def tts_preview(req: PreviewRequest):
+    """Synthesize a short sample with the configured (or given) voice — for the Preview voice button."""
+    voice = resolve_voice(req.voice or VOICE_CONFIG["voice"])
+    speed = resolve_speed(req.speed if req.speed is not None else VOICE_CONFIG["speed"])
+    text = (req.text or "Hello, I am Jarvis. Ask me what is on your plate.").strip()[:400]
+    try:
+        async with _preview_lock:
+            wav = await asyncio.to_thread(_synthesize_preview, text, voice, speed)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail=f"Preview synthesis failed: {type(e).__name__}: {e}")
+    return Response(content=wav, media_type="audio/wav", headers={"X-Jarvis-Voice": voice})
 
 
 @app.post("/infer/route")
@@ -289,8 +377,13 @@ async def voice_ws(websocket: WebSocket, sessionId: str = ""):
         transport=transport,
     )
 
+    voice_id = VOICE_CONFIG["voice"]
     tts = KokoroTTSService(
-        settings=KokoroTTSService.Settings(voice=KOKORO_VOICE, language=Language.EN_US, speed=1.0),
+        settings=KokoroTTSService.Settings(
+            voice=voice_id,
+            language=Language.EN_GB if voice_id.startswith("b") else Language.EN_US,
+            speed=VOICE_CONFIG["speed"],
+        ),
     )
 
     pipeline = Pipeline(

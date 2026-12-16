@@ -30,6 +30,7 @@ import { CodePlansClient } from '../mcp-client.mjs'
 import { createInferenceProvider, describeInference } from '../inference/factory.mjs'
 import { acceptHumanizedSpeech, validateInferredRoute } from '../inference/policy.mjs'
 import { SettingsStore } from '../config/settings-store.mjs'
+import { KOKORO_VOICES, SPEED_DEFAULT, SPEED_MAX, SPEED_MIN, SUPPORTED_LANGUAGES, VALID_VOICE_IDS, voiceLabel } from '../config/voice-options.mjs'
 import { normalizeAccountUrl, testAccountConnection } from './account.mjs'
 
 const MIME = {
@@ -120,6 +121,7 @@ export function createAppServer({
   const DEMO_MODE = Boolean(demoKeysFile)
   const keyEntries = DEMO_MODE ? loadKeyEntries(demoKeysFile) : []
   const store = settings || new SettingsStore({ filePath: settingsFile, env })
+  const VOICE_HTTP_URL = (env.VOICE_HTTP_URL || `http://127.0.0.1:${env.VOICE_PORT || 4180}`).replace(/\/$/, '')
   /** Build the configured inference provider from the settings store (env fallback). */
   function currentInferenceProvider(overrides = null) {
     const inf = store.inference
@@ -181,6 +183,7 @@ export function createAppServer({
         mcpUrl: DEMO_MODE ? MCP_URL : redacted.account.mcpUrl || MCP_URL,
         voiceUrl: VOICE_WS_URL,
         inference: describeInference(store.inference),
+        voice: { ...store.voice, label: voiceLabel(store.voice.voice) },
         users,
         hasKeysFile: keyEntries.length > 0,
         demoMode: DEMO_MODE,
@@ -271,6 +274,95 @@ export function createAppServer({
       const providerInstance = currentInferenceProvider()
       for (const session of sessions.values()) session.orchestrator.inference = providerInstance
       return sendJson(res, 200, { ok: true, settings: store.redacted(), inference: describeInference(store.inference) })
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/settings/voice/options') {
+      return sendJson(res, 200, {
+        voices: KOKORO_VOICES,
+        languages: SUPPORTED_LANGUAGES,
+        speed: { min: SPEED_MIN, max: SPEED_MAX, default: SPEED_DEFAULT },
+        current: store.voice,
+      })
+    }
+
+    if (req.method === 'PUT' && url.pathname === '/api/settings/voice') {
+      const body = await readBody(req)
+      const patch = {}
+      if (body.voice !== undefined) {
+        if (!VALID_VOICE_IDS.has(String(body.voice))) {
+          return sendJson(res, 400, { ok: false, error: { code: 'invalid_voice', message: `Unknown voice "${body.voice}". Choose one of: ${KOKORO_VOICES.map((v) => v.id).join(', ')}.` } })
+        }
+        patch.voice = String(body.voice)
+      }
+      if (body.speed !== undefined) {
+        const speed = Number(body.speed)
+        if (!Number.isFinite(speed)) return sendJson(res, 400, { ok: false, error: { code: 'invalid_speed', message: `Speed must be a number between ${SPEED_MIN} and ${SPEED_MAX}.` } })
+        patch.speed = Math.min(SPEED_MAX, Math.max(SPEED_MIN, speed))
+      }
+      if (body.language !== undefined) {
+        if (String(body.language) !== 'en') {
+          return sendJson(res, 400, { ok: false, error: { code: 'unsupported_language', message: 'Only English is supported for speech recognition right now; more languages are planned.' } })
+        }
+        patch.language = 'en'
+      }
+      const voice = store.updateVoice(patch)
+      // Apply to the speech service immediately (best effort: text-only mode has no speech service).
+      let speechServiceUpdated = false
+      try {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 2000)
+        try {
+          const res2 = await fetch(`${VOICE_HTTP_URL}/voice/config`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ voice: voice.voice, speed: voice.speed, language: voice.language }),
+            signal: controller.signal,
+          })
+          speechServiceUpdated = res2.ok
+        } finally {
+          clearTimeout(timer)
+        }
+      } catch {
+        /* speech service not running */
+      }
+      return sendJson(res, 200, { ok: true, voice: { ...voice, label: voiceLabel(voice.voice) }, settings: store.redacted(), speechServiceUpdated })
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/settings/voice/preview') {
+      const body = await readBody(req)
+      const current = store.voice
+      const voice = body.voice && VALID_VOICE_IDS.has(String(body.voice)) ? String(body.voice) : current.voice
+      const speed = Number.isFinite(Number(body.speed)) ? Math.min(SPEED_MAX, Math.max(SPEED_MIN, Number(body.speed))) : current.speed
+      try {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 20000)
+        try {
+          const upstream = await fetch(`${VOICE_HTTP_URL}/tts/preview`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ voice, speed, text: typeof body.text === 'string' ? body.text : undefined }),
+            signal: controller.signal,
+          })
+          if (!upstream.ok) {
+            let detail = `HTTP ${upstream.status}`
+            try {
+              const err = await upstream.json()
+              if (err?.detail) detail = err.detail
+            } catch {
+              /* ignore */
+            }
+            return sendJson(res, 503, { ok: false, error: `Voice preview failed: ${detail}` })
+          }
+          const audio = Buffer.from(await upstream.arrayBuffer())
+          res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': audio.length, 'Cache-Control': 'no-store' })
+          res.end(audio)
+          return
+        } finally {
+          clearTimeout(timer)
+        }
+      } catch {
+        return sendJson(res, 503, { ok: false, error: 'The speech service is not reachable — start it (or the desktop app) to preview voices.' })
+      }
     }
 
     if (req.method === 'POST' && url.pathname === '/api/settings/inference/probe') {

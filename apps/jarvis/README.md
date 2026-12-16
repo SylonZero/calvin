@@ -41,3 +41,12 @@ Optional local inference is pluggable behind one `InferenceProvider` interface (
 - **Config:** `inference: { enabled, provider: 'bundled-mlx' | 'openai-compatible', preset, model, baseUrl, apiKey, timeoutMs }` in the settings file; env fallbacks `INFERENCE_PROVIDER`, `INFERENCE_PRESET`, `INFERENCE_MODEL`, `INFERENCE_BASE_URL`, `INFERENCE_TIMEOUT_MS`, `INFERENCE_ENABLED`. Desktop `--inference` forces inference on for the session (`JARVIS_INFERENCE_OVERRIDE=1`).
 - **API:** `PUT /api/settings/inference`, `POST /api/settings/inference/probe`, `POST /api/settings/inference/models`, `POST /api/settings/inference/test`. Saving applies to existing sessions immediately.
 - **Bundled MLX:** models download on demand to the Hugging Face cache; `/health` reports `inference: { enabled, model, loaded, loading, error, models }`.
+
+## Voice and language settings
+
+- **Voices:** curated Kokoro v1.0 English voices grouped by accent/gender — American English: Heart (default), Bella (female), Michael, Adam (male); British English: Emma (female), George, Lewis (male). Voice ids: `af_heart`, `af_bella`, `am_michael`, `am_adam`, `bf_emma`, `bm_george`, `bm_lewis`.
+- **Speed:** 0.8–1.25 (default 1.0). **Language:** English only for now (`en`); multilingual STT/TTS is deferred. Unknown voice ids fall back to `af_heart` with a warning.
+- **Settings → Voice & language** (and wizard step 3): voice picker grouped by accent, speed slider, English-only language selector with a note, **Preview voice** (synthesizes a sample through the speech service and plays it; shows a clear message when the speech service is unavailable), **Save**.
+- **Config:** `voice: { voice, speed, language }` in the settings file; env fallbacks `KOKORO_VOICE`, `KOKORO_SPEED`, `VOICE_LANGUAGE` (desktop passes them to the speech sidecar). `GET /api/config` includes `voice` for the context bar.
+- **API:** `GET /api/settings/voice/options`, `PUT /api/settings/voice` (validates, saves, and calls the speech service `POST /voice/config` so new/reconnected voice sessions use the new voice immediately), `POST /api/settings/voice/preview` (proxies to `POST /tts/preview`, returns `audio/wav`).
+- **Speech service:** `GET /health` includes `voice: { voice, speed, language }` and `voices`; `KokoroTTSService` uses the configured voice, British English (`EN_GB`) for `b*` voices, and the configured speed.

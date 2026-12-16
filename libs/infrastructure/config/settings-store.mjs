@@ -13,6 +13,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { DEFAULT_VOICE as DEFAULT_KOKORO_VOICE, SPEED_MAX, SPEED_MIN, VALID_VOICE_IDS } from './voice-options.mjs'
 
 export const DEFAULT_ACCOUNT = { url: '', mcpUrl: '', apiKey: '', name: '', email: '' }
 export const DEFAULT_INFERENCE = {
@@ -24,7 +25,7 @@ export const DEFAULT_INFERENCE = {
   apiKey: null,
   timeoutMs: 12000,
 }
-export const DEFAULT_VOICE = { voice: 'af_heart', speed: 1.0, language: 'en' }
+export const DEFAULT_VOICE = { voice: DEFAULT_KOKORO_VOICE, speed: 1.0, language: 'en' }
 export const DEFAULT_MCP_URL = 'http://localhost:4123/api/mcp/mcp'
 
 const truthy = (v) => ['1', 'true', 'yes', 'on'].includes(String(v || '').trim().toLowerCase())
@@ -60,9 +61,10 @@ export function normalizeInference(raw = {}) {
 export function normalizeVoice(raw = {}) {
   const r = raw && typeof raw === 'object' ? raw : {}
   const speed = Number(r.speed)
+  const requested = String(r.voice || '').trim()
   return {
-    voice: String(r.voice || DEFAULT_VOICE.voice),
-    speed: Number.isFinite(speed) && speed > 0 ? Math.min(1.25, Math.max(0.8, speed)) : DEFAULT_VOICE.speed,
+    voice: VALID_VOICE_IDS.has(requested) ? requested : DEFAULT_VOICE.voice,
+    speed: Number.isFinite(speed) ? Math.min(SPEED_MAX, Math.max(SPEED_MIN, speed)) : DEFAULT_VOICE.speed,
     language: 'en',
   }
 }

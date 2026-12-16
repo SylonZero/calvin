@@ -530,6 +530,101 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
 
   sections.push({ id: 'inference', title: 'Inference', render: renderInferenceSection })
 
+
+  // ---------- Voice & language section ----------
+  function renderVoiceSection(el, ctx) {
+    const cur = ctx.settings?.voice || { voice: 'af_heart', speed: 1.0, language: 'en' }
+    el.innerHTML = `
+      <h3>Voice &amp; language</h3>
+      <p class="hint">Choose how Jarvis sounds. Speech recognition is English-only for now; more languages are planned.</p>
+      <div id="voiceBody"><p class="hint">Loading voices…</p></div>`
+    const body = el.querySelector('#voiceBody')
+
+    api('/api/settings/voice/options')
+      .then((opts) => {
+        const voices = opts.voices || []
+        const accents = [...new Set(voices.map((v) => v.accent))]
+        const speed = opts.speed || { min: 0.8, max: 1.25, default: 1.0 }
+        const languages = opts.languages || [{ code: 'en', label: 'English', note: 'More languages are planned.' }]
+        const current = opts.current || cur
+        body.innerHTML = `
+          <div class="form-grid">
+            <label for="voiceSelect">Voice
+              <select id="voiceSelect">
+                ${accents.map((accent) => `<optgroup label="${esc(accent)}">${voices.filter((v) => v.accent === accent).map((v) => `<option value="${esc(v.id)}" ${v.id === current.voice ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</optgroup>`).join('')}
+              </select>
+            </label>
+            <label for="voiceSpeed">Speed <span class="range-row"><input id="voiceSpeed" type="range" min="${speed.min}" max="${speed.max}" step="0.05" value="${esc(current.speed)}" /><output id="voiceSpeedOut">${Number(current.speed).toFixed(2)}×</output></span></label>
+            <label for="voiceLang">Language
+              <select id="voiceLang" ${languages.length <= 1 ? 'disabled' : ''}>
+                ${languages.map((l) => `<option value="${esc(l.code)}" ${l.code === current.language ? 'selected' : ''}>${esc(l.label)}</option>`).join('')}
+              </select>
+              <small class="hint">${esc(languages[0]?.note || 'English only for now — more languages are planned.')}</small>
+            </label>
+          </div>
+          <div class="account-actions">
+            <button type="button" class="btn" id="voicePreview">Preview voice</button>
+            <span class="test-result" id="voiceResult" aria-live="polite"></span>
+          </div>
+          <div class="section-actions">
+            <button type="button" class="btn primary" id="voiceSave">Save voice settings</button>
+          </div>`
+        const q = (id) => body.querySelector(`#${id}`)
+        const voiceEl = q('voiceSelect')
+        const speedEl = q('voiceSpeed')
+        const speedOut = q('voiceSpeedOut')
+        const langEl = q('voiceLang')
+        const resultEl = q('voiceResult')
+        const setResult = (text, cls = '') => {
+          resultEl.className = `test-result ${cls}`
+          resultEl.textContent = text
+        }
+        speedEl.addEventListener('input', () => {
+          speedOut.textContent = `${Number(speedEl.value).toFixed(2)}×`
+        })
+        q('voicePreview').addEventListener('click', async () => {
+          setResult('Synthesizing…')
+          try {
+            const res = await fetch('/api/settings/voice/preview', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ voice: voiceEl.value, speed: Number(speedEl.value) }),
+            })
+            if (!res.ok) {
+              const err = await res.json().catch(() => ({}))
+              setResult(`✗ ${err.error || `Preview failed (HTTP ${res.status})`}`, 'error')
+              return
+            }
+            const blob = await res.blob()
+            const url = URL.createObjectURL(blob)
+            const audio = new Audio(url)
+            audio.onended = () => URL.revokeObjectURL(url)
+            await audio.play()
+            setResult(`✓ Playing ${voiceEl.options[voiceEl.selectedIndex]?.text || voiceEl.value}`, 'ok')
+          } catch (err) {
+            setResult(`✗ ${err.message || 'Could not play preview'}`, 'error')
+          }
+        })
+        q('voiceSave').addEventListener('click', async () => {
+          try {
+            const res = await api('/api/settings/voice', { voice: voiceEl.value, speed: Number(speedEl.value), language: langEl.value }, 'PUT')
+            if (!res.ok) return setResult(`✗ ${res.error?.message || 'Could not save'}`, 'error')
+            setResult(res.speechServiceUpdated ? '✓ Saved — applied to the speech service' : '✓ Saved — start the speech service to hear it', 'ok')
+            await ctx.refresh?.()
+            await ctx.onSettingsChanged?.()
+            toast(`Voice saved: ${res.voice?.label || res.voice?.voice}`)
+          } catch (err) {
+            setResult(`✗ ${err.message}`, 'error')
+          }
+        })
+      })
+      .catch((err) => {
+        body.innerHTML = `<p class="test-result error">Could not load voice options: ${esc(err.message)}</p>`
+      })
+  }
+
+  sections.push({ id: 'voice', title: 'Voice & language', render: renderVoiceSection })
+
   return {
     registerSection(section) {
       sections.push(section)
