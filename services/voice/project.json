@@ -1,0 +1,14 @@
+{
+  "name": "@jarvis/voice",
+  "sourceRoot": "services/voice",
+  "projectType": "application",
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": ".venv/bin/python -m unittest test_inference_unit.py",
+        "cwd": "services/voice"
+      }
+    }
+  }
+}

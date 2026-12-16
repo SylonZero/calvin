@@ -1,0 +1,261 @@
+/**
+ * CodePlans Voice Assistant — Electron desktop shell.
+ *
+ * The main process owns the lifecycle of the two sidecars the assistant needs
+ * (the Node orchestrator on nodePort and the Python speech service on
+ * voicePort), waits for them to be healthy, then opens a BrowserWindow on the
+ * existing UI at http://127.0.0.1:<nodePort>. See the desktop architecture
+ * spec in CodePlans for the full design.
+ *
+ * Flags:
+ *   --smoke-test   start sidecars, load the window, report SMOKE OK / SMOKE FAIL
+ *                  and exit 0 / 1 (used for automated verification).
+ */
+
+import { app, BrowserWindow, Menu, dialog, session, shell } from 'electron'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { buildSidecarSpecs, ensureConfigFile, loadConfig, logsDir } from './lib/config.mjs'
+import { SidecarManager, waitForHttp } from './lib/sidecars.mjs'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const APP_ROOT = __dirname
+const IS_PACKAGED = app.isPackaged
+const SMOKE = process.argv.includes('--smoke-test')
+
+const log = (...args) => console.log('[desktop]', ...args)
+
+let win = null
+let manager = null
+let quitting = false
+let runtime = null
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (win) {
+      if (win.isMinimized()) win.restore()
+      win.focus()
+    }
+  })
+  app.whenReady().then(bootstrap).catch((err) => failAndQuit(`Startup failed: ${err?.message || err}`))
+}
+
+async function bootstrap() {
+  const dir = process.env.DESKTOP_CONFIG_DIR || app.getPath('userData')
+  ensureConfigFile(dir)
+  const config = loadConfig(dir)
+  // Start with local inference on without editing config.json:
+  //   electron . --inference   (or CODEPLANS_DESKTOP_INFERENCE=1)
+  const inferenceFlag =
+    process.argv.includes('--inference') ||
+    ['1', 'true', 'yes', 'on'].includes((process.env.CODEPLANS_DESKTOP_INFERENCE || '').trim().toLowerCase())
+  if (inferenceFlag) {
+    config.inference = {
+      ...config.inference,
+      enabled: true,
+      model: process.env.INFERENCE_MODEL || config.inference.model,
+    }
+  }
+  log('local inference:', config.inference.enabled ? `ON (${config.inference.model})` : 'off')
+  const logs = logsDir(dir)
+  const specs = buildSidecarSpecs({
+    appRoot: APP_ROOT,
+    isPackaged: IS_PACKAGED,
+    resourcesPath: process.resourcesPath,
+    execPath: process.execPath,
+    config,
+  })
+  const baseUrl = specs.urls.orchestrator
+  const origin = new URL(baseUrl).origin
+  runtime = { dir, logs, config }
+
+  manager = new SidecarManager({
+    logsDir: logs,
+    onUnexpectedExit: (name, reason) => {
+      if (quitting) return
+      const file = manager?.logFileOf(name) || path.join(logs, `${name}.log`)
+      const message = `The ${name} sidecar stopped unexpectedly (${reason}).\n\nLog: ${file}\n\n${manager?.tailOf(name).slice(-1200) || ''}`
+      log('unexpected sidecar exit', name, reason)
+      if (!SMOKE) dialog.showErrorBox('CodePlans Voice Assistant', message)
+    },
+  })
+
+  // --- Permissions: allow the microphone only for the local app origin ---
+  const ses = session.defaultSession
+  ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const requesting = details?.requestingUrl || webContents.getURL() || ''
+    callback(permission === 'media' && requesting.startsWith(origin))
+  })
+  ses.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => {
+    return permission === 'media' && String(requestingOrigin || '').startsWith(origin)
+  })
+
+  // --- Orchestrator sidecar (required) ---
+  log('starting orchestrator sidecar →', specs.orchestrator.args[0])
+  manager.start('orchestrator', specs.orchestrator)
+  const orchestratorHealthy = await waitForHttp(`${baseUrl}/api/config`, { timeoutMs: 20000, shouldAbort: () => !manager.isRunning('orchestrator') })
+  if (!orchestratorHealthy) {
+    failAndQuit(`The orchestrator sidecar did not become healthy at ${baseUrl}.\n\nLog: ${path.join(logs, 'orchestrator.log')}\n\n${manager.tailOf('orchestrator').slice(-1500)}`)
+    return
+  }
+  log('orchestrator healthy at', baseUrl)
+
+  // --- Speech service sidecar (optional: text-only mode if unavailable) ---
+  let voiceHealthy = false
+  if (specs.voice) {
+    log('starting speech service sidecar →', specs.voice.command)
+    manager.start('voice', specs.voice)
+    voiceHealthy = await waitForHttp(specs.urls.voiceHealth, { timeoutMs: 45000, shouldAbort: () => !manager.isRunning('voice') })
+    if (voiceHealthy) log('speech service healthy at', specs.urls.voiceHealth)
+    else log('speech service not healthy — continuing in text-only mode:', manager.tailOf('voice').slice(-400))
+  } else {
+    log('speech service disabled or not installed — text-only mode')
+  }
+
+  createWindow({ baseUrl, origin, voiceHealthy, inferenceEnabled: config.inference.enabled })
+  buildMenu()
+}
+
+function createWindow({ baseUrl, origin, voiceHealthy, inferenceEnabled = false }) {
+  win = new BrowserWindow({
+    width: 1180,
+    height: 820,
+    minWidth: 900,
+    minHeight: 640,
+    title: 'CodePlans Voice Assistant',
+    backgroundColor: '#0e1116',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!url.startsWith(origin)) event.preventDefault()
+  })
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+
+  win.webContents.on('did-finish-load', () => {
+    log('window loaded', baseUrl)
+    if (SMOKE) {
+      log(`SMOKE OK url=${baseUrl} orchestrator=healthy voice=${voiceHealthy ? 'healthy' : 'unavailable'} inference=${inferenceEnabled ? 'on' : 'off'}`)
+      setTimeout(() => app.quit(), 300)
+    }
+  })
+  win.webContents.on('did-fail-load', (_event, code, description, url) => {
+    log('window failed to load', code, description, url)
+    if (SMOKE) {
+      log(`SMOKE FAIL window failed to load (${code} ${description})`)
+      shutdown(1)
+    }
+  })
+  win.on('closed', () => {
+    win = null
+  })
+  win.loadURL(baseUrl)
+}
+
+function buildMenu() {
+  const isMac = process.platform === 'darwin'
+  const openConfig = () => shell.openPath(ensureConfigFile(runtime.dir))
+  const openLogs = () => {
+    fs.mkdirSync(runtime.logs, { recursive: true })
+    shell.openPath(runtime.logs)
+  }
+  const appMenu = {
+    label: app.name,
+    submenu: [
+      { role: 'about' },
+      { type: 'separator' },
+      { label: 'Open config file', click: openConfig },
+      { label: 'Open logs folder', click: openLogs },
+      { type: 'separator' },
+      { role: 'hide' },
+      { role: 'hideOthers' },
+      { role: 'unhide' },
+      { type: 'separator' },
+      { role: 'quit' },
+    ],
+  }
+  const fileMenu = {
+    label: 'File',
+    submenu: [
+      { label: 'Open config file', click: openConfig },
+      { label: 'Open logs folder', click: openLogs },
+      { type: 'separator' },
+      { role: 'quit' },
+    ],
+  }
+  const template = [
+    isMac ? appMenu : fileMenu,
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'selectAll' },
+      ],
+    },
+    {
+      label: 'View',
+      submenu: [
+        { role: 'reload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+    {
+      label: 'Voice',
+      submenu: [
+        {
+          label: 'Start / Stop Voice',
+          accelerator: 'CmdOrCtrl+Shift+V',
+          click: () => win?.webContents.send('toggle-voice'),
+        },
+      ],
+    },
+    { role: 'windowMenu' },
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+async function shutdown(code = 0) {
+  try {
+    await manager?.stopAll()
+  } catch {
+    /* ignore */
+  }
+  app.exit(code)
+}
+
+function failAndQuit(message) {
+  log('FAIL:', message)
+  if (SMOKE) log('SMOKE FAIL', message.split('\n')[0])
+  else dialog.showErrorBox('CodePlans Voice Assistant could not start', message)
+  shutdown(1)
+}
+
+app.on('window-all-closed', () => {
+  app.quit()
+})
+
+app.on('before-quit', (event) => {
+  if (quitting) return
+  quitting = true
+  event.preventDefault()
+  shutdown(0)
+})

@@ -1,0 +1,14 @@
+{
+  "name": "@jarvis/jarvis-mvp",
+  "sourceRoot": "apps/jarvis-mvp/src",
+  "projectType": "application",
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node --test tests/*.test.mjs",
+        "cwd": "apps/jarvis-mvp"
+      }
+    }
+  }
+}

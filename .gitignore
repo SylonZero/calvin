@@ -22,3 +22,6 @@ local-api-keys.json
 *.aiff
 *.wav
 .DS_Store
+
+# Nx cache
+.nx/

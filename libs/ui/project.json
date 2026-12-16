@@ -1,0 +1,6 @@
+{
+  "name": "@jarvis/ui",
+  "sourceRoot": "libs/ui/public",
+  "projectType": "library",
+  "targets": {}
+}

@@ -1,0 +1,12 @@
+{
+  "name": "@jarvis/infrastructure",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "@jarvis/infrastructure \u2014 Jarvis monorepo library",
+  "exports": {
+    ".": "./server/http-server.mjs",
+    "./inference": "./inference/index.mjs",
+    "./mcp-client": "./mcp-client.mjs"
+  }
+}
