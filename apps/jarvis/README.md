@@ -15,6 +15,8 @@ pnpm desktop        # Electron window around jarvis
 
 Account settings, the first-run setup wizard, pluggable local inference providers and voice/language settings are layered on by the follow-up iteration-5 plans (specs `ef4cdb08`, `f7a2ecca`, `558a6fae` in CodePlans).
 
+Starting a session opens with a short time-aware greeting (the browser sends its IANA time zone, the server composes "Good morning/afternoon/evening, <name>. It's 6:40 pm on Wednesday 16 December."), speaks it through the speech service, and then starts voice input automatically — tap the mic button (or Cmd/Ctrl+Shift+V) to stop.
+
 ## Account settings and first-run setup wizard
 
 Jarvis uses real configuration only — no demo keys or demo users.

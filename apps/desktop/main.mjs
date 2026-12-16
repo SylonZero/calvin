@@ -16,7 +16,7 @@ import { app, BrowserWindow, Menu, dialog, session, shell } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildSidecarSpecs, configFile, ensureConfigFile, loadConfig, logsDir } from './lib/config.mjs'
+import { buildSidecarSpecs, configFile, ensureConfigFile, harnessInferenceModel, loadConfig, logsDir } from './lib/config.mjs'
 import { SidecarManager, waitForHttp } from './lib/sidecars.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -70,6 +70,9 @@ async function bootstrap() {
   if (config.harness && IS_PACKAGED) {
     log('harness mode is dev-only — the packaged app always runs jarvis')
     config.harness = false
+  }
+  if (config.harness && config.inference.enabled) {
+    config.inference = { ...config.inference, model: harnessInferenceModel({ model: config.inference.model, env: process.env }) }
   }
   log('mode:', config.harness ? 'test harness (jarvis-mvp)' : 'jarvis')
   log('local inference:', config.inference.enabled ? `ON (${config.inference.model})` : 'off')

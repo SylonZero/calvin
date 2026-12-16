@@ -32,6 +32,7 @@ import { acceptHumanizedSpeech, validateInferredRoute } from '../inference/polic
 import { SettingsStore } from '../config/settings-store.mjs'
 import { KOKORO_VOICES, SPEED_DEFAULT, SPEED_MAX, SPEED_MIN, SUPPORTED_LANGUAGES, VALID_VOICE_IDS, voiceLabel } from '../config/voice-options.mjs'
 import { normalizeAccountUrl, testAccountConnection } from './account.mjs'
+import { buildGreeting } from './greeting.mjs'
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -470,7 +471,12 @@ export function createAppServer({
         sessions.delete(sessionId)
         return sendJson(res, 502, { error: `CodePlans connection failed: ${err?.message || err}` })
       }
-      return sendJson(res, 200, { sessionId, user, state: orchestratorState(orchestrator) })
+      return sendJson(res, 200, {
+        sessionId,
+        user,
+        greeting: buildGreeting({ name: user.name, timeZone: typeof body.timeZone === 'string' ? body.timeZone : null }),
+        state: orchestratorState(orchestrator),
+      })
     }
 
     if (req.method === 'POST' && url.pathname === '/api/utterance') {

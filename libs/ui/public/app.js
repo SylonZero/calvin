@@ -302,13 +302,41 @@ function stopVoice() {
 }
 
 // ---------- session ----------
+/** Speak the greeting through the speech service's preview TTS; best effort. */
+async function speakGreeting(text) {
+  if (!text || !els.ttsToggle.checked) return
+  try {
+    const res = await fetch('/api/settings/voice/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    })
+    if (!res.ok) return
+    const url = URL.createObjectURL(await res.blob())
+    try {
+      await new Promise((resolve) => {
+        const audio = new Audio(url)
+        audio.onended = resolve
+        audio.onerror = resolve
+        audio.play().catch(resolve)
+        setTimeout(resolve, 20000)
+      })
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  } catch {
+    /* speech service unavailable — greet in text only */
+  }
+}
+
 async function startSession() {
   const userId = APP_MODE === 'jarvis' ? (appConfig?.users?.[0]?.id || 'api-key') : els.userSelect.value
   if (!userId) return toast(APP_MODE === 'jarvis' ? 'Configure your CodePlans account in Settings first' : 'Pick a demo user first')
   els.startBtn.disabled = true
   try {
     if (voiceConnected) stopVoice()
-    const res = await api('/api/session', { userId })
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || null
+    const res = await api('/api/session', { userId, timeZone })
     sessionId = res.sessionId
     els.transcript.innerHTML = ''
     els.toollog.innerHTML = '<span class="muted">No calls yet.</span>'
@@ -319,11 +347,14 @@ async function startSession() {
     els.textInput.disabled = false
     els.sendBtn.disabled = false
     addAssistantMessage({
-      speech: `Session started as ${res.user.name}. Tap "Start voice" and speak, or type below. Try "What's on my plate?" or "Switch to Codeplans API".`,
-      intent: 'session',
+      speech: res.greeting || `Session started as ${res.user.name}.`,
+      intent: 'greeting',
       toolCalls: [],
     })
     els.textInput.focus()
+    // Greet aloud, then start listening (the user can stop it any time).
+    await speakGreeting(res.greeting)
+    startVoice()
   } catch (err) {
     toast(`Could not start session: ${err.message}`, 5000)
   } finally {
