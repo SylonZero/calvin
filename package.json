@@ -1,25 +1,39 @@
 {
-  "name": "codeplans-voice-assistant-workspace",
-  "version": "0.1.0",
+  "name": "jarvis-workspace",
+  "version": "0.3.0",
   "private": true,
-  "description": "Workspace shortcuts for the CodePlans Voice Assistant (local services, desktop app, tests, demo).",
+  "type": "module",
+  "description": "Jarvis — voice-activated CodePlans assistant. NX monorepo: apps/jarvis (product app), apps/jarvis-mvp (MVP test harness), apps/desktop (Electron shell for jarvis), libs/ui, libs/domain, libs/infrastructure, services/voice.",
+  "workspaces": [
+    "apps/jarvis",
+    "apps/jarvis-mvp",
+    "libs/*"
+  ],
   "scripts": {
     "setup": "npm run setup:voice && npm run setup:desktop",
-    "setup:voice": "bash scripts/setup-voice.sh",
-    "setup:desktop": "npm --prefix voice-assistant/desktop install",
-    "dev": "node scripts/dev.mjs",
-    "dev:inference": "LOCAL_INFERENCE=1 INFERENCE_ENABLED=1 node scripts/dev.mjs",
-    "dev:assistant": "node voice-assistant/src/server.mjs",
-    "dev:voice": "voice-assistant/voice/.venv/bin/python voice-assistant/voice/server.py",
-    "dev:codeplans": "bash scripts/dev-codeplans.sh",
-    "desktop": "npm --prefix voice-assistant/desktop start",
-    "desktop:inference": "npm --prefix voice-assistant/desktop run start:inference",
-    "desktop:smoke": "npm --prefix voice-assistant/desktop run smoke",
-    "desktop:smoke:inference": "npm --prefix voice-assistant/desktop run smoke:inference",
-    "desktop:build": "npm --prefix voice-assistant/desktop run build",
-    "test": "npm --prefix voice-assistant test",
-    "demo": "npm --prefix voice-assistant run demo",
-    "demo:dry": "npm --prefix voice-assistant run demo -- --dry",
-    "voice:check": "voice-assistant/voice/.venv/bin/python voice-assistant/voice/test_voice_e2e.py"
+    "setup:voice": "bash tools/setup-voice.sh",
+    "setup:desktop": "npm --prefix apps/desktop install",
+    "dev": "node tools/dev.mjs",
+    "dev:mvp": "node tools/dev.mjs",
+    "dev:jarvis": "APP=jarvis node tools/dev.mjs",
+    "dev:inference": "LOCAL_INFERENCE=1 INFERENCE_ENABLED=1 node tools/dev.mjs",
+    "dev:assistant": "node apps/jarvis-mvp/src/server.mjs",
+    "dev:voice": "services/voice/.venv/bin/python services/voice/server.py",
+    "dev:codeplans": "bash tools/dev-codeplans.sh",
+    "desktop": "npm --prefix apps/desktop start",
+    "desktop:inference": "npm --prefix apps/desktop run start:inference",
+    "desktop:smoke": "npm --prefix apps/desktop run smoke",
+    "desktop:smoke:inference": "npm --prefix apps/desktop run smoke:inference",
+    "desktop:build": "npm --prefix apps/desktop run build",
+    "test": "nx run-many -t test --output-style=stream",
+    "test:voice": "cd services/voice && .venv/bin/python -m unittest test_inference_unit.py",
+    "lint:boundaries": "node tools/check-boundaries.mjs",
+    "graph": "nx graph",
+    "demo": "node tools/run-demo.mjs",
+    "demo:dry": "node tools/run-demo.mjs --dry",
+    "voice:check": "services/voice/.venv/bin/python services/voice/test_voice_e2e.py"
+  },
+  "devDependencies": {
+    "nx": "^24.1.1"
   }
 }

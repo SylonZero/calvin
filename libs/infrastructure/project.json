@@ -1,0 +1,14 @@
+{
+  "name": "@jarvis/infrastructure",
+  "sourceRoot": "libs/infrastructure",
+  "projectType": "library",
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node --test tests/*.test.mjs",
+        "cwd": "libs/infrastructure"
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "@jarvis/jarvis-mvp",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "@jarvis/jarvis-mvp \u2014 Jarvis monorepo application",
+  "scripts": {
+    "start": "node src/server.mjs"
+  }
+}
