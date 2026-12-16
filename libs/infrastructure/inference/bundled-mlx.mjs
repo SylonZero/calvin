@@ -84,8 +84,8 @@ export class BundledMlxProvider {
     return this.#post('/infer/route', { utterance, context })
   }
 
-  async respond({ utterance, intent, templateSpeech, detail = '', state = {} }) {
-    return this.#post('/infer/respond', { utterance, intent, templateSpeech, detail, state })
+  async respond({ utterance, intent, templateSpeech, detail = '', state = {}, suggestions = [] }) {
+    return this.#post('/infer/respond', { utterance, intent, templateSpeech, detail, state, suggestions })
   }
 }
 

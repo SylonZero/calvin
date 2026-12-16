@@ -102,3 +102,47 @@ class VoiceSettingsTest(unittest.TestCase):
         cfg = vs.config_from_env({"KOKORO_VOICE": "bm_george", "KOKORO_SPEED": "1.2"})
         self.assertEqual(cfg, {"voice": "bm_george", "speed": 1.2, "language": "en"})
         self.assertEqual(vs.config_from_env({})["voice"], "af_heart")
+
+
+class GroundedRoutingTests(unittest.TestCase):
+    def test_parse_route_json_keeps_alternatives(self):
+        raw = (
+            '{"intent":"my_work","args":{},"confidence":0.8,"reason":"x",'
+            '"alternatives":[{"intent":"review_queue","args":{"all":false},"confidence":0.6,"reason":"y"},{"intent":"bad"}]}'
+        )
+        r = parse_route_json(raw)
+        self.assertEqual(len(r["alternatives"]), 2)
+        self.assertEqual(r["alternatives"][0]["intent"], "review_queue")
+        self.assertAlmostEqual(r["alternatives"][0]["confidence"], 0.6)
+        self.assertNotIn("alternatives", parse_route_json('{"intent":"my_work","confidence":0.8}'))
+
+    def test_prompts_cover_conversational_intents(self):
+        import inference
+
+        for word in ("clarify", "repeat", "propose_decision", "alternatives", "suggestions"):
+            self.assertIn(word, inference.ROUTE_SYSTEM_PROMPT + inference.RESPOND_SYSTEM_PROMPT)
+
+    def test_respond_forwards_suggestions(self):
+        import asyncio
+        import inference
+
+        captured = {}
+
+        class FakeRuntime(inference.LocalInferenceRuntime):
+            async def _chat(self, messages, max_tokens):
+                captured["payload"] = messages[1]["content"]
+                return "A natural reply."
+
+        rt = FakeRuntime(enabled=True)
+        out = asyncio.run(
+            rt.respond(
+                utterance="what now",
+                intent="my_work",
+                template_speech="draft",
+                detail="",
+                state={},
+                suggestions=["tell me about the first one"],
+            )
+        )
+        self.assertEqual(out["speech"], "A natural reply.")
+        self.assertIn('"suggestions": ["tell me about the first one"]', captured["payload"])

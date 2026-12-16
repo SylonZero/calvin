@@ -39,7 +39,9 @@ def model_from_env(env: dict[str, str] | None = None) -> str:
 
 ROUTE_SYSTEM_PROMPT = """You are the intent router for a voice assistant that works with a CodePlans workspace.
 
-Map the user's utterance to exactly one intent and its arguments. Return ONLY a JSON object with keys "intent", "args", "confidence" (0.0 to 1.0) and "reason" (a few words). No markdown, no code fences.
+Map the user's utterance to exactly one intent and its arguments. Return ONLY a JSON object with keys "intent", "args", "confidence" (0.0 to 1.0), "reason" (a few words) and optionally "alternatives" (an array of up to 2 lower-confidence route objects with the same keys). No markdown, no code fences.
+
+The context gives you: the user's name, lens and lenses, the active product and asset, the review subject in focus, the products they can see, the assets of the active product, the titles of the list last spoken, the last intent, and the last few turns. Use it to resolve pronouns, ellipsis and names — prefer a candidate name from "products" or "assets" over an invented one.
 
 Allowed intents and args:
 - "switch_product": {"query": "<product name or slug>"} — change the active product
@@ -62,20 +64,34 @@ Allowed intents and args:
 - "read_focus": {} — re-read the item currently in focus
 - "explain_why": {} — explain why the focused item is ranked where it is
 - "switch_lens": {"lens": one of "developer","code_owner","architect","eng_manager"}
+- "repeat": {} — say the previous reply again
+- "clarify": {"options": ["<short candidate phrase>", "<short candidate phrase>"]} — when the utterance could mean two or more different actions and you cannot tell which; give 2 to 4 short options the user can say back
+- "propose_decision": {"decision": "approved"|"changes_requested"|"commented", "note": "<optional note text>", "query": "<optional subject name>"} — the user wants to approve, request changes on, or comment on a review; the assistant will read it back and ask for confirmation
 - "unknown": {} — anything you cannot map confidently
 
 Rules:
-- Never choose "confirm", "cancel", "approve", "decide" or "note" — the application handles confirmations and review decisions deterministically.
-- Use the context to resolve pronouns ("this", "it", "the first one").
-- If the utterance is not a request you can map, return "unknown" with low confidence."""
+- Never choose "confirm", "cancel", "approve", "decide", "provide_note" or "note" — the application handles confirmations and review decisions deterministically. Use "propose_decision" to propose one; it is never recorded without the user's spoken yes.
+- Never invent products, assets, people or facts that are not in the context.
+- Use the context to resolve pronouns ("this", "it", "the first one") and follow-ups ("the other one").
+- Calibrate confidence: 0.9+ when the utterance clearly maps to one intent; 0.6-0.8 when plausible; below 0.55 when guessing. Put a second-best interpretation in "alternatives" when unsure.
+- Prefer "clarify" over guessing between different actions when your confidence is below 0.6.
+- If the utterance is not a request you can map, return "unknown" with low confidence.
+
+Examples:
+- "what's on my plate?" → {"intent":"my_work","args":{"all":false},"confidence":0.95,"reason":"work summary"}
+- "open the auth thing" with assets ["Auth Service","Billing API"] → {"intent":"switch_asset","args":{"query":"Auth Service"},"confidence":0.8,"reason":"matches candidate asset"}
+- "I'm happy with it, ship it" with a spec in focus → {"intent":"propose_decision","args":{"decision":"approved","note":null,"query":null},"confidence":0.85,"reason":"approval paraphrase"}
+- "push it back, the rollout needs a feature flag" with a spec in focus → {"intent":"propose_decision","args":{"decision":"changes_requested","note":"the rollout needs a feature flag","query":null},"confidence":0.85,"reason":"request changes with note"}
+- "read that again" → {"intent":"repeat","args":{},"confidence":0.9,"reason":"repeat previous reply"}
+- "do the thing with the review" → {"intent":"clarify","args":{"options":["review queue","what's blocking","tell me about the first one"]},"confidence":0.6,"reason":"ambiguous request"}"""
 
 RESPOND_SYSTEM_PROMPT = """You are the spoken voice of a CodePlans assistant. Rewrite the draft reply into a natural, concise spoken answer.
 
 Rules:
-- 1 to 3 sentences, at most 60 words. Warm, clear, direct.
+- 2 to 3 sentences, at most 70 words. Warm, clear and direct, like a helpful colleague.
 - Keep every fact, number, name, title, date, version and status exactly as in the draft. Do not invent facts.
+- You may end with at most one of the follow-up suggestions provided in "suggestions", phrased naturally. Do not add any other action, offer, question or suggestion the draft does not contain.
 - Do not start with a label or prefix like "Answer:" or "Reply:"; just say the reply.
-- Do not add actions, offers or questions the draft does not contain.
 - Plain spoken text only: no markdown, no lists, no JSON, no code, no emojis.
 - Output only the spoken reply, nothing else."""
 
@@ -104,12 +120,40 @@ def parse_route_json(raw: str) -> dict[str, Any]:
         confidence = 0.0
     confidence = max(0.0, min(1.0, confidence))
     reason = obj.get("reason")
-    return {
+    alternatives: list[dict[str, Any]] = []
+    raw_alts = obj.get("alternatives")
+    if isinstance(raw_alts, list):
+        for alt in raw_alts[:2]:
+            if not isinstance(alt, dict):
+                continue
+            alt_intent = alt.get("intent")
+            if not isinstance(alt_intent, str) or not alt_intent.strip():
+                continue
+            alt_args = alt.get("args")
+            if not isinstance(alt_args, dict):
+                alt_args = {}
+            try:
+                alt_conf = float(alt.get("confidence", 0))
+            except (TypeError, ValueError):
+                alt_conf = 0.0
+            alt_reason = alt.get("reason")
+            alternatives.append(
+                {
+                    "intent": alt_intent.strip(),
+                    "args": alt_args,
+                    "confidence": max(0.0, min(1.0, alt_conf)),
+                    "reason": alt_reason.strip() if isinstance(alt_reason, str) else "",
+                }
+            )
+    result: dict[str, Any] = {
         "intent": intent.strip(),
         "args": args,
         "confidence": confidence,
         "reason": reason.strip() if isinstance(reason, str) else "",
     }
+    if alternatives:
+        result["alternatives"] = alternatives
+    return result
 
 
 def clean_spoken_text(raw: str, max_chars: int = 600) -> str:
@@ -200,7 +244,7 @@ class LocalInferenceRuntime:
         )
         raw = await self._chat(
             [{"role": "system", "content": ROUTE_SYSTEM_PROMPT}, {"role": "user", "content": user}],
-            max_tokens=120,
+            max_tokens=200,
         )
         parsed = parse_route_json(raw)
         parsed["ms"] = int((time.monotonic() - started) * 1000)
@@ -214,6 +258,7 @@ class LocalInferenceRuntime:
         template_speech: str,
         detail: str = "",
         state: dict[str, Any] | None = None,
+        suggestions: list[str] | None = None,
     ) -> dict[str, Any]:
         started = time.monotonic()
         payload = {
@@ -222,6 +267,7 @@ class LocalInferenceRuntime:
             "draft_reply": template_speech,
             "detail": (detail or "")[:2500],
             "state": state or {},
+            "suggestions": [str(s) for s in (suggestions or [])][:3],
         }
         raw = await self._chat(
             [{"role": "system", "content": RESPOND_SYSTEM_PROMPT}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
@@ -236,6 +282,6 @@ def runtime_from_env() -> LocalInferenceRuntime:
     return LocalInferenceRuntime(
         enabled=enabled,
         model=model_from_env(),
-        max_tokens=int(os.environ.get("INFERENCE_MAX_TOKENS", "160")),
+        max_tokens=int(os.environ.get("INFERENCE_MAX_TOKENS", "220")),
         timeout=float(os.environ.get("INFERENCE_TIMEOUT", "30")),
     )

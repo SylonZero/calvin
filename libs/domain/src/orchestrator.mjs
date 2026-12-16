@@ -6,10 +6,25 @@
 
 import { createContext, contextSummary, clearPending, setLens, setActiveProduct, setActiveAsset } from './context.mjs'
 import { parseIntent } from './intent-router.mjs'
-import { NEVER_INFERRED, acceptHumanizedSpeech, buildInferenceContext, validateInferredRoute } from '../../infrastructure/inference/policy.mjs'
+import { suggestionsFor } from './suggestions.mjs'
+import {
+  DEFAULT_MIN_CONFIDENCE,
+  NEVER_INFERRED,
+  OVERRIDE_CONFIDENCE,
+  acceptHumanizedSpeech,
+  buildInferenceContext,
+  selectInferredRoute,
+} from '../../infrastructure/inference/policy.mjs'
 import * as nav from './skills/navigation.mjs'
 import * as work from './skills/my-work.mjs'
 import * as review from './skills/review.mjs'
+
+function focusMatchesQuery(focus, query) {
+  const q = String(query || '').trim().toLowerCase()
+  if (!q) return true
+  const title = String(focus?.title || '').toLowerCase()
+  return title.includes(q) || q.includes(title)
+}
 
 function previewResult(value) {
   try {
@@ -63,7 +78,8 @@ export class Orchestrator {
 
     const ctx = this.ctx
     ctx.history.push({ role: 'user', text: utterance, at: new Date().toISOString() })
-    let intent = parseIntent(utterance, ctx)
+    const deterministic = parseIntent(utterance, ctx)
+    let intent = deterministic
 
     // A new, unrelated command discards a pending confirmation so an old
     // read-back can never be confirmed by an unrelated "yes" later.
@@ -75,35 +91,56 @@ export class Orchestrator {
     }
 
     // --- Optional local inference: intent routing (advisory, validated) ---
+    // The deterministic router is the prior: an inferred route may replace an
+    // `unknown` result from 0.55 up, but only overrides a known deterministic
+    // intent at high confidence (>= 0.8).
     let inferenceTrace = null
     const inference = this.inference
     if (inference && !ctx.pendingConfirmation && !ctx.awaitingNote && !NEVER_INFERRED.has(intent.intent)) {
       const started = Date.now()
+      const deterministicUnknown = deterministic.intent === 'unknown'
       try {
-        const route = await inference.route({ utterance, context: buildInferenceContext(ctx) })
-        const checked = validateInferredRoute(route, ctx)
-        if (checked.ok) {
-          intent = { intent: checked.intent, args: checked.args }
-          inferenceTrace = {
-            model: inference.model,
-            route: true,
-            respond: false,
-            confidence: checked.confidence,
-            reason: checked.reason,
-            routeMs: Date.now() - started,
+        const route = await inference.route({ utterance, context: buildInferenceContext(ctx, { currentUtterance: utterance }) })
+        const selected = selectInferredRoute(route, ctx)
+        if (selected.ok) {
+          const required = deterministicUnknown ? DEFAULT_MIN_CONFIDENCE : OVERRIDE_CONFIDENCE
+          if (selected.confidence >= required) {
+            intent = { intent: selected.intent, args: selected.args }
+            inferenceTrace = {
+              model: inference.model,
+              deterministic: deterministic.intent,
+              route: true,
+              respond: false,
+              confidence: selected.confidence,
+              reason: selected.reason,
+              alternative: selected.alternative,
+              routeMs: Date.now() - started,
+            }
+          } else {
+            inferenceTrace = {
+              model: inference.model,
+              deterministic: deterministic.intent,
+              route: false,
+              respond: false,
+              confidence: selected.confidence,
+              reason: `below override confidence (${selected.confidence.toFixed(2)} < ${required})`,
+              routeMs: Date.now() - started,
+            }
           }
         } else {
           inferenceTrace = {
             model: inference.model,
+            deterministic: deterministic.intent,
             route: false,
             respond: false,
-            reason: checked.reason,
+            reason: selected.reason,
             routeMs: Date.now() - started,
           }
         }
       } catch (err) {
         inferenceTrace = {
           model: inference.model,
+          deterministic: deterministic.intent,
           route: false,
           respond: false,
           reason: `route failed: ${err?.message || err}`,
@@ -129,12 +166,16 @@ export class Orchestrator {
       typeof out?.speech === 'string' &&
       out.speech.length > 0 &&
       !out.pending &&
+      !out.awaitingNote &&
       !ctx.pendingConfirmation &&
       !NEVER_INFERRED.has(intent.intent) &&
       intent.intent !== 'unknown' &&
-      intent.intent !== 'empty'
+      intent.intent !== 'empty' &&
+      intent.intent !== 'repeat' &&
+      intent.intent !== 'clarify'
     if (respondEligible) {
       const started = Date.now()
+      const suggestions = suggestionsFor(intent.intent, ctx, out)
       try {
         const reply = await inference.respond({
           utterance,
@@ -142,6 +183,7 @@ export class Orchestrator {
           templateSpeech: out.speech,
           detail: out.detail || '',
           state: contextSummary(ctx),
+          suggestions,
         })
         const speech = acceptHumanizedSpeech(reply.speech)
         if (speech) {
@@ -156,6 +198,7 @@ export class Orchestrator {
     }
     if (inferenceTrace) inferenceTrace.used = Boolean(inferenceTrace.route || inferenceTrace.respond)
 
+    ctx.lastIntent = { intent: intent.intent, args: intent.args || {} }
     ctx.history.push({ role: 'assistant', text: out.speech, at: new Date().toISOString() })
     return {
       utterance,
@@ -209,6 +252,17 @@ export class Orchestrator {
       }
       case 'decide':
         return review.prepareDecision(ctx, { decision: args.decision, note: args.note })
+      case 'propose_decision':
+        return this.#proposeDecision(deps, args)
+      case 'clarify': {
+        const opts = Array.isArray(args.options) ? args.options : []
+        const list = opts.length > 1 ? `${opts.slice(0, -1).join(', ')} or ${opts[opts.length - 1]}` : opts[0] || ''
+        return { speech: `I'm not sure which you mean. Did you mean ${list}?` }
+      }
+      case 'repeat': {
+        const last = [...ctx.history].reverse().find((h) => h.role === 'assistant')
+        return { speech: last?.text || 'Nothing to repeat yet. Ask me something first.' }
+      }
       case 'provide_note':
         return review.provideNote(ctx, { note: args.note, decision: args.decision })
       case 'where_am_i':
@@ -259,6 +313,33 @@ export class Orchestrator {
         }
       }
     }
+  }
+
+  /**
+   * A model-proposed review decision. Never records anything directly: it
+   * resolves the subject, then goes through the deterministic read-back and
+   * the spoken yes/no confirmation gate like every other decision.
+   */
+  async #proposeDecision(deps, args) {
+    const ctx = this.ctx
+    const { decision, note = null, query = null } = args
+    const focus = ctx.focusReview
+    if (!query || (focus && focusMatchesQuery(focus, query))) {
+      return review.prepareDecision(ctx, { decision, note })
+    }
+    const res = await deps.callTool('search', { query, productId: ctx.activeProduct?.id, limit: 5 })
+    const candidates = (res?.results || []).filter((r) => r.type === 'spec' || r.type === 'plan')
+    if (!candidates.length) {
+      return { speech: `I couldn't find a spec or code plan matching "${query}" to prepare that decision.` }
+    }
+    const q = query.toLowerCase()
+    const chosen = candidates.find((r) => String(r.title || '').toLowerCase().includes(q)) || candidates[0]
+    const subjectType = chosen.type === 'spec' ? 'spec' : 'code_plan'
+    await review.readSubject(ctx, deps, {
+      subject: { subjectType, subjectId: chosen.id },
+      item: { title: chosen.title, productName: chosen.productName, version: chosen.version },
+    })
+    return review.prepareDecision(ctx, { decision, note })
   }
 
   async #readFromList(deps, index) {

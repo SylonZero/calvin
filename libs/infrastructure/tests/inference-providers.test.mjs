@@ -164,3 +164,62 @@ test('describeInference returns public provider info', () => {
     label: 'Ollama',
   })
 })
+
+test('selectInferredRoute falls back to alternatives when the top route is invalid', async () => {
+  const { selectInferredRoute } = await import('../inference/policy.mjs')
+  const top = { intent: 'confirm', args: {}, confidence: 0.99, alternatives: [{ intent: 'my_work', args: { all: true }, confidence: 0.7 }] }
+  const picked = selectInferredRoute(top, {})
+  assert.equal(picked.ok, true)
+  assert.equal(picked.intent, 'my_work')
+  assert.equal(picked.alternative, true)
+  assert.equal(selectInferredRoute({ intent: 'nope', confidence: 0.9, alternatives: [{ intent: 'also-nope', confidence: 0.9 }] }, {}).ok, false)
+})
+
+test('parseRouteContent keeps alternatives and respond forwards suggestions', async (t) => {
+  const route = parseRouteContent('{"intent":"my_work","args":{},"confidence":0.8,"reason":"x","alternatives":[{"intent":"review_queue","args":{"all":false},"confidence":0.6,"reason":"y"},{"intent":"bad"}]}')
+  assert.equal(route.alternatives.length, 2)
+  assert.equal(route.alternatives[0].intent, 'review_queue')
+  assert.equal(route.alternatives[0].confidence, 0.6)
+  assert.equal(route.alternatives[1].args && typeof route.alternatives[1].args, 'object')
+  assert.equal(parseRouteContent('{"intent":"my_work","args":{},"confidence":0.8}').alternatives, undefined)
+
+  const seen = []
+  const server = await startServer((req, res, body) => {
+    if (req.method === 'POST') seen.push(body)
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'A natural reply.' } }] }))
+  })
+  t.after(() => server.close())
+  const provider = new OpenAiCompatibleProvider({ baseUrl: `http://127.0.0.1:${server.address().port}/v1`, model: 'm' })
+  await provider.respond({ utterance: 'u', intent: 'my_work', templateSpeech: 't', detail: '', state: {}, suggestions: ['tell me about the first one'] })
+  assert.deepEqual(seen[0].messages[1].content.includes('"suggestions":["tell me about the first one"]'), true)
+})
+
+test('Bundled MLX provider forwards suggestions to /infer/respond', async (t) => {
+  const calls = []
+  const server = await startServer((req, res, body) => {
+    calls.push({ url: req.url, body })
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ ok: true, speech: 'hi' }))
+  })
+  t.after(() => server.close())
+  const provider = new BundledMlxProvider({ url: `http://127.0.0.1:${server.address().port}` })
+  await provider.respond({ utterance: 'u', intent: 'my_work', templateSpeech: 't', detail: '', state: {}, suggestions: ['what needs me'] })
+  assert.deepEqual(calls[0].body.suggestions, ['what needs me'])
+})
+
+test('JS and Python inference prompts are byte-identical', async () => {
+  const fs = await import('node:fs')
+  const path = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const { ROUTE_SYSTEM_PROMPT, RESPOND_SYSTEM_PROMPT } = await import('../inference/prompts.mjs')
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
+  const py = fs.readFileSync(path.join(root, 'services', 'voice', 'inference.py'), 'utf8')
+  const extract = (name) => {
+    const m = py.match(new RegExp(`${name} = """([\\s\\S]*?)"""`))
+    assert.ok(m, `${name} missing from services/voice/inference.py`)
+    return m[1]
+  }
+  assert.equal(extract('ROUTE_SYSTEM_PROMPT'), ROUTE_SYSTEM_PROMPT)
+  assert.equal(extract('RESPOND_SYSTEM_PROMPT'), RESPOND_SYSTEM_PROMPT)
+})

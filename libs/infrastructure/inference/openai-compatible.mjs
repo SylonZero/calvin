@@ -48,11 +48,24 @@ export function parseRouteContent(content) {
   if (!intent) throw new Error('missing intent')
   const args = obj.args && typeof obj.args === 'object' && !Array.isArray(obj.args) ? obj.args : {}
   const confidence = Number(obj.confidence)
+  const alternatives = (Array.isArray(obj.alternatives) ? obj.alternatives : [])
+    .filter((alt) => alt && typeof alt === 'object' && typeof alt.intent === 'string' && alt.intent.trim())
+    .slice(0, 2)
+    .map((alt) => {
+      const altConfidence = Number(alt.confidence)
+      return {
+        intent: alt.intent.trim(),
+        args: alt.args && typeof alt.args === 'object' && !Array.isArray(alt.args) ? alt.args : {},
+        confidence: Number.isFinite(altConfidence) ? Math.max(0, Math.min(1, altConfidence)) : 0,
+        reason: typeof alt.reason === 'string' ? alt.reason.trim() : '',
+      }
+    })
   return {
     intent,
     args,
     confidence: Number.isFinite(confidence) ? Math.max(0, Math.min(1, confidence)) : 0,
     reason: typeof obj.reason === 'string' ? obj.reason.trim() : '',
+    ...(alternatives.length ? { alternatives } : {}),
   }
 }
 
@@ -140,12 +153,12 @@ export class OpenAiCompatibleProvider {
   }
 
   async route({ utterance, context }) {
-    const content = await this.#chat(ROUTE_SYSTEM_PROMPT, routeUserMessage(utterance, context), 120)
+    const content = await this.#chat(ROUTE_SYSTEM_PROMPT, routeUserMessage(utterance, context), 200)
     return parseRouteContent(content)
   }
 
-  async respond({ utterance, intent, templateSpeech, detail = '', state = {} }) {
-    const content = await this.#chat(RESPOND_SYSTEM_PROMPT, respondUserMessage({ utterance, intent, templateSpeech, detail, state }), 160)
+  async respond({ utterance, intent, templateSpeech, detail = '', state = {}, suggestions = [] }) {
+    const content = await this.#chat(RESPOND_SYSTEM_PROMPT, respondUserMessage({ utterance, intent, templateSpeech, detail, state, suggestions }), 220)
     return { speech: cleanReply(content) }
   }
 }
