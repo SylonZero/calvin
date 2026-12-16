@@ -9,6 +9,7 @@ import { parseIntent } from './intent-router.mjs'
 import { suggestionsFor } from './suggestions.mjs'
 import {
   DEFAULT_MIN_CONFIDENCE,
+  DIFFERENT_INTENT_OVERRIDE_CONFIDENCE,
   NEVER_INFERRED,
   OVERRIDE_CONFIDENCE,
   acceptHumanizedSpeech,
@@ -103,7 +104,11 @@ export class Orchestrator {
         const route = await inference.route({ utterance, context: buildInferenceContext(ctx, { currentUtterance: utterance }) })
         const selected = selectInferredRoute(route, ctx)
         if (selected.ok) {
-          const required = deterministicUnknown ? DEFAULT_MIN_CONFIDENCE : OVERRIDE_CONFIDENCE
+          const required = deterministicUnknown
+            ? DEFAULT_MIN_CONFIDENCE
+            : selected.intent === deterministic.intent
+              ? OVERRIDE_CONFIDENCE
+              : DIFFERENT_INTENT_OVERRIDE_CONFIDENCE
           if (selected.confidence >= required) {
             intent = { intent: selected.intent, args: selected.args }
             inferenceTrace = {

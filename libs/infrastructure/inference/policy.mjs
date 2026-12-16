@@ -51,8 +51,10 @@ export const PROPOSED_DECISIONS = new Set(['approved', 'changes_requested', 'com
 
 /** Minimum confidence for any inferred route. */
 export const DEFAULT_MIN_CONFIDENCE = 0.55
-/** Minimum confidence for a model route to replace a known deterministic intent. */
+/** Minimum confidence for a model route to refine args of the same intent. */
 export const OVERRIDE_CONFIDENCE = 0.8
+/** Minimum confidence for a model route to change a known intent to a different one. */
+export const DIFFERENT_INTENT_OVERRIDE_CONFIDENCE = 0.9
 export const MAX_SPEECH_CHARS = 600
 export const MAX_CLARIFY_OPTIONS = 4
 export const MIN_CLARIFY_OPTIONS = 2
@@ -121,6 +123,19 @@ export function validateInferredRoute(data, ctx = {}, { minConfidence = DEFAULT_
         .filter(Boolean)
       if (options.length < MIN_CLARIFY_OPTIONS || options.length > MAX_CLARIFY_OPTIONS) {
         return { ok: false, reason: `clarify needs ${MIN_CLARIFY_OPTIONS}-${MAX_CLARIFY_OPTIONS} options` }
+      }
+      // Reject duplicate or near-duplicate options ("what needs attention" vs
+      // "what needs my attention"): they are not a meaningful clarification.
+      const norm = options.map((o) => o.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim())
+      if (new Set(norm).size !== options.length) return { ok: false, reason: 'clarify options must be distinct' }
+      for (let i = 0; i < norm.length; i++) {
+        for (let j = i + 1; j < norm.length; j++) {
+          const a = new Set(norm[i].split(' ').filter(Boolean))
+          const b = new Set(norm[j].split(' ').filter(Boolean))
+          const union = new Set([...a, ...b])
+          const overlap = [...a].filter((w) => b.has(w)).length
+          if (union.size && overlap / union.size > 0.7) return { ok: false, reason: 'clarify options must be meaningfully different' }
+        }
       }
       args.options = options
       break

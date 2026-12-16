@@ -431,3 +431,30 @@ test('propose_decision validation requires a focus or query and rejects gate-own
   assert.equal(validateInferredRoute({ intent: 'clarify', args: { options: ['a', 'b'] }, confidence: 0.9 }).ok, true)
   assert.equal(validateInferredRoute({ intent: 'repeat', args: {}, confidence: 0.9 }).ok, true)
 })
+
+test('a different-intent override needs 0.9; same-intent arg refinement only 0.8', async () => {
+  const mcp = makeMcpClient()
+  const inference = makeInference({
+    routeResult: { intent: 'in_flight', args: {}, confidence: 0.85, reason: 'wrong mapping' },
+    respondResult: null,
+  })
+  const o = new Orchestrator({ client: mcp, user: USER, inference })
+  const res = await o.handle('What needs me?')
+  assert.equal(res.intent, 'needs_you', 'a 0.85 different-intent route must not override needs_you')
+  assert.match(res.inference.reason, /below override confidence/)
+
+  const refine = makeInference({
+    routeResult: { intent: 'switch_asset', args: { query: 'Auth Service' }, confidence: 0.8 },
+    respondResult: null,
+  })
+  const o2 = new Orchestrator({ client: makeMcpClient(), user: USER, inference: refine })
+  await o2.handle('Switch to Codeplans API')
+  const refined = await o2.handle('Open the auth thing')
+  assert.equal(refined.intent, 'switch_asset')
+})
+
+test('clarify rejects duplicate and near-duplicate options', () => {
+  assert.equal(validateInferredRoute({ intent: 'clarify', args: { options: ['what needs attention', 'what needs attention'] }, confidence: 0.8 }).ok, false)
+  assert.equal(validateInferredRoute({ intent: 'clarify', args: { options: ['what else needs attention', 'what else needs my attention'] }, confidence: 0.8 }).ok, false)
+  assert.equal(validateInferredRoute({ intent: 'clarify', args: { options: ['review queue', "what's blocking"] }, confidence: 0.8 }).ok, true)
+})

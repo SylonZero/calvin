@@ -74,7 +74,7 @@ Rules:
 - Never invent products, assets, people or facts that are not in the context.
 - Use the context to resolve pronouns ("this", "it", "the first one") and follow-ups ("the other one").
 - Calibrate confidence: 0.9+ when the utterance clearly maps to one intent; 0.6-0.8 when plausible; below 0.55 when guessing. Put a second-best interpretation in "alternatives" when unsure.
-- Prefer "clarify" over guessing between different actions when your confidence is below 0.6.
+- Prefer "clarify" over guessing between different actions when your confidence is below 0.6, but only with clearly different options — never two near-identical phrasings of the same action. For vague follow-ups like "what else", "what next" or "anything else", prefer "my_work" or "needs_you" instead of clarifying.
 - If the utterance is not a request you can map, return "unknown" with low confidence.
 
 Examples:
