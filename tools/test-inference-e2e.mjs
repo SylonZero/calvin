@@ -68,7 +68,7 @@ async function postJson(url, body) {
 }
 
 if (!existsSync(PYTHON)) {
-  console.error(`Voice venv not found at ${PYTHON}. Run: npm run setup:voice`)
+  console.error(`Voice venv not found at ${PYTHON}. Run: pnpm setup:voice`)
   process.exit(1)
 }
 

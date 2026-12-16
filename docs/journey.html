@@ -642,7 +642,7 @@
           <ul class="bullets">
             <li>New <strong>Local Inference Runtime</strong> asset: <code>voice/inference.py</code> lazily loads <em>Qwen2.5-3B-Instruct-4bit</em> (~1.8 GB) via <code>mlx-lm</code> and exposes <code>POST /infer/route</code> and <code>POST /infer/respond</code> on the voice sidecar.</li>
             <li>Orchestrator validates every inferred route (allow-list, arg schema, confidence ≥ 0.55) and humanizes only non-mutating replies; <code>confirm</code>, <code>cancel</code>, <code>decide</code> and read-backs stay template-exact and never touch inference.</li>
-            <li>One-command launch: <code>npm run desktop:inference</code> (<code>--inference</code>) or <code>npm run dev:inference</code>; the UI shows <em>Inference: local (Qwen2.5-3B-Instruct)</em> and a <em>local inference</em> badge on rewritten replies.</li>
+            <li>One-command launch: <code>pnpm desktop:inference</code> (<code>--inference</code>) or <code>pnpm dev:inference</code>; the UI shows <em>Inference: local (Qwen2.5-3B-Instruct)</em> and a <em>local inference</em> badge on rewritten replies.</li>
             <li>Verified: 83 Node tests, 6 Python unit checks, 9/9 real-model integration beats (route 1.3–3.3 s, respond 1.2–1.5 s after a 45 s cold load). Releases <strong>v0.1.0</strong> and <strong>v0.2.0</strong> shipped in CodePlans.</li>
           </ul>
           <div class="chips" aria-label="Key tools used in this phase">
@@ -706,7 +706,7 @@
           </div>
           <p class="summary">The whole iteration-5 plan set executed end to end in a single fast pass: restructure into an NX monorepo, then real account configuration with a first-run wizard, pluggable local inference providers, and voice/language settings — each on its own branch, opened as a PR, merged to <code>main</code> and shipped as its own release.</p>
           <ul class="bullets">
-            <li><strong>v0.3.0 — Monorepo restructure</strong> (PR #1 · merge <code>e2ac386</code>): NX workspace with <code>apps/jarvis</code>, <code>apps/jarvis-mvp</code>, <code>apps/desktop</code>, <code>libs/ui</code>, <code>libs/domain</code>, <code>libs/infrastructure</code> and <code>services/voice</code>; boundary lint (<code>npm run lint:boundaries</code>); 83 JS tests preserved; desktop smoke OK wrapping jarvis only.</li>
+            <li><strong>v0.3.0 — Monorepo restructure</strong> (PR #1 · merge <code>e2ac386</code>): NX workspace with <code>apps/jarvis</code>, <code>apps/jarvis-mvp</code>, <code>apps/desktop</code>, <code>libs/ui</code>, <code>libs/domain</code>, <code>libs/infrastructure</code> and <code>services/voice</code>; boundary lint (<code>pnpm lint:boundaries</code>); 83 JS tests preserved; desktop smoke OK wrapping jarvis only.</li>
             <li><strong>v0.4.0 — Account settings &amp; first-run setup wizard</strong> (PR #2 · merge <code>4303460</code>): <code>SettingsStore</code> on the 0600 settings file, URL normalization + connection test with distinct error codes, settings API, Settings modal + 4-step wizard (auto-opens on <code>needsSetup</code>), desktop <code>account</code> block + <code>JARVIS_SETTINGS_FILE</code>; 96 JS tests.</li>
             <li><strong>v0.5.0 — Inference providers</strong> (PR #3 · merge <code>2c4cb08</code>): two-implementation provider interface — bundled MLX + one OpenAI-compatible client (plain <code>fetch</code>, no AI SDK) with Ollama / LM Studio / llama.cpp / custom presets; factory + live session wiring; probe / models / sample-test API; curated bundled models with loaded/loading/error status; Settings inference section + wizard step; 104 JS + 9 Python tests.</li>
             <li><strong>v0.6.0 — Voice &amp; language settings</strong> (PR #4 · merge <code>fe5a2aa</code>): curated Kokoro voices incl. British male <code>bm_george</code>/<code>bm_lewis</code>, speed 0.8–1.25, English-only language with <code>af_heart</code> fallback, runtime <code>/voice/config</code> + <code>/tts/preview</code> (real 86 KB WAV verified), Voice &amp; language UI + wizard step 3 + context-bar voice; 110 JS + 13 Python tests.</li>
@@ -746,7 +746,7 @@
     <div class="panel">
       <h2>Next up</h2>
       <ul>
-        <li>User testing of Jarvis iteration 5 (Settings, first-run wizard, inference providers, voice preview) — run <code>npm install</code> once, then <code>npm run dev:jarvis</code> or <code>npm run desktop</code>.</li>
+        <li>User testing of Jarvis iteration 5 (Settings, first-run wizard, inference providers, voice preview) — run <code>pnpm install</code> once, then <code>pnpm dev:jarvis</code> or <code>pnpm desktop</code>.</li>
         <li>Bundle the Python speech service with PyInstaller so the packaged app has voice out of the box (active plan <em>Final packaging work for the desktop app</em>; open work item <code>b5b5c4c0</code>).</li>
         <li>Recording the demo video remains deferred to a later release; the demo script stays as the acceptance test for the jarvis-mvp harness.</li>
       </ul>

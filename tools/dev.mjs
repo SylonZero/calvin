@@ -5,7 +5,7 @@
  *   - Python Pipecat speech service on :4180  (services/voice/server.py)
  *
  * APP selects the app: jarvis-mvp (default — the test harness) or jarvis
- * (the product app). Set APP=jarvis or run `npm run dev:jarvis`.
+ * (the product app). Set APP=jarvis or run `pnpm dev:jarvis`.
  *
  * Prefixed output; Ctrl+C stops both. If the Python venv is missing the
  * orchestrator still starts (text-only mode). Refuses to start if a port is
@@ -95,7 +95,7 @@ if (assistantBusy) busy.push(`:${PORT} (orchestrator)`)
 if (voiceBusy) busy.push(`:${VOICE_PORT} (speech service)`)
 if (busy.length) {
   console.error(`[dev] cannot start: port already in use — ${busy.join(', ')}.`)
-  console.error('[dev] Is the desktop app (npm run desktop) or another dev server running? Stop it, or set PORT / VOICE_PORT to different values.')
+  console.error('[dev] Is the desktop app (pnpm desktop) or another dev server running? Stop it, or set PORT / VOICE_PORT to different values.')
   process.exit(1)
 }
 
@@ -114,5 +114,5 @@ if (existsSync(PYTHON) && existsSync(VOICE_SCRIPT)) {
   console.log(`[dev] starting speech service on ws://localhost:${VOICE_PORT} …`)
   run('voice', PYTHON, [VOICE_SCRIPT], { VOICE_PORT: String(VOICE_PORT), NODE_URL: `http://localhost:${PORT}` }, VOICE_DIR)
 } else {
-  console.log('[dev] Python voice venv not found — starting text-only. Run `npm run setup:voice` to enable voice.')
+  console.log('[dev] Python voice venv not found — starting text-only. Run `pnpm setup:voice` to enable voice.')
 }

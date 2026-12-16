@@ -1,0 +1,6 @@
+packages:
+  - apps/jarvis
+  - apps/jarvis-mvp
+  - libs/*
+onlyBuiltDependencies:
+  - nx

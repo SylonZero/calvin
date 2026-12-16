@@ -9,7 +9,7 @@
  *   libs/infrastructure → owns I/O; may not import libs/domain, libs/ui or apps
  *   services/voice    → Python; talks to the orchestrator over HTTP only
  *
- * Usage: node tools/check-boundaries.mjs   (also `npm run lint:boundaries`)
+ * Usage: node tools/check-boundaries.mjs   (also `pnpm lint:boundaries`)
  */
 
 import { readdirSync, readFileSync, statSync } from 'node:fs'

@@ -12,4 +12,4 @@ fi
 .venv/bin/pip install --upgrade pip -q
 .venv/bin/pip install -r requirements.txt
 echo "Voice environment ready: services/voice/.venv"
-echo "Start it with: npm run dev:voice  (or npm run dev for both services)"
+echo "Start it with: pnpm dev:voice  (or pnpm dev for both services)"
