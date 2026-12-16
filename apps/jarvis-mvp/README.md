@@ -74,6 +74,8 @@ pnpm smoke        # --smoke-test: start → sidecars healthy → window loaded �
 pnpm build        # electron-builder unsigned macOS .app → apps/desktop/dist/
 ```
 
+**Test-harness mode in the desktop shell (dev only)** — `pnpm desktop:harness` (or `cd apps/desktop && pnpm start:harness`, `electron . --harness`, `CODEPLANS_DESKTOP_HARNESS=1 pnpm desktop`, or `"harness": true` in `config.json`) makes the desktop app spawn `apps/jarvis-mvp/src/server.mjs` and load the harness UI (demo-user picker + demo keys from `codeplans-local/local-api-keys.json`) instead of the jarvis product app. Add `--inference` (`pnpm desktop:harness:inference`) to turn on local inference through the desktop config path. The packaged app always runs jarvis; harness mode is ignored when packaged.
+
 **Config** — created on first launch with mode 0600. When running from source (`pnpm desktop` / `pnpm start`) it is `~/Library/Application Support/codeplans-voice-assistant-desktop/config.json`; the packaged app uses `~/Library/Application Support/CodePlans Voice Assistant/config.json`. Set `DESKTOP_CONFIG_DIR` to use another folder.
 
 ```json

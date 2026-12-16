@@ -60,6 +60,18 @@ async function bootstrap() {
       model: process.env.INFERENCE_MODEL || config.inference.model,
     }
   }
+  // Run the MVP test harness (jarvis-mvp: demo keys file + demo-user picker)
+  // inside the desktop shell instead of the jarvis product app:
+  //   electron . --harness   (or CODEPLANS_DESKTOP_HARNESS=1, or "harness": true in config.json)
+  const harnessFlag =
+    process.argv.includes('--harness') ||
+    ['1', 'true', 'yes', 'on'].includes((process.env.CODEPLANS_DESKTOP_HARNESS || '').trim().toLowerCase())
+  if (harnessFlag) config.harness = true
+  if (config.harness && IS_PACKAGED) {
+    log('harness mode is dev-only — the packaged app always runs jarvis')
+    config.harness = false
+  }
+  log('mode:', config.harness ? 'test harness (jarvis-mvp)' : 'jarvis')
   log('local inference:', config.inference.enabled ? `ON (${config.inference.model})` : 'off')
   const logs = logsDir(dir)
   const specs = buildSidecarSpecs({
@@ -117,17 +129,17 @@ async function bootstrap() {
     log('speech service disabled or not installed — text-only mode')
   }
 
-  createWindow({ baseUrl, origin, voiceHealthy, inferenceEnabled: config.inference.enabled })
+  createWindow({ baseUrl, origin, voiceHealthy, inferenceEnabled: config.inference.enabled, harness: config.harness })
   buildMenu()
 }
 
-function createWindow({ baseUrl, origin, voiceHealthy, inferenceEnabled = false }) {
+function createWindow({ baseUrl, origin, voiceHealthy, inferenceEnabled = false, harness = false }) {
   win = new BrowserWindow({
     width: 1180,
     height: 820,
     minWidth: 900,
     minHeight: 640,
-    title: 'CodePlans Voice Assistant',
+    title: harness ? 'CodePlans Voice Assistant — Test Harness' : 'CodePlans Voice Assistant',
     backgroundColor: '#0e1116',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

@@ -26,6 +26,7 @@ export const DEFAULT_CONFIG = {
   nodePort: 4177,
   voicePort: 4180,
   voiceEnabled: true,
+  harness: false,
   account: { ...DEFAULT_ACCOUNT },
   voice: { ...DEFAULT_VOICE },
   inference: { ...DEFAULT_INFERENCE },
@@ -66,6 +67,7 @@ export function loadConfig(dir) {
   cfg.nodePort = Number(cfg.nodePort) || DEFAULT_CONFIG.nodePort
   cfg.voicePort = Number(cfg.voicePort) || DEFAULT_CONFIG.voicePort
   cfg.voiceEnabled = cfg.voiceEnabled !== false
+  cfg.harness = cfg.harness === true
   cfg.mcpUrl = String(cfg.mcpUrl || DEFAULT_CONFIG.mcpUrl)
   cfg.apiKey = String(cfg.apiKey || '')
   if (cfg.userName) cfg.userName = String(cfg.userName)
@@ -137,9 +139,13 @@ export function buildSidecarSpecs({
   const baseEnv = { ...env }
   delete baseEnv.ELECTRON_RUN_AS_NODE
 
+  // Test-harness mode (jarvis-mvp: demo keys file + demo-user picker) is a
+  // dev-only affordance; the packaged app always ships the jarvis product app.
+  const harness = !isPackaged && config.harness === true
+  const devApp = harness ? 'jarvis-mvp' : 'jarvis'
   const orchestratorScript = isPackaged
     ? path.join(resourcesPath, 'app', 'apps', 'jarvis', 'src', 'server.mjs')
-    : path.resolve(appRoot, '..', 'jarvis', 'src', 'server.mjs')
+    : path.resolve(appRoot, '..', devApp, 'src', 'server.mjs')
 
   const account = config.account || DEFAULT_ACCOUNT
   const accountKey = account.apiKey || config.apiKey || ''
@@ -220,6 +226,7 @@ export function buildSidecarSpecs({
   return {
     orchestrator,
     voice,
+    harness,
     urls: {
       orchestrator: `http://127.0.0.1:${config.nodePort}`,
       voiceHealth: `http://127.0.0.1:${config.voicePort}/health`,
