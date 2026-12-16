@@ -9,8 +9,8 @@ The main product app: a voice-activated CodePlans assistant an end user connects
 Run from the repo root:
 
 ```bash
-npm run dev:jarvis     # orchestrator :4177 + speech service :4180
-npm run desktop        # Electron window around jarvis
+pnpm dev:jarvis     # orchestrator :4177 + speech service :4180
+pnpm desktop        # Electron window around jarvis
 ```
 
 Account settings, the first-run setup wizard, pluggable local inference providers and voice/language settings are layered on by the follow-up iteration-5 plans (specs `ef4cdb08`, `f7a2ecca`, `558a6fae` in CodePlans).

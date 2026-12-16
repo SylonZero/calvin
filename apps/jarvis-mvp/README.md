@@ -38,7 +38,7 @@ PORT=4123 pnpm dev
 
 # 2. Voice assistant (Node UI + orchestrator)
 cd apps/jarvis-mvp
-npm start                    # → http://localhost:4177
+pnpm start                    # → http://localhost:4177
 
 # 3. Speech service (Pipecat) — one-time setup, then start
 cd ../../services/voice
@@ -68,13 +68,13 @@ Synthesizes an utterance with macOS `say`, streams it to the voice WebSocket in 
 
 ```bash
 cd apps/desktop
-npm install          # electron + electron-builder (downloads the Electron binary once)
-npm start            # launches the app (spawns both sidecars itself — stop any dev servers on 4177/4180 first)
-npm run smoke        # --smoke-test: start → sidecars healthy → window loaded → SMOKE OK, exit 0
-npm run build        # electron-builder unsigned macOS .app → apps/desktop/dist/
+pnpm install          # electron + electron-builder (downloads the Electron binary once)
+pnpm start            # launches the app (spawns both sidecars itself — stop any dev servers on 4177/4180 first)
+pnpm smoke        # --smoke-test: start → sidecars healthy → window loaded → SMOKE OK, exit 0
+pnpm build        # electron-builder unsigned macOS .app → apps/desktop/dist/
 ```
 
-**Config** — created on first launch with mode 0600. When running from source (`npm run desktop` / `npm start`) it is `~/Library/Application Support/codeplans-voice-assistant-desktop/config.json`; the packaged app uses `~/Library/Application Support/CodePlans Voice Assistant/config.json`. Set `DESKTOP_CONFIG_DIR` to use another folder.
+**Config** — created on first launch with mode 0600. When running from source (`pnpm desktop` / `pnpm start`) it is `~/Library/Application Support/codeplans-voice-assistant-desktop/config.json`; the packaged app uses `~/Library/Application Support/CodePlans Voice Assistant/config.json`. Set `DESKTOP_CONFIG_DIR` to use another folder.
 
 ```json
 {
@@ -97,11 +97,11 @@ npm run build        # electron-builder unsigned macOS .app → apps/desktop/dis
 ## Testing
 
 ```bash
-npm test                        # 60 tests: router, MCP client, orchestrator (fake client), local e2e (skipped if local instance down)
-npm run demo -- --dry           # run the demo script without the mutating beat
-npm run demo                    # full demo script, including the confirmed approval
-npm run demo -- --verbose       # print every tool call
-npm run demo -- --json          # machine-readable report
+pnpm test                        # 60 tests: router, MCP client, orchestrator (fake client), local e2e (skipped if local instance down)
+pnpm demo --dry           # run the demo script without the mutating beat
+pnpm demo                    # full demo script, including the confirmed approval
+pnpm demo --verbose       # print every tool call
+pnpm demo --json          # machine-readable report
 ```
 
 The full demo script records an approval on the seeded review, so **reset the local instance before re-running it**:
@@ -138,9 +138,9 @@ On an Apple Silicon Mac, the voice sidecar can run a local MLX model (via `mlx-l
 The confirmation gate is untouched: `confirm`, `cancel`, `decide` and `provide_note` are never inferred, read-backs stay template-exact, and the model never calls MCP tools or records decisions. Everything runs on-device; the API key is never sent to the inference prompts.
 
 **Enable it:**
-- Desktop (easiest): `npm run desktop:inference` from the repo root — launches the desktop app with `--inference` and local inference turned on, without editing `config.json`. Equivalent: `cd apps/desktop && npm run start:inference` (or `electron . --inference`, or `CODEPLANS_DESKTOP_INFERENCE=1 npm run desktop`). Override the model with `INFERENCE_MODEL=mlx-community/Qwen2.5-7B-Instruct-4bit npm run desktop:inference`.
+- Desktop (easiest): `pnpm desktop:inference` from the repo root — launches the desktop app with `--inference` and local inference turned on, without editing `config.json`. Equivalent: `cd apps/desktop && pnpm start:inference` (or `electron . --inference`, or `CODEPLANS_DESKTOP_INFERENCE=1 pnpm desktop`). Override the model with `INFERENCE_MODEL=mlx-community/Qwen2.5-7B-Instruct-4bit pnpm desktop:inference`.
 - Desktop via config: add `"inference": { "enabled": true, "model": "mlx-community/Qwen2.5-3B-Instruct-4bit" }` to `config.json` (menu → Open config file) and restart. The shell passes `LOCAL_INFERENCE=1` / `INFERENCE_MODEL` to the speech sidecar and `INFERENCE_ENABLED=1` / `INFERENCE_URL` / `INFERENCE_MODEL` to the orchestrator.
-- Dev: `npm run dev:inference` from the repo root (or set `LOCAL_INFERENCE=1 INFERENCE_ENABLED=1` before `npm run dev`).
+- Dev: `pnpm dev:inference` from the repo root (or set `LOCAL_INFERENCE=1 INFERENCE_ENABLED=1` before `pnpm dev`).
 
 **Model & performance:** default `mlx-community/Qwen2.5-3B-Instruct-4bit` (~1.8 GB, 4-bit, loads lazily on the first inference request and is cached by Hugging Face; first run downloads it). Set `INFERENCE_MODEL=mlx-community/Qwen2.5-7B-Instruct-4bit` (or another `mlx-lm` model) for a heavier, smarter option. Tune with `INFERENCE_MAX_TOKENS` (default 160), `INFERENCE_TIMEOUT` seconds (default 30) and `INFERENCE_TIMEOUT_MS` on the Node side (default 12000). If the model is unavailable, slow or returns something invalid, the assistant silently falls back to the deterministic reply. The UI shows `Inference: local (<model>)` or `off` in the context bar and a `local inference` badge on replies that were rewritten.
 
