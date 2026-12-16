@@ -33,7 +33,13 @@ function makeMcpClient() {
           }
         case 'get_review_queue':
           if (args.section) return { items: [], total: 0 }
-          return { total: 0, totals: { spec: 0, code_plan: 0 }, sections: [], next: [], suggestedPass: [] }
+          return {
+            total: 1,
+            totals: { spec: 1, code_plan: 0 },
+            sections: [{ section: 'blocking', label: 'Blocking', count: 1, top: 'API Gateway v2 contract' }],
+            suggestedPass: [{ section: 'blocking', count: 1 }],
+            next: [{ rank: 1, title: 'API Gateway v2 contract', subjectType: 'spec', subjectId: 's1', version: 2, section: 'blocking', verb: 'Review', canDecide: true, canRatify: true, why: ['architect'], url: '/specs/s1#review' }],
+          }
         case 'get_spec':
           return { id: 's1', title: 'API Gateway v2 contract', body: '## Versioning\n\nAll routes move under /v2.', version: 2, status: 'in_review', specType: 'api', productName: 'Codeplans API' }
         case 'get_review':
@@ -261,4 +267,167 @@ test('LocalInferenceClient posts to /infer/route and /infer/respond and surfaces
   assert.deepEqual(seen.map((s) => s.path), ['/infer/route', '/infer/respond'])
 
   await assert.rejects(() => client.route({ utterance: 'fail', context: {} }), /HTTP 503/)
+})
+
+// ---------- grounded routing, confidence bands, clarify, repeat, propose_decision ----------
+
+test('deterministic router is a prior: a mid-confidence route does not override a known intent', async () => {
+  const mcp = makeMcpClient()
+  const inference = makeInference({
+    routeResult: { intent: 'review_queue', args: { all: false }, confidence: 0.6, reason: 'guessing' },
+    respondResult: null,
+  })
+  const o = new Orchestrator({ client: mcp, user: USER, inference })
+  const res = await o.handle("What's blocking?")
+  assert.equal(res.intent, 'review_section', 'deterministic intent stands below the override band')
+  assert.equal(res.inference.route, false)
+  assert.equal(res.inference.deterministic, 'review_section')
+  assert.match(res.inference.reason, /below override confidence/)
+})
+
+test('a high-confidence route overrides a known deterministic intent', async () => {
+  const mcp = makeMcpClient()
+  const inference = makeInference({
+    routeResult: { intent: 'my_work', args: { all: true }, confidence: 0.9, reason: 'whole workload' },
+    respondResult: null,
+  })
+  const o = new Orchestrator({ client: mcp, user: USER, inference })
+  const res = await o.handle("What's blocking?")
+  assert.equal(res.intent, 'my_work')
+  assert.equal(res.inference.route, true)
+  assert.equal(res.inference.deterministic, 'review_section')
+})
+
+test('an alternative route is used when the top route fails validation', async () => {
+  const mcp = makeMcpClient()
+  const inference = makeInference({
+    routeResult: {
+      intent: 'confirm',
+      args: {},
+      confidence: 0.99,
+      reason: 'gate-owned',
+      alternatives: [{ intent: 'my_work', args: { all: false }, confidence: 0.72, reason: 'work summary' }],
+    },
+    respondResult: null,
+  })
+  const o = new Orchestrator({ client: mcp, user: USER, inference })
+  const res = await o.handle('Give me the rundown on what is waiting for me')
+  assert.equal(res.intent, 'my_work')
+  assert.equal(res.inference.route, true)
+  assert.equal(res.inference.alternative, true)
+})
+
+test('clarify speaks a deterministic question built from the model options', async () => {
+  const mcp = makeMcpClient()
+  const inference = makeInference({
+    routeResult: { intent: 'clarify', args: { options: ['review queue', "what's blocking"] }, confidence: 0.6, reason: 'ambiguous' },
+    respondResult: { speech: 'SHOULD NOT BE USED' },
+  })
+  const o = new Orchestrator({ client: mcp, user: USER, inference })
+  const res = await o.handle('Do the thing with it')
+  assert.equal(res.intent, 'clarify')
+  assert.equal(res.speech, "I'm not sure which you mean. Did you mean review queue or what's blocking?")
+  assert.equal(res.inference.respond, false, 'clarify questions are not rewritten')
+})
+
+test('repeat replays the previous assistant reply', async () => {
+  const mcp = makeMcpClient()
+  const inference = makeInference({
+    routeResult: (req) =>
+      req.utterance.includes('again')
+        ? { intent: 'repeat', args: {}, confidence: 0.9, reason: 'repeat' }
+        : { intent: 'unknown', args: {}, confidence: 0.2 },
+    respondResult: null,
+  })
+  const o = new Orchestrator({ client: mcp, user: USER, inference })
+  const first = await o.handle('What needs me?')
+  const again = await o.handle('Read that again')
+  assert.equal(again.intent, 'repeat')
+  assert.equal(again.speech, first.speech)
+})
+
+test('a proposed decision goes through the read-back and confirmation gate, never records directly', async () => {
+  const mcp = makeMcpClient()
+  const inference = makeInference({
+    routeResult: (req) =>
+      req.utterance.includes('feature flag')
+        ? { intent: 'propose_decision', args: { decision: 'changes_requested', note: 'the rollout needs a feature flag', query: null }, confidence: 0.86 }
+        : req.utterance.includes('ship it')
+          ? { intent: 'propose_decision', args: { decision: 'approved', note: null, query: null }, confidence: 0.85 }
+          : { intent: 'unknown', args: {}, confidence: 0.2 },
+    respondResult: { speech: 'SHOULD NOT BE USED' },
+  })
+  const o = new Orchestrator({ client: mcp, user: USER, inference })
+  await o.handle('Review queue')
+  await o.handle('Tell me about the first one')
+
+  const proposal = await o.handle("I'm happy with it, ship it")
+  assert.equal(proposal.intent, 'propose_decision')
+  assert.equal(proposal.pending, true)
+  assert.match(proposal.speech, /^Confirm: Approve "API Gateway v2 contract" — spec, version 2/)
+  assert.equal(mcp.calls.some((c) => c.name === 'decide_review' || c.name === 'approve_spec'), false, 'nothing recorded before yes')
+
+  const confirmed = await o.handle('Yes')
+  assert.equal(confirmed.intent, 'confirm')
+  assert.match(confirmed.speech, /^Recorded\./)
+  assert.ok(mcp.calls.some((c) => c.name === 'decide_review' && c.args.decision === 'approved'))
+})
+
+test('a proposed decision with a subject query resolves the subject by search', async () => {
+  const calls = []
+  const client = {
+    async callTool(name, args = {}) {
+      calls.push({ name, args })
+      if (name === 'search') return { results: [{ id: 's1', type: 'spec', title: 'Auth API v2', productName: 'Codeplans API', version: 3 }] }
+      if (name === 'get_spec') return { id: 's1', title: 'Auth API v2', body: 'Body', version: 3, status: 'in_review', specType: 'api', productName: 'Codeplans API' }
+      if (name === 'get_review') return { current: { id: 'r1', subjectVersion: 3, state: 'open' }, viewer: { canDecide: true } }
+      if (name === 'decide_review') return { state: args.decision }
+      throw new Error(`Unexpected tool: ${name}`)
+    },
+  }
+  const inference = makeInference({
+    routeResult: { intent: 'propose_decision', args: { decision: 'approved', note: null, query: 'Auth API v2' }, confidence: 0.88 },
+    respondResult: null,
+  })
+  const o = new Orchestrator({ client, user: USER, inference })
+  const res = await o.handle("I'm good with the auth spec")
+  assert.equal(res.pending, true)
+  assert.match(res.speech, /^Confirm: Approve "Auth API v2"/)
+  assert.ok(calls.some((c) => c.name === 'search' && c.args.query === 'Auth API v2'))
+  assert.equal(calls.some((c) => c.name === 'decide_review'), false)
+})
+
+test('respond receives deterministic suggestions and the router receives grounded context', async () => {
+  const mcp = makeMcpClient()
+  const inference = makeInference({
+    routeResult: (req) =>
+      req.utterance.includes('plate')
+        ? { intent: 'my_work', args: {}, confidence: 0.92, reason: 'work summary' }
+        : { intent: 'unknown', args: {}, confidence: 0.2 },
+    respondResult: { speech: 'You have one thing waiting — want me to open it?' },
+  })
+  const o = new Orchestrator({ client: mcp, user: USER, inference })
+  await o.handle('Switch to Codeplans API')
+  await o.handle('Open API Gateway')
+  await o.handle('What is on my plate?')
+
+  const routeCtx = inference.calls.route.at(-1).context
+  assert.deepEqual(routeCtx.products, [{ name: 'Codeplans API', slug: 'codeplans-api' }])
+  assert.deepEqual(routeCtx.assets, ['API Gateway'])
+  assert.equal(routeCtx.lastIntent.intent, 'switch_asset')
+  assert.ok(Array.isArray(routeCtx.history) && routeCtx.history.length >= 1)
+  assert.equal(JSON.stringify(routeCtx).includes('cpk_'), false)
+
+  const respondReq = inference.calls.respond.at(-1)
+  assert.ok(Array.isArray(respondReq.suggestions) && respondReq.suggestions.length > 0)
+  assert.ok(respondReq.suggestions.includes('tell me about the first one'))
+})
+
+test('propose_decision validation requires a focus or query and rejects gate-owned intents', () => {
+  assert.equal(validateInferredRoute({ intent: 'propose_decision', args: { decision: 'approved' }, confidence: 0.9 }, {}).ok, false)
+  assert.equal(validateInferredRoute({ intent: 'propose_decision', args: { decision: 'approved' }, confidence: 0.9 }, { focusReview: { title: 'X' } }).ok, true)
+  assert.equal(validateInferredRoute({ intent: 'propose_decision', args: { decision: 'nope' }, confidence: 0.9 }, { focusReview: { title: 'X' } }).ok, false)
+  assert.equal(validateInferredRoute({ intent: 'clarify', args: { options: ['only one'] }, confidence: 0.9 }).ok, false)
+  assert.equal(validateInferredRoute({ intent: 'clarify', args: { options: ['a', 'b'] }, confidence: 0.9 }).ok, true)
+  assert.equal(validateInferredRoute({ intent: 'repeat', args: {}, confidence: 0.9 }).ok, true)
 })

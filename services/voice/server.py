@@ -225,6 +225,7 @@ class InferRespondRequest(BaseModel):
     templateSpeech: str
     detail: str = ""
     state: dict = {}
+    suggestions: list[str] = []
 
 
 class VoiceConfigRequest(BaseModel):
@@ -332,6 +333,7 @@ async def infer_respond(req: InferRespondRequest):
             template_speech=req.templateSpeech,
             detail=req.detail,
             state=req.state,
+            suggestions=req.suggestions,
         )
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": f"{type(e).__name__}: {e}"}

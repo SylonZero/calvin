@@ -96,7 +96,10 @@ export async function switchProduct(ctx, { callTool }, { query }) {
 }
 
 async function getProductDetail(ctx, { callTool }, product) {
-  return callTool('get_product', { slug: product.slug })
+  const detail = await callTool('get_product', { slug: product.slug })
+  const assets = Array.isArray(detail?.assets) ? detail.assets : []
+  ctx.assetsCache = { productId: product.id || detail?.id || null, assets: assets.map((a) => ({ name: a.name })).filter((a) => a.name) }
+  return detail
 }
 
 export async function listAssets(ctx, { callTool }) {

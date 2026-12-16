@@ -1,5 +1,5 @@
 /**
- * Inference validation policy (v0.2.0).
+ * Inference validation policy.
  *
  * Shared by every inference provider: results are advisory and validated
  * against the deterministic intent contract; any failure falls back to the
@@ -27,6 +27,9 @@ export const INFERABLE_INTENTS = new Set([
   'read_focus',
   'explain_why',
   'switch_lens',
+  'repeat',
+  'clarify',
+  'propose_decision',
 ])
 
 /** Intents the deterministic gate owns; never inferred from the model. */
@@ -44,9 +47,18 @@ export const PANELS = new Set([
   'mergedNotShipped',
 ])
 export const LENSES = new Set(['developer', 'code_owner', 'architect', 'eng_manager'])
+export const PROPOSED_DECISIONS = new Set(['approved', 'changes_requested', 'commented'])
 
+/** Minimum confidence for any inferred route. */
 export const DEFAULT_MIN_CONFIDENCE = 0.55
+/** Minimum confidence for a model route to replace a known deterministic intent. */
+export const OVERRIDE_CONFIDENCE = 0.8
 export const MAX_SPEECH_CHARS = 600
+export const MAX_CLARIFY_OPTIONS = 4
+export const MIN_CLARIFY_OPTIONS = 2
+export const MAX_CLARIFY_OPTION_CHARS = 60
+export const MAX_NOTE_CHARS = 500
+export const MAX_QUERY_CHARS = 120
 
 /**
  * Validate a model route reply against the intent contract.
@@ -70,12 +82,12 @@ export function validateInferredRoute(data, ctx = {}, { minConfidence = DEFAULT_
     case 'search': {
       const q = typeof raw.query === 'string' ? raw.query.trim() : ''
       if (!q) return { ok: false, reason: 'missing query' }
-      args.query = q.slice(0, 120)
+      args.query = q.slice(0, MAX_QUERY_CHARS)
       break
     }
     case 'who_owns':
     case 'dependencies': {
-      args.query = typeof raw.query === 'string' && raw.query.trim() ? raw.query.trim().slice(0, 120) : null
+      args.query = typeof raw.query === 'string' && raw.query.trim() ? raw.query.trim().slice(0, MAX_QUERY_CHARS) : null
       break
     }
     case 'my_work':
@@ -103,6 +115,27 @@ export function validateInferredRoute(data, ctx = {}, { minConfidence = DEFAULT_
       args.index = n
       break
     }
+    case 'clarify': {
+      const options = (Array.isArray(raw.options) ? raw.options : [])
+        .map((o) => (typeof o === 'string' ? o.trim().slice(0, MAX_CLARIFY_OPTION_CHARS) : ''))
+        .filter(Boolean)
+      if (options.length < MIN_CLARIFY_OPTIONS || options.length > MAX_CLARIFY_OPTIONS) {
+        return { ok: false, reason: `clarify needs ${MIN_CLARIFY_OPTIONS}-${MAX_CLARIFY_OPTIONS} options` }
+      }
+      args.options = options
+      break
+    }
+    case 'propose_decision': {
+      const decision = typeof raw.decision === 'string' ? raw.decision.trim() : ''
+      if (!PROPOSED_DECISIONS.has(decision)) return { ok: false, reason: `bad decision: "${decision}"` }
+      const note = typeof raw.note === 'string' && raw.note.trim() ? raw.note.trim().slice(0, MAX_NOTE_CHARS) : null
+      const query = typeof raw.query === 'string' && raw.query.trim() ? raw.query.trim().slice(0, MAX_QUERY_CHARS) : null
+      if (!ctx.focusReview && !query) return { ok: false, reason: 'propose_decision needs a subject in focus or a query' }
+      args.decision = decision
+      args.note = note
+      args.query = query
+      break
+    }
     default:
       break
   }
@@ -113,6 +146,21 @@ export function validateInferredRoute(data, ctx = {}, { minConfidence = DEFAULT_
     confidence,
     reason: typeof data.reason === 'string' ? data.reason.slice(0, 200) : '',
   }
+}
+
+/**
+ * Validate the top route, then fall back to the model's "alternatives" (up to
+ * two) when the top route fails. Returns the first valid route.
+ */
+export function selectInferredRoute(data, ctx = {}, opts = {}) {
+  const first = validateInferredRoute(data, ctx, opts)
+  if (first.ok) return { ...first, alternative: false }
+  const alternatives = Array.isArray(data?.alternatives) ? data.alternatives.slice(0, 2) : []
+  for (const alt of alternatives) {
+    const checked = validateInferredRoute(alt, ctx, opts)
+    if (checked.ok) return { ...checked, alternative: true }
+  }
+  return first
 }
 
 /** Accept a humanized reply only if it is clean, short, plain spoken text. */
@@ -132,7 +180,21 @@ export function acceptHumanizedSpeech(text, maxChars = MAX_SPEECH_CHARS) {
 }
 
 /** Compact session context sent to /infer/route. Never includes the API key or raw tool data. */
-export function buildInferenceContext(ctx) {
+export function buildInferenceContext(ctx, { currentUtterance = null } = {}) {
+  const history = (ctx.history || [])
+    .slice(-4)
+    .map((h) => ({ role: h.role, text: String(h.text || '').slice(0, 160) }))
+  if (currentUtterance != null) {
+    const last = history[history.length - 1]
+    if (last && last.role === 'user' && last.text === String(currentUtterance).slice(0, 160)) history.pop()
+  }
+  const products = (ctx.productsCache?.products || [])
+    .slice(0, 20)
+    .map((p) => ({ name: p.name, slug: p.slug }))
+  const assets =
+    ctx.assetsCache && ctx.activeProduct && ctx.assetsCache.productId === ctx.activeProduct.id
+      ? (ctx.assetsCache.assets || []).slice(0, 25).map((a) => a.name).filter(Boolean)
+      : []
   return {
     user: ctx.user?.name || null,
     lens: ctx.lens || ctx.defaultLens || null,
@@ -142,7 +204,11 @@ export function buildInferenceContext(ctx) {
     focusReview: ctx.focusReview
       ? { title: ctx.focusReview.title, subjectType: ctx.focusReview.subjectType, version: ctx.focusReview.version }
       : null,
+    products,
+    assets,
     lastList: (ctx.lastList?.items || []).slice(0, 5).map((i) => i.title || i.name).filter(Boolean),
+    lastIntent: ctx.lastIntent ? { intent: ctx.lastIntent.intent, args: ctx.lastIntent.args || {} } : null,
+    history: history.slice(-3),
     pendingConfirmation: Boolean(ctx.pendingConfirmation),
   }
 }

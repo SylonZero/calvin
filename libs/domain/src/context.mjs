@@ -20,6 +20,8 @@ export function createContext({ user = null } = {}) {
     pendingConfirmation: null, // { kind:'review_decision', decision, note, reviewId, subjectType, subjectId, title, version, readback, expiresAt }
     awaitingNote: null, // { decision } — waiting for the note for a changes_requested / commented decision
     productsCache: null, // { at, products }
+    assetsCache: null, // { productId, assets: [{ name }] } — candidate assets for inference grounding
+    lastIntent: null, // { intent, args } of the previous turn
     lastWork: null, // last get_my_work result
     lastReviewSummary: null,
     history: [],
