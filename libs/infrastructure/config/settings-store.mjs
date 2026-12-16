@@ -133,8 +133,10 @@ export class SettingsStore {
       baseUrl: env.INFERENCE_BASE_URL || null,
       timeoutMs: env.INFERENCE_TIMEOUT_MS ? Number(env.INFERENCE_TIMEOUT_MS) : undefined,
     })
-    // Stored inference wins; env can enable when nothing is stored.
-    const inference = file.inference
+    // Stored inference wins (the settings file is the source of truth); an
+    // explicit session override (desktop --inference) or a missing block uses env.
+    const override = truthy(env.JARVIS_INFERENCE_OVERRIDE)
+    const inference = file.inference && !override
       ? storedInference
       : { ...envInference, model: envInference.model || DEFAULT_INFERENCE.model }
 

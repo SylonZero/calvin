@@ -22,6 +22,21 @@ from typing import Any
 
 DEFAULT_MODEL = "mlx-community/Qwen2.5-3B-Instruct-4bit"
 
+# Curated models offered in the Jarvis settings/wizard for the bundled runtime.
+# Models download on demand into the Hugging Face cache on first load.
+CURATED_MODELS = [
+    "mlx-community/Qwen2.5-3B-Instruct-4bit",
+    "mlx-community/Qwen2.5-7B-Instruct-4bit",
+    "mlx-community/gemma-2-9b-it-4bit",
+]
+
+
+def model_from_env(env: dict[str, str] | None = None) -> str:
+    """Resolve the configured model id from INFERENCE_MODEL (default when empty)."""
+    source = os.environ if env is None else env
+    model = str(source.get("INFERENCE_MODEL", "") or "").strip()
+    return model or DEFAULT_MODEL
+
 ROUTE_SYSTEM_PROMPT = """You are the intent router for a voice assistant that works with a CodePlans workspace.
 
 Map the user's utterance to exactly one intent and its arguments. Return ONLY a JSON object with keys "intent", "args", "confidence" (0.0 to 1.0) and "reason" (a few words). No markdown, no code fences.
@@ -131,19 +146,37 @@ class LocalInferenceRuntime:
         self._model = None
         self._tokenizer = None
         self._loaded = False
+        self._loading = False
+        self._error: str | None = None
         self._lock = asyncio.Lock()
 
     def status(self) -> dict[str, Any]:
-        return {"enabled": self.enabled, "model": self.model, "loaded": self._loaded}
+        return {
+            "enabled": self.enabled,
+            "model": self.model,
+            "loaded": self._loaded,
+            "loading": self._loading,
+            "error": self._error,
+            "models": CURATED_MODELS,
+        }
 
     def _load_sync(self):
         from mlx_lm import load  # imported lazily so disabled mode needs no MLX
 
         started = time.monotonic()
-        model, tokenizer = load(self.model)
-        self._model, self._tokenizer = model, tokenizer
-        self._loaded = True
-        print(f"[inference] loaded {self.model} in {time.monotonic() - started:.1f}s", flush=True)
+        self._loading = True
+        self._error = None
+        try:
+            # mlx_lm.load downloads the model into the Hugging Face cache on first use.
+            model, tokenizer = load(self.model)
+            self._model, self._tokenizer = model, tokenizer
+            self._loaded = True
+            print(f"[inference] loaded {self.model} in {time.monotonic() - started:.1f}s", flush=True)
+        except Exception as e:  # noqa: BLE001
+            self._error = f"{type(e).__name__}: {e}"
+            raise
+        finally:
+            self._loading = False
 
     def _generate_sync(self, messages: list[dict[str, str]], max_tokens: int) -> str:
         from mlx_lm import generate
@@ -202,7 +235,7 @@ def runtime_from_env() -> LocalInferenceRuntime:
     enabled = os.environ.get("LOCAL_INFERENCE", "").strip().lower() in ("1", "true", "yes", "on")
     return LocalInferenceRuntime(
         enabled=enabled,
-        model=os.environ.get("INFERENCE_MODEL", DEFAULT_MODEL),
+        model=model_from_env(),
         max_tokens=int(os.environ.get("INFERENCE_MAX_TOKENS", "160")),
         timeout=float(os.environ.get("INFERENCE_TIMEOUT", "30")),
     )

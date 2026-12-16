@@ -106,15 +106,55 @@ test('buildSidecarSpecs passes inference env to both sidecars when enabled', () 
   const on = buildSidecarSpecs({
     appRoot,
     execPath: '/e',
-    config: { ...base, inference: { enabled: true, model: 'mlx-community/Qwen2.5-3B-Instruct-4bit' } },
+    config: { ...base, inference: { ...DEFAULT_INFERENCE, enabled: true, model: 'mlx-community/Qwen2.5-3B-Instruct-4bit' } },
     env: {},
     existsSync: (p) => existing.has(p),
   })
-  assert.equal(on.orchestrator.env.INFERENCE_ENABLED, '1')
+  assert.equal(on.orchestrator.env.INFERENCE_ENABLED, undefined, 'not forced: orchestrator reads enabled from the settings file')
+  assert.equal(on.orchestrator.env.INFERENCE_PROVIDER, 'bundled-mlx')
   assert.equal(on.orchestrator.env.INFERENCE_URL, 'http://127.0.0.1:4180')
   assert.equal(on.orchestrator.env.INFERENCE_MODEL, 'mlx-community/Qwen2.5-3B-Instruct-4bit')
+  assert.equal(on.orchestrator.env.INFERENCE_TIMEOUT_MS, '12000')
   assert.equal(on.voice.env.LOCAL_INFERENCE, '1')
   assert.equal(on.voice.env.INFERENCE_MODEL, 'mlx-community/Qwen2.5-3B-Instruct-4bit')
+
+  const forced = buildSidecarSpecs({
+    appRoot,
+    execPath: '/e',
+    config: { ...base, inference: { ...DEFAULT_INFERENCE, enabled: true, forced: true } },
+    env: {},
+    existsSync: (p) => existing.has(p),
+  })
+  assert.equal(forced.orchestrator.env.INFERENCE_ENABLED, '1')
+  assert.equal(forced.orchestrator.env.JARVIS_INFERENCE_OVERRIDE, '1')
+
+  const openai = buildSidecarSpecs({
+    appRoot,
+    execPath: '/e',
+    config: { ...base, inference: { ...DEFAULT_INFERENCE, enabled: true, provider: 'openai-compatible', preset: 'ollama', model: 'llama3', baseUrl: 'http://localhost:11434/v1', timeoutMs: 5000 } },
+    env: {},
+    existsSync: (p) => existing.has(p),
+  })
+  assert.equal(openai.orchestrator.env.INFERENCE_PROVIDER, 'openai-compatible')
+  assert.equal(openai.orchestrator.env.INFERENCE_PRESET, 'ollama')
+  assert.equal(openai.orchestrator.env.INFERENCE_BASE_URL, 'http://localhost:11434/v1')
+  assert.equal(openai.orchestrator.env.INFERENCE_TIMEOUT_MS, '5000')
+  assert.equal(openai.orchestrator.env.INFERENCE_URL, undefined)
+  assert.equal(openai.voice.env.LOCAL_INFERENCE, undefined, 'bundled MLX only runs for the bundled-mlx provider')
+})
+
+test('loadConfig normalizes the inference provider block', () => {
+  const dir = tmpDir()
+  fs.writeFileSync(configFile(dir), JSON.stringify({ inference: { enabled: true, provider: 'openai-compatible', preset: 'Ollama', model: 'llama3', baseUrl: 'http://localhost:11434/v1/', timeoutMs: 5000 } }))
+  const cfg = loadConfig(dir)
+  assert.equal(cfg.inference.provider, 'openai-compatible')
+  assert.equal(cfg.inference.preset, 'ollama')
+  assert.equal(cfg.inference.baseUrl, 'http://localhost:11434/v1')
+  assert.equal(cfg.inference.timeoutMs, 5000)
+  fs.writeFileSync(configFile(dir), JSON.stringify({ inference: { enabled: true, provider: 'bogus', preset: 'nope' } }))
+  const bad = loadConfig(dir)
+  assert.equal(bad.inference.provider, 'bundled-mlx')
+  assert.equal(bad.inference.preset, null)
 })
 
 test('buildSidecarSpecs resolves packaged resources', () => {

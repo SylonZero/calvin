@@ -183,7 +183,8 @@ function renderInference() {
   if (!els.ctxInference) return
   if (inferenceConfig.enabled) {
     const short = String(inferenceConfig.model || 'local').split('/').pop().replace(/-4bit$/i, '')
-    els.ctxInference.textContent = `local (${short})`
+    const label = inferenceConfig.label || (inferenceConfig.provider === 'openai-compatible' ? 'OpenAI-compatible' : 'local')
+    els.ctxInference.textContent = `${label} (${short})`
   } else {
     els.ctxInference.textContent = 'off'
   }

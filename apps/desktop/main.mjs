@@ -56,6 +56,7 @@ async function bootstrap() {
     config.inference = {
       ...config.inference,
       enabled: true,
+      forced: true,
       model: process.env.INFERENCE_MODEL || config.inference.model,
     }
   }
