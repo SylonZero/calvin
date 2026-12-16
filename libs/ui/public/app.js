@@ -19,6 +19,7 @@ let voice = null
 let voiceConnected = false
 let voiceConfig = { voiceUrl: null }
 let inferenceConfig = { enabled: false, model: null }
+let voiceSettings = { voice: 'af_heart', speed: 1.0, label: '' }
 let appConfig = null
 let settingsUi = null
 let lastToolCalls = []
@@ -46,6 +47,7 @@ const els = {
   ctxAsset: $('ctxAsset'),
   ctxFocus: $('ctxFocus'),
   ctxInference: $('ctxInference'),
+  ctxVoice: $('ctxVoice'),
   ctxPending: $('ctxPending'),
   ctxPendingWrap: $('ctxPendingWrap'),
 }
@@ -179,6 +181,12 @@ function updateToolLog(calls) {
   }
 }
 
+function renderVoice() {
+  if (!els.ctxVoice) return
+  const short = voiceSettings.label ? voiceSettings.label.split(' — ')[0] : voiceSettings.voice || 'af_heart'
+  els.ctxVoice.textContent = `${short} · ${Number(voiceSettings.speed || 1).toFixed(2).replace(/0$/, '')}x`
+}
+
 function renderInference() {
   if (!els.ctxInference) return
   if (inferenceConfig.enabled) {
@@ -192,6 +200,7 @@ function renderInference() {
 
 function renderState(state) {
   renderInference()
+  renderVoice()
   if (!state) return
   els.ctxUser.textContent = state.user ? `${state.user.name}${state.user.role ? ' · ' + state.user.role : ''}` : '—'
   els.ctxLens.textContent = state.lens ? state.lens.replace(/_/g, ' ') + (state.lenses?.length ? ` (${state.lenses.join(', ')})` : '') : '—'
@@ -356,7 +365,9 @@ async function sendUtterance(text) {
 function applyConfig(cfg) {
   voiceConfig = { voiceUrl: cfg.voiceUrl || null }
   inferenceConfig = cfg.inference || inferenceConfig
+  voiceSettings = cfg.voice || voiceSettings
   renderInference()
+  renderVoice()
   els.mcpUrl.textContent = cfg.mcpUrl + (cfg.voiceUrl ? ` · voice ${cfg.voiceUrl}` : '')
   if (APP_MODE === 'jarvis') {
     // Product app: no demo-user picker. The session uses the configured account.

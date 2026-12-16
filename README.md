@@ -47,7 +47,7 @@ npm run desktop          # desktop app around jarvis (spawns both sidecars itsel
 | `npm run desktop:build` | electron-builder unsigned macOS `.app` → `apps/desktop/dist/` |
 | Account settings / wizard | In Jarvis: **Settings** (topbar) or the automatic first-run wizard; stored in `config.json` `account` block (0600) — see [apps/jarvis/README.md](apps/jarvis/README.md) |
 | `npm test` | `nx run-many -t test` — all JS test targets (domain, infrastructure, jarvis, jarvis-mvp, desktop) |
-| `npm run test:voice` | Python inference unit checks (`services/voice/test_inference_unit.py`) |
+| `npm run test:voice` | Python inference + voice-settings unit checks (`services/voice/test_inference_unit.py`) |
 | `npm run lint:boundaries` | Dependency-direction lint for the monorepo |
 | `npm run graph` | `nx graph` — the project graph |
 | `npm run demo` / `npm run demo:dry` | Demo script against the local instance (full / without the mutating beat) |

@@ -228,3 +228,28 @@ test('buildSidecarSpecs passes the settings file and account env to jarvis; pack
   assert.equal(packaged.orchestrator.env.CODEPLANS_KEYS_FILE, undefined, 'packaged jarvis ships no demo keys')
   assert.equal(packaged.orchestrator.env.JARVIS_SETTINGS_FILE, '/user/config.json')
 })
+
+test('voice settings: config normalization and env passthrough to the speech service', () => {
+  const dir = tmpDir()
+  const cfg = loadConfig(dir)
+  assert.deepEqual(cfg.voice, { voice: 'af_heart', speed: 1.0, language: 'en' })
+  fs.writeFileSync(configFile(dir), JSON.stringify({ voice: { voice: 'bm_george', speed: 1.4, language: 'fr' } }))
+  const loaded = loadConfig(dir)
+  assert.equal(loaded.voice.voice, 'bm_george')
+  assert.equal(loaded.voice.speed, 1.25, 'speed clamped')
+  assert.equal(loaded.voice.language, 'en', 'english only')
+
+  const appRoot = '/repo/apps/desktop'
+  const existing = new Set(['/repo/services/voice/.venv/bin/python', '/repo/services/voice/server.py'])
+  const specs = buildSidecarSpecs({
+    appRoot,
+    execPath: '/e',
+    config: { mcpUrl: 'http://x/api/mcp/mcp', apiKey: '', nodePort: 4177, voicePort: 4180, voiceEnabled: true, voice: { voice: 'bm_george', speed: 1.1, language: 'en' } },
+    env: {},
+    existsSync: (p) => existing.has(p),
+  })
+  assert.equal(specs.voice.env.KOKORO_VOICE, 'bm_george')
+  assert.equal(specs.voice.env.KOKORO_SPEED, '1.1')
+  assert.equal(specs.voice.env.VOICE_LANGUAGE, 'en')
+  assert.equal(specs.orchestrator.env.VOICE_HTTP_URL, 'http://127.0.0.1:4180')
+})

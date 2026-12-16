@@ -18,6 +18,7 @@ export const DEFAULT_INFERENCE = {
 }
 
 export const DEFAULT_ACCOUNT = { url: '', mcpUrl: '', apiKey: '', name: '', email: '' }
+export const DEFAULT_VOICE = { voice: 'af_heart', speed: 1.0, language: 'en' }
 
 export const DEFAULT_CONFIG = {
   mcpUrl: 'http://localhost:4123/api/mcp/mcp',
@@ -26,6 +27,7 @@ export const DEFAULT_CONFIG = {
   voicePort: 4180,
   voiceEnabled: true,
   account: { ...DEFAULT_ACCOUNT },
+  voice: { ...DEFAULT_VOICE },
   inference: { ...DEFAULT_INFERENCE },
 }
 
@@ -86,6 +88,13 @@ export function loadConfig(dir) {
     if (cfg.userEmail) cfg.account.email = cfg.account.email || cfg.userEmail
   }
   if (cfg.account.url && !cfg.account.mcpUrl) cfg.account.mcpUrl = `${cfg.account.url.replace(/\/$/, '')}/api/mcp/mcp`
+  const v = raw && typeof raw.voice === 'object' && raw.voice !== null ? raw.voice : {}
+  const speed = Number(v.speed)
+  cfg.voice = {
+    voice: String(v.voice || DEFAULT_VOICE.voice),
+    speed: Number.isFinite(speed) ? Math.min(1.25, Math.max(0.8, speed)) : DEFAULT_VOICE.speed,
+    language: 'en',
+  }
   const inf = raw && typeof raw.inference === 'object' && raw.inference !== null ? raw.inference : {}
   const provider = inf.provider === 'openai-compatible' ? 'openai-compatible' : 'bundled-mlx'
   const presetRaw = typeof inf.preset === 'string' ? inf.preset.trim().toLowerCase() : ''
@@ -141,6 +150,7 @@ export function buildSidecarSpecs({
     PORT: String(config.nodePort),
     CODEPLANS_MCP_URL: accountMcpUrl,
     VOICE_WS_URL: `ws://127.0.0.1:${config.voicePort}`,
+    VOICE_HTTP_URL: `http://127.0.0.1:${config.voicePort}`,
   }
   if (configFile) orchestratorEnv.JARVIS_SETTINGS_FILE = configFile
   if (accountKey) {
@@ -179,10 +189,14 @@ export function buildSidecarSpecs({
     env: orchestratorEnv,
   }
 
+  const voiceSettings = config.voice || DEFAULT_VOICE
   const voiceEnv = {
     ...baseEnv,
     VOICE_PORT: String(config.voicePort),
     NODE_URL: `http://127.0.0.1:${config.nodePort}`,
+    KOKORO_VOICE: String(voiceSettings.voice || DEFAULT_VOICE.voice),
+    KOKORO_SPEED: String(voiceSettings.speed ?? DEFAULT_VOICE.speed),
+    VOICE_LANGUAGE: String(voiceSettings.language || DEFAULT_VOICE.language),
     PYTHONUNBUFFERED: '1',
   }
   if (inference.enabled && provider === 'bundled-mlx') {
