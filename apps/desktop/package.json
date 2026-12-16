@@ -12,7 +12,10 @@
     "smoke": "electron . --smoke-test",
     "smoke:inference": "electron . --smoke-test --inference",
     "build": "electron-builder --mac --dir",
-    "dist": "electron-builder --mac"
+    "dist": "electron-builder --mac",
+    "start:harness": "electron . --harness",
+    "start:harness:inference": "electron . --harness --inference",
+    "smoke:harness": "electron . --smoke-test --harness"
   },
   "devDependencies": {
     "electron": "^45.7.0",

@@ -44,6 +44,8 @@ pnpm desktop          # desktop app around jarvis (spawns both sidecars itself �
 | `pnpm desktop` | Launch the Electron desktop app around **jarvis** (owns its own sidecars) |
 | `pnpm desktop:inference` | Launch the desktop app with optional local MLX inference turned on (`--inference`) |
 | `pnpm desktop:smoke` / `desktop:smoke:inference` | `electron . --smoke-test` (with/without inference) — sidecars healthy → window loaded → SMOKE OK |
+| `pnpm desktop:harness` / `desktop:harness:inference` | Launch the desktop app in **test-harness mode** (`--harness`): the shell wraps **jarvis-mvp** (demo keys + demo-user picker) instead of jarvis; dev-only, ignored when packaged |
+| `pnpm desktop:smoke:harness` | `electron . --smoke-test --harness` — harness-mode smoke check |
 | `pnpm desktop:build` | electron-builder unsigned macOS `.app` → `apps/desktop/dist/` |
 | Account settings / wizard | In Jarvis: **Settings** (topbar) or the automatic first-run wizard; stored in `config.json` `account` block (0600) — see [apps/jarvis/README.md](apps/jarvis/README.md) |
 | `pnpm test` | `nx run-many -t test` — all JS test targets (domain, infrastructure, jarvis, jarvis-mvp, desktop) |

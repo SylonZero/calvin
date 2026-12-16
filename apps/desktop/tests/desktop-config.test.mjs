@@ -253,3 +253,37 @@ test('voice settings: config normalization and env passthrough to the speech ser
   assert.equal(specs.voice.env.VOICE_LANGUAGE, 'en')
   assert.equal(specs.orchestrator.env.VOICE_HTTP_URL, 'http://127.0.0.1:4180')
 })
+
+test('harness mode spawns jarvis-mvp in dev and is ignored when packaged', () => {
+  const dir = tmpDir()
+  assert.equal(loadConfig(dir).harness, false)
+  fs.writeFileSync(configFile(dir), JSON.stringify({ harness: true }))
+  assert.equal(loadConfig(dir).harness, true)
+  fs.writeFileSync(configFile(dir), JSON.stringify({ harness: 'yes' }))
+  assert.equal(loadConfig(dir).harness, false, 'only boolean true enables harness mode')
+
+  const appRoot = '/repo/apps/desktop'
+  const existing = new Set(['/repo/codeplans-local/local-api-keys.json', '/repo/services/voice/.venv/bin/python', '/repo/services/voice/server.py'])
+  const base = { mcpUrl: 'http://localhost:4123/api/mcp/mcp', apiKey: '', nodePort: 4177, voicePort: 4180, voiceEnabled: true }
+  const harness = buildSidecarSpecs({ appRoot, execPath: '/e', config: { ...base, harness: true }, env: {}, existsSync: (p) => existing.has(p) })
+  assert.deepEqual(harness.orchestrator.args, ['/repo/apps/jarvis-mvp/src/server.mjs'])
+  assert.equal(harness.orchestrator.env.CODEPLANS_KEYS_FILE, '/repo/codeplans-local/local-api-keys.json')
+  assert.equal(harness.harness, true)
+
+  const product = buildSidecarSpecs({ appRoot, execPath: '/e', config: base, env: {}, existsSync: (p) => existing.has(p) })
+  assert.deepEqual(product.orchestrator.args, ['/repo/apps/jarvis/src/server.mjs'])
+  assert.equal(product.harness, false)
+
+  const resourcesPath = '/Applications/App.app/Contents/Resources'
+  const packaged = buildSidecarSpecs({
+    appRoot: '/unused',
+    isPackaged: true,
+    resourcesPath,
+    execPath: '/e',
+    config: { ...base, harness: true },
+    env: {},
+    existsSync: (p) => existing.has(p) || p.startsWith(resourcesPath),
+  })
+  assert.deepEqual(packaged.orchestrator.args, [`${resourcesPath}/app/apps/jarvis/src/server.mjs`])
+  assert.equal(packaged.harness, false, 'harness mode is dev-only')
+})
