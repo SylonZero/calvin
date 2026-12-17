@@ -366,6 +366,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     { id: 'mlx-community/Qwen2.5-3B-Instruct-4bit', label: 'Qwen2.5 3B Instruct (4-bit) — default' },
     { id: 'mlx-community/Qwen2.5-7B-Instruct-4bit', label: 'Qwen2.5 7B Instruct (4-bit)' },
     { id: 'mlx-community/gemma-2-9b-it-4bit', label: 'Gemma 2 9B Instruct (4-bit)' },
+    { id: 'mlx-community/gemma-4-e2b-it-4bit', label: 'Gemma 4 E2B Instruct (4-bit) — recommended for the harness' },
   ]
   const INFERENCE_CHOICES = [
     { value: 'bundled-mlx', label: 'Bundled MLX', desc: 'Runs a local MLX model inside the speech service (Apple Silicon). Downloads on first use.' },

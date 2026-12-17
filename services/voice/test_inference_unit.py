@@ -146,3 +146,21 @@ class GroundedRoutingTests(unittest.TestCase):
         )
         self.assertEqual(out["speech"], "A natural reply.")
         self.assertIn('"suggestions": ["tell me about the first one"]', captured["payload"])
+
+
+class Gemma4ChannelTests(unittest.TestCase):
+    def test_strips_thought_channel_from_route_and_speech(self):
+        raw = '<|channel>thought\nThinking about it...<channel|>{"intent":"propose_decision","args":{"decision":"approved"},"confidence":0.85}'
+        r = parse_route_json(raw)
+        self.assertEqual(r["intent"], "propose_decision")
+        self.assertEqual(r["args"]["decision"], "approved")
+        self.assertEqual(clean_spoken_text("<|channel>thought\nhmm<channel|>You have two things waiting."), "You have two things waiting.")
+        with self.assertRaises(ValueError):
+            parse_route_json("<|channel>thought\nstill thinking, no answer yet")
+        with self.assertRaises(ValueError):
+            clean_spoken_text("<|channel>thought\nstill thinking, no answer yet")
+
+    def test_gemma4_e2b_is_curated(self):
+        import inference
+
+        self.assertIn("mlx-community/gemma-4-e2b-it-4bit", inference.CURATED_MODELS)
