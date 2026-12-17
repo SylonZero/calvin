@@ -37,6 +37,9 @@ export function suggestionsFor(intent, ctx = {}, _out = {}) {
       if (canDecide) add('approve it', 'request changes', 'comment on it')
       else add('review queue', "what's on my plate")
       break
+    case 'read_reply':
+      add('what needs me', 'review queue')
+      break
     case 'explain_why':
       add('tell me about the first one', 'review queue')
       break

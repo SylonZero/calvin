@@ -30,6 +30,7 @@ export const INFERABLE_INTENTS = new Set([
   'repeat',
   'clarify',
   'propose_decision',
+  'read_reply',
 ])
 
 /** Intents the deterministic gate owns; never inferred from the model. */
@@ -138,6 +139,13 @@ export function validateInferredRoute(data, ctx = {}, { minConfidence = DEFAULT_
         }
       }
       args.options = options
+      break
+    }
+    case 'read_reply': {
+      const query = typeof raw.query === 'string' && raw.query.trim() ? raw.query.trim().slice(0, MAX_QUERY_CHARS) : null
+      const person = typeof raw.person === 'string' && raw.person.trim() ? raw.person.trim().slice(0, 80) : null
+      args.query = query
+      args.person = person
       break
     }
     case 'propose_decision': {

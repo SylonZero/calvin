@@ -98,6 +98,124 @@ function subjectFromItem(item) {
   return null
 }
 
+
+// ---------- replies, comments and notifications ----------
+
+function nameTokens(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 2 && !['the', 'and', 'for', 'what', 'was', 'were', 'did', 'say', 'said', 'reply', 'replied', 'comment', 'commented', 'message', 'on', 'about', 'contract', 'spec'].includes(w))
+}
+
+function extractPersonFromText(text) {
+  const m = String(text || '').match(/^([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/)
+  return m ? m[1] : null
+}
+
+async function listNotificationRows(callTool) {
+  try {
+    const res = await callTool('list_notifications', { limit: 30 })
+    if (Array.isArray(res)) return res
+    return res?.notifications || res?.items || []
+  } catch {
+    return []
+  }
+}
+
+async function commentsFor(callTool, subjectType, subjectId) {
+  try {
+    const threads = await callTool('list_comments', { subjectType, subjectId })
+    const list = Array.isArray(threads) ? threads : []
+    const all = []
+    for (const t of list) {
+      all.push(t)
+      for (const r of t.replies || []) all.push(r)
+    }
+    return all.filter((c) => c && c.body && !c.deleted)
+  } catch {
+    return []
+  }
+}
+
+function pickComment(comments, person, needles = []) {
+  let pool = comments
+  if (person) {
+    const p = String(person).toLowerCase()
+    const byPerson = comments.filter((c) => String(c.authorName || '').toLowerCase().includes(p))
+    if (byPerson.length) pool = byPerson
+  }
+  if (!pool.length) return null
+  if (needles.length) {
+    const scored = pool
+      .map((c) => ({ c, s: needles.filter((t) => String(c.body || '').toLowerCase().includes(t)).length }))
+      .sort((a, b) => b.s - a.s)
+    if (scored[0] && scored[0].s > 0) return scored[0].c
+  }
+  return pool[pool.length - 1]
+}
+
+function quoteComment(c) {
+  const body = String(c.body || '').replace(/\s+/g, ' ').trim().slice(0, 280)
+  return `${c.authorName || 'Someone'} wrote: "${body}"`
+}
+
+async function describeNotification(ctx, { callTool }, item) {
+  const rows = await listNotificationRows(callTool)
+  const n =
+    rows.find((r) => item.notificationId && r.id === item.notificationId) ||
+    rows.find((r) => r.title === item.title) ||
+    null
+  const title = n?.title || item.title || 'Notification'
+  let body = n?.summary || item.detail || ''
+  if (n && n.subjectType && n.subjectId && /comment|mention/.test(String(n.eventType || ''))) {
+    const person = extractPersonFromText(title)
+    const comment = pickComment(await commentsFor(callTool, n.subjectType, n.subjectId), person)
+    if (comment) body = quoteComment(comment)
+  }
+  return {
+    speech: body ? `${title}. ${body}` : `${title}. There's no further detail in the notification.`,
+    detail: `Notification: ${title}\n${body || ''}${n?.url ? `\n${n.url}` : ''}${n?.eventType ? `\n${n.eventType}${n.createdAt ? ' · ' + n.createdAt : ''}` : ''}`,
+  }
+}
+
+/** Answer "what did X say / what was X's reply?" from notifications and comments. */
+export async function readReply(ctx, { callTool }, { query = null, person = null } = {}) {
+  const needles = nameTokens(`${query || ''} ${person || ''}`)
+  const rows = await listNotificationRows(callTool)
+  const scored = rows
+    .map((n) => ({ n, s: needles.filter((t) => `${n.title || ''} ${n.summary || ''}`.toLowerCase().includes(t)).length }))
+    .filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s)
+  const chosen = scored[0]?.n || null
+  if (chosen) {
+    let comment = null
+    if (chosen.subjectType && chosen.subjectId && /comment|mention/.test(String(chosen.eventType || ''))) {
+      const who = person || extractPersonFromText(chosen.title)
+      comment = pickComment(await commentsFor(callTool, chosen.subjectType, chosen.subjectId), who, needles)
+    }
+    const said = comment ? String(comment.body || '').replace(/\s+/g, ' ').trim().slice(0, 280) : null
+    const speech = said
+      ? `${chosen.title}: "${said}"`
+      : chosen.summary
+        ? `${chosen.title}. ${chosen.summary}`
+        : `${chosen.title}. I don't have the text of it — say "what needs me" to see your notifications.`
+    return {
+      speech,
+      detail: `Notification: ${chosen.title}\n${said || chosen.summary || ''}${chosen.url ? `\n${chosen.url}` : ''}`,
+    }
+  }
+  const f = ctx.focusReview
+  if (f) {
+    const comment = pickComment(await commentsFor(callTool, f.subjectType, f.subjectId), person, needles)
+    if (comment) {
+      return { speech: `On "${f.title}": ${quoteComment(comment)}`, detail: `Comment on ${f.subjectType} ${f.subjectId}: ${quoteComment(comment)}` }
+    }
+  }
+  return { speech: `I couldn't find a reply from ${person || 'that'}. Say "what needs me" to see your notifications, or open the spec first.` }
+}
+
 export async function readItem(ctx, { callTool }, { index = 0 } = {}) {
   const list = ctx.lastList
   if (!list || !list.items?.length) {
@@ -107,11 +225,11 @@ export async function readItem(ctx, { callTool }, { index = 0 } = {}) {
   const item = list.items[i]
   if (!item) return { speech: `There is no item ${i + 1} in the list of ${list.items.length}.` }
 
+  // Notifications carry their own summary/reply text — surface it before
+  // treating the linked spec as a review subject.
+  if (item.kind === 'notification') return describeNotification(ctx, { callTool }, item)
   // Review-queue rows and needsYou review items carry a spec/code_plan subject.
-  let subject = subjectFromItem(item)
-  if (!subject && item.kind === 'notification') {
-    return { speech: `${item.title}. ${item.detail || ''} It's a notification, not a review subject — say "review queue" to work through reviews.` }
-  }
+  const subject = subjectFromItem(item)
   if (!subject) {
     return { speech: `"${item.title || item.name}" is not a review subject. Ask "what needs me" or "review queue" to pick something to review.` }
   }
