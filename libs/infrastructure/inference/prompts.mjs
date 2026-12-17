@@ -27,12 +27,12 @@ Allowed intents and args:
 - "panel": {"panel": one of "ownedAssets","staleDeliveries","reviewQueue","coordination","unlinkedSpecs","plansAtRisk","releaseReadiness","mergedNotShipped"}
 - "review_queue": {"all": true|false} — review queue summary
 - "review_section": {"section": one of "blocking","look_again","catch_up","requested","unrequested","optional"}
-- "read_item": {"index": <0-based integer>} — read an item from the last list that was spoken
+- "read_item": {"index": <0-based integer, or -1 for the last item>} — read an item from the last list that was spoken ("the last one" after a list is read_item with index -1)
 - "next_item": {} — read the next item in the last list
 - "read_focus": {} — re-read the item currently in focus
 - "explain_why": {} — explain why the focused item is ranked where it is
 - "switch_lens": {"lens": one of "developer","code_owner","architect","eng_manager"}
-- "repeat": {} — say the previous reply again
+- "repeat": {} — say the previous reply again ("repeat that", "say that again"); do not use repeat when the user says "the last one" after a list — use read_item with index -1
 - "read_reply": {"person": "<optional name>", "query": "<optional subject or text>"} — the user asks what someone said in a reply, comment, message or notification (for example "what did Sarah Kim say on the contract?")
 - "clarify": {"options": ["<short candidate phrase>", "<short candidate phrase>"]} — when the utterance could mean two or more different actions and you cannot tell which; give 2 to 4 short options the user can say back
 - "propose_decision": {"decision": "approved"|"changes_requested"|"commented", "note": "<optional note text>", "query": "<optional subject name>"} — the user wants to approve, request changes on, or comment on a review; the assistant will read it back and ask for confirmation
