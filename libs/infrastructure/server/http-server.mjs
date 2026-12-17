@@ -14,7 +14,7 @@
  *
  * Config (env):
  *   PORT                  default 4177
- *   CODEPLANS_MCP_URL     default http://localhost:4123/api/mcp/mcp
+ *   CODEPLANS_MCP_URL     default http://localhost:4123/api/mcp/voice/mcp (voice toolset)
  *   CODEPLANS_KEYS_FILE   demo keys file (jarvis-mvp only)
  *   CODEPLANS_API_KEY     single API key session (jarvis / desktop)
  *   VOICE_WS_URL          default ws://localhost:4180
@@ -116,7 +116,7 @@ export function createAppServer({
 } = {}) {
   if (typeof Orchestrator !== 'function') throw new Error('createAppServer requires an Orchestrator class')
   const PORT = Number(env.PORT || 4177)
-  const MCP_URL = env.CODEPLANS_MCP_URL || 'http://localhost:4123/api/mcp/mcp'
+  const MCP_URL = env.CODEPLANS_MCP_URL || 'http://localhost:4123/api/mcp/voice/mcp'
   const VOICE_WS_URL = env.VOICE_WS_URL || `ws://localhost:${env.VOICE_PORT || 4180}`
   const ENV_API_KEY = (env.CODEPLANS_API_KEY || '').trim()
   const DEMO_MODE = Boolean(demoKeysFile)

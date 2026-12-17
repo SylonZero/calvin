@@ -20,7 +20,10 @@ export function filterByLens(items, ctx) {
 
 export async function fetchMyWork(ctx, { callTool }, { all = false } = {}) {
   const productId = all ? undefined : ctx.activeProduct?.id
-  const work = await callTool('get_my_work', productId ? { productId } : {})
+  const args = productId ? { productId } : {}
+  if (ctx.lastCheckedAt) args.since = ctx.lastCheckedAt
+  const work = await callTool('get_my_work', args)
+  if (work?.checkedAt) ctx.lastCheckedAt = work.checkedAt
   ctx.lastWork = work
   ctx.lastWorkAll = Boolean(all)
   ctx.lenses = work.lenses || []
@@ -109,7 +112,17 @@ export function summarizeWork(ctx, work, { all = false } = {}) {
     })),
   }
 
-  return { speech, detail: lines.join('\n') }
+  return {
+    card: {
+      type: 'queue',
+      kindLabel: 'My Work',
+      title: `${needs.length} thing${needs.length === 1 ? '' : 's'} need you`,
+      meta: `${inFlightGroups.length} plan${inFlightGroups.length === 1 ? '' : 's'} in flight · ${scope}`,
+      rows: needs.slice(0, 8).map((n) => ({ section: n.section || n.kind || '', sectionLabel: (n.section || n.verb || '').replace(/_/g, ' '), title: n.title, meta: n.detail || n.reason || '', why: n.headline || n.reason || '' })),
+    },
+    speech,
+    detail: lines.join('\n'),
+  }
 }
 
 export async function myWork(ctx, deps, { all = false } = {}) {
@@ -135,6 +148,7 @@ export async function needsYou(ctx, deps) {
   }
   ctx.lastList = { kind: 'needsYou', items }
   const spoken = items.slice(0, 5).map((n, i) => {
+    if (n.headline) return `${i + 1}. ${n.headline}`
     const bits = [n.detail]
     if (n.section) bits.push(`${lensLabel(n.section)}, ranked ${n.rank}`)
     if (n.reason) bits.push(`because you are ${n.reason.replace(/_/g, ' ')}`)
@@ -143,6 +157,7 @@ export async function needsYou(ctx, deps) {
   })
   const more = items.length > 5 ? ` And ${items.length - 5} more.` : ''
   return {
+    card: { type: 'queue', kindLabel: 'Needs you', title: `${items.length} thing${items.length === 1 ? '' : 's'} need you`, meta: 'Ranked by what is holding other people up', rows: items.slice(0, 8).map((n) => ({ section: n.section || n.kind || '', sectionLabel: (n.section || n.verb || '').replace(/_/g, ' '), title: n.title, meta: n.detail || n.reason || '', why: n.headline || n.reason || '' })) },
     speech: `${items.length} thing${items.length === 1 ? '' : 's'} need${items.length === 1 ? 's' : ''} you. ${spoken.join(' ')}${more} Say "tell me about the first one" to dig in.`,
     detail: items.map((n, i) => `${i + 1}. ${n.verb}: ${n.title}\n   ${n.detail || ''}\n   reason: ${n.reason}${n.section ? ` · section: ${n.section} · rank ${n.rank}` : ''}${n.productName ? ` · ${n.productName}` : ''}`).join('\n'),
   }

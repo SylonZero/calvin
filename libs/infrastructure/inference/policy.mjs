@@ -31,6 +31,9 @@ export const INFERABLE_INTENTS = new Set([
   'clarify',
   'propose_decision',
   'read_reply',
+  'diff_spec',
+  'read_section',
+  'defer_item',
 ])
 
 /** Intents the deterministic gate owns; never inferred from the model. */
@@ -139,6 +142,16 @@ export function validateInferredRoute(data, ctx = {}, { minConfidence = DEFAULT_
         }
       }
       args.options = options
+      break
+    }
+    case 'diff_spec':
+    case 'read_section': {
+      args.query = typeof raw.query === 'string' && raw.query.trim() ? raw.query.trim().slice(0, MAX_QUERY_CHARS) : null
+      break
+    }
+    case 'defer_item': {
+      args.query = typeof raw.query === 'string' && raw.query.trim() ? raw.query.trim().slice(0, MAX_QUERY_CHARS) : null
+      args.until = typeof raw.until === 'string' && raw.until.trim() ? raw.until.trim().slice(0, 80) : null
       break
     }
     case 'read_reply': {

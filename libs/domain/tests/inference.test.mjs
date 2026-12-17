@@ -528,3 +528,71 @@ test('"repeat the last one" after a list reads the last list item, not the previ
   assert.equal(validateInferredRoute({ intent: 'read_item', args: { index: -1 }, confidence: 0.9 }).ok, true)
   assert.equal(validateInferredRoute({ intent: 'read_item', args: { index: -2 }, confidence: 0.9 }).ok, false)
 })
+
+test('diff_spec, read_section and defer_item use the new voice tools', async () => {
+  const calls = []
+  const client = {
+    async callTool(name, args = {}) {
+      calls.push({ name, args })
+      switch (name) {
+        case 'get_spec':
+          return { id: 's1', title: 'API Gateway v2 contract', body: '## Versioning\n\nAll routes move under /v2.\n\n## Rollout\n\nRollout happens per region, starting with eu-west.', version: 5, status: 'in_review', specType: 'api', productName: 'Codeplans API' }
+        case 'get_review':
+          return { current: { id: 'r1', subjectVersion: 5, state: 'open' }, viewer: { canDecide: true } }
+        case 'diff_spec':
+          return { specId: 's1', title: 'API Gateway v2 contract', fromVersion: 3, toVersion: 5, currentVersion: 5, sections: [{ slug: 'versioning', heading: 'Versioning', change: 'changed', linesAdded: 2, linesRemoved: 1 }, { slug: 'rollout', heading: 'Rollout', change: 'added', linesAdded: 4, linesRemoved: 0 }, { slug: 'intro', heading: 'Intro', change: 'unchanged', linesAdded: 0, linesRemoved: 0 }], hunks: [{ slug: 'rollout', heading: 'Rollout', lines: [{ type: 'added', text: 'Rollout happens per region.' }] }], truncated: false }
+        case 'get_spec_outline':
+          return { specId: 's1', title: 'API Gateway v2 contract', version: 5, currentVersion: 5, sections: [{ slug: 'versioning', heading: 'Versioning', level: 2, lineCount: 3, openComments: 0 }, { slug: 'rollout', heading: 'Rollout', level: 2, lineCount: 4, openComments: 1 }] }
+        case 'get_spec_section':
+          return { specId: 's1', title: 'API Gateway v2 contract', version: 5, currentVersion: 5, slug: 'rollout', heading: 'Rollout', level: 2, text: 'Rollout happens per region, starting with eu-west.', comments: [{ id: 'c1' }] }
+        case 'get_review_queue':
+          return { total: 1, next: [{ reviewId: 'r1', title: 'API Gateway v2 contract', subjectType: 'spec', subjectId: 's1', version: 5, section: 'blocking', verb: 'Review', canDecide: true, why: [] }], sections: [], suggestedPass: [] }
+        case 'defer_review_item':
+          return { deferred: true }
+        default:
+          throw new Error(`Unexpected tool: ${name}`)
+      }
+    },
+  }
+  const o = new Orchestrator({ client, user: USER })
+  await o.handle('Review queue')
+  await o.handle('Tell me about the first one')
+
+  const diff = await o.handle('What changed since I approved it?')
+  assert.equal(diff.intent, 'diff_spec')
+  assert.match(diff.speech, /changed from version 3 to version 5/)
+  assert.match(diff.speech, /added: Rollout/)
+  assert.match(diff.speech, /changed: Versioning/)
+  assert.equal(diff.card.type, 'diff')
+  assert.ok(calls.some((c) => c.name === 'diff_spec' && c.args.id === 's1'))
+
+  const section = await o.handle('Read me the rollout section')
+  assert.equal(section.intent, 'read_section')
+  assert.match(section.speech, /Rollout happens per region/)
+  assert.match(section.speech, /1 open comment thread/)
+  assert.equal(section.card.type, 'section')
+  assert.ok(calls.some((c) => c.name === 'get_spec_section' && c.args.slug === 'rollout'))
+
+  const defer = await o.handle('Defer the billing spec until tomorrow')
+  assert.equal(defer.intent, 'defer_item')
+  assert.equal(defer.pending, true)
+  assert.match(defer.speech, /^Confirm: defer "API Gateway v2 contract" until /)
+  assert.equal(calls.some((c) => c.name === 'defer_review_item'), false, 'nothing deferred before yes')
+
+  const yes = await o.handle('Yes')
+  assert.equal(yes.intent, 'confirm')
+  assert.match(yes.speech, /^Deferred\./)
+  assert.ok(calls.some((c) => c.name === 'defer_review_item' && c.args.reviewId === 'r1' && typeof c.args.until === 'string'))
+})
+
+test('result carries suggestions and a card; contextSummary lists products', async () => {
+  const mcp = makeMcpClient()
+  const o = new Orchestrator({ client: mcp, user: USER })
+  const res = await o.handle('Review queue')
+  assert.ok(Array.isArray(res.suggestions) && res.suggestions.includes('tell me about the first one'))
+  assert.equal(res.card.type, 'queue')
+  assert.ok(res.card.rows.length >= 1)
+  await o.handle('Switch to Codeplans API')
+  const list = await o.handle('List assets')
+  assert.deepEqual(list.state.products, ['Codeplans API'])
+})

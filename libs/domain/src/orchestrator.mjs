@@ -27,6 +27,59 @@ function focusMatchesQuery(focus, query) {
   return title.includes(q) || q.includes(title)
 }
 
+const INTENT_TITLES = {
+  switch_product: 'Product',
+  switch_asset: 'Asset',
+  where_am_i: 'Where you are',
+  who_owns: 'Ownership',
+  dependencies: 'Dependencies',
+  search: 'Search',
+  list_products: 'Products',
+  list_assets: 'Assets',
+  panel: 'Panel',
+  explain_why: 'Why it is ranked here',
+  switch_lens: 'Lens',
+  confirm: 'Recorded',
+  decide: 'Decision read-back',
+  propose_decision: 'Decision read-back',
+  provide_note: 'Note',
+  clarify: 'Clarify',
+  repeat: 'Repeat',
+  in_flight: 'In flight',
+  watching: 'Watching',
+}
+
+function defaultCard(intent, out, ctx) {
+  const type = intent.intent
+  const pending = ctx.pendingConfirmation
+  if (pending) {
+    return {
+      type: 'confirm',
+      kindLabel: 'Decision read-back',
+      title: pending.title,
+      meta: pending.kind === 'review_deferral' ? 'Deferral' : 'Pinned to version',
+      decision: pending.kind === 'review_deferral' ? 'defer' : pending.decision,
+      version: pending.version || null,
+      until: pending.until || null,
+      body: out.speech,
+    }
+  }
+  const title =
+    ctx.focusReview?.title ||
+    ctx.activeAsset?.name ||
+    ctx.activeProduct?.name ||
+    INTENT_TITLES[type] ||
+    type.replace(/_/g, ' ')
+  return {
+    type: 'generic',
+    kindLabel: INTENT_TITLES[type] || type.replace(/_/g, ' '),
+    title,
+    meta: ctx.user?.name || '',
+    body: String(out.detail || out.speech || '').slice(0, 1500),
+    speech: out.speech,
+  }
+}
+
 function previewResult(value) {
   try {
     if (value == null) return 'null'
@@ -178,9 +231,9 @@ export class Orchestrator {
       intent.intent !== 'empty' &&
       intent.intent !== 'repeat' &&
       intent.intent !== 'clarify'
+    const suggestions = suggestionsFor(intent.intent, ctx, out)
     if (respondEligible) {
       const started = Date.now()
-      const suggestions = suggestionsFor(intent.intent, ctx, out)
       try {
         const reply = await inference.respond({
           utterance,
@@ -203,6 +256,7 @@ export class Orchestrator {
     }
     if (inferenceTrace) inferenceTrace.used = Boolean(inferenceTrace.route || inferenceTrace.respond)
 
+    const card = out.card || defaultCard(intent, out, ctx)
     ctx.lastIntent = { intent: intent.intent, args: intent.args || {} }
     ctx.history.push({ role: 'assistant', text: out.speech, at: new Date().toISOString() })
     return {
@@ -211,6 +265,8 @@ export class Orchestrator {
       speech: out.speech,
       templateSpeech: out.templateSpeech || null,
       detail: out.detail || null,
+      card,
+      suggestions,
       toolCalls,
       state: contextSummary(ctx),
       pending: Boolean(ctx.pendingConfirmation),
@@ -266,6 +322,12 @@ export class Orchestrator {
       }
       case 'read_reply':
         return review.readReply(ctx, deps, { query: args.query || null, person: args.person || null })
+      case 'diff_spec':
+        return review.diffSpec(ctx, deps, { query: args.query || null })
+      case 'read_section':
+        return review.readSection(ctx, deps, { query: args.query || null })
+      case 'defer_item':
+        return review.deferItem(ctx, deps, { query: args.query || null, until: args.until || null })
       case 'repeat': {
         const last = [...ctx.history].reverse().find((h) => h.role === 'assistant')
         return { speech: last?.text || 'Nothing to repeat yet. Ask me something first.' }

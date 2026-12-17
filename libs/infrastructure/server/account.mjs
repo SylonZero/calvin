@@ -7,7 +7,7 @@
 
 import { CodePlansClient } from '../mcp-client.mjs'
 
-const MCP_PATH = '/api/mcp/mcp'
+const MCP_PATH = '/api/mcp/voice/mcp'
 
 /**
  * Normalize a user-entered CodePlans URL to { url, mcpUrl }.
@@ -31,9 +31,14 @@ export function normalizeAccountUrl(input) {
   let pathname = parsed.pathname.replace(/\/+$/, '')
   let mcpPath
   let webPath
+  const LEGACY_MCP_PATH = '/api/mcp/mcp'
   if (pathname.endsWith(MCP_PATH)) {
     webPath = pathname.slice(0, -MCP_PATH.length)
     mcpPath = pathname
+  } else if (pathname.endsWith(LEGACY_MCP_PATH)) {
+    // An older full-endpoint URL is upgraded to the voice toolset endpoint.
+    webPath = pathname.slice(0, -LEGACY_MCP_PATH.length)
+    mcpPath = `${webPath}${MCP_PATH}`
   } else {
     webPath = pathname
     mcpPath = `${pathname}${MCP_PATH}`
@@ -65,7 +70,7 @@ export function classifyConnectionError(err) {
   if (code === 404 || /HTTP 404|not found|unexpected mcp response|no json-rpc message/i.test(message)) {
     return {
       code: 'wrong_url',
-      message: 'That URL did not answer as a CodePlans MCP endpoint. Use the base URL of your CodePlans instance (it is normalized to /api/mcp/mcp).',
+      message: 'That URL did not answer as a CodePlans MCP endpoint. Use the base URL of your CodePlans instance (it is normalized to /api/mcp/voice/mcp).',
     }
   }
   return { code: 'error', message: `CodePlans connection failed: ${message}` }

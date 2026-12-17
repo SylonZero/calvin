@@ -133,6 +133,11 @@ export function parseIntent(text, ctx = {}) {
     if (lens) return { intent: 'switch_lens', args: { lens } }
   }
 
+  // --- Spec diff, section reads, deferral ---
+  if (/\b(what changed|what's changed|whats changed|what's different|whats different|diff)\b/.test(norm) && !/\bplans? at risk\b/.test(norm)) {
+    return { intent: 'diff_spec', args: { query: raw.trim() } }
+  }
+
   // --- Review decisions (action intents; gated by confirmation later) ---
   if (/\b(request changes|requested changes|changes requested|changes_requested|needs changes|needs work|ask for changes|send it back)\b/.test(norm)) {
     return { intent: 'decide', args: { decision: 'changes_requested', note: extractNote(raw) } }
@@ -240,6 +245,22 @@ export function parseIntent(text, ctx = {}) {
     if (re.test(norm)) return { intent: 'panel', args: { panel } }
   }
 
+  // --- Section reads, deferral ---
+  if (/\b(section|part|chapter)\b/.test(norm) && /\b(read|open|show|tell|what|walk|summar|next)\b/.test(norm)) {
+    return { intent: 'read_section', args: { query: raw.trim() } }
+  }
+  const deferVerb = raw.match(/\b(?:defer|snooze|put off|push)\b(.*)$/i)
+  if (deferVerb) {
+    const rest = deferVerb[1].trim()
+    const u = rest.match(/\b(?:until|till|to)\s+(.+)$/i)
+    const until = u ? u[1].trim() : null
+    const target = (u ? rest.slice(0, rest.length - u[0].length) : rest)
+      .replace(/^(the|a|an)\s+/i, '')
+      .replace(/\b(spec|review|item|please|for now|it)\b/gi, '')
+      .trim()
+    return { intent: 'defer_item', args: { query: target || null, until } }
+  }
+
   // --- Replies, comments and notifications ---
   if (
     /\b(what|which)\s+(did|was|were|is|are|does|has|have)\b.*\b(reply|replied|replies|comment|commented|comments|message|messages|say|said|respond|responded|feedback)\b/.test(norm) ||
@@ -248,6 +269,21 @@ export function parseIntent(text, ctx = {}) {
   ) {
     const personMatch = raw.match(/\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)'s\b/) || raw.match(/\b(?:from|by)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/)
     return { intent: 'read_reply', args: { query: raw.trim(), person: personMatch ? personMatch[1] : null } }
+  }
+
+  // "tell me about <title>" after a list reads the matching item by title.
+  const tell = raw.match(/^(?:tell me about|read|open|show me|what about|work on)\s+(?:the\s+)?(.+)$/i)
+  if (tell && ctx.lastList?.items?.length) {
+    const q = tell[1].trim()
+    const ordinalish = /^(it|this|that|this one|that one|next|next one|number\s*\d+|(?:the\s+)?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final|top)(?:\s+one)?)$/i
+    if (!ordinalish.test(q)) {
+      const tokens = q.toLowerCase().split(/\s+/).filter((w) => w.length > 2)
+      const idx = ctx.lastList.items.findIndex((it) => {
+        const t = String(it.title || it.name || '').toLowerCase()
+        return tokens.length > 0 && tokens.every((w) => t.includes(w))
+      })
+      if (idx >= 0) return { intent: 'read_item', args: { index: idx } }
+    }
   }
 
   // "repeat/read the last one" after a list refers to the last item spoken.

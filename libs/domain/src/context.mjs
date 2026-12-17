@@ -22,6 +22,8 @@ export function createContext({ user = null } = {}) {
     productsCache: null, // { at, products }
     assetsCache: null, // { productId, assets: [{ name }] } — candidate assets for inference grounding
     lastIntent: null, // { intent, args } of the previous turn
+    lastSection: null, // { specId, slug, heading, title } of the section last read
+    lastCheckedAt: null, // checkedAt from the last get_my_work / list_notifications (for `since`)
     lastWork: null, // last get_my_work result
     lastReviewSummary: null,
     history: [],
@@ -87,6 +89,7 @@ export function clearPending(ctx) {
 
 export function contextSummary(ctx) {
   return {
+    products: (ctx.productsCache?.products || []).map((p) => p.name),
     user: ctx.user,
     lens: effectiveLens(ctx),
     lenses: ctx.lenses,

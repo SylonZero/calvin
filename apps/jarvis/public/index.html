@@ -5,77 +5,97 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Jarvis — CodePlans voice assistant</title>
     <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/jarvis.css" />
   </head>
   <body data-app="jarvis">
-    <header class="topbar">
-      <div class="brand">
-        <span class="dot" id="connDot"></span>
-        <h1>Jarvis</h1>
-        <span class="muted" id="mcpUrl"></span>
-      </div>
-      <div class="session-controls">
-        <button id="settingsBtn" class="btn">Settings</button>
-        <button id="startBtn" class="btn primary">Start session</button>
-        <button id="resetBtn" class="btn" disabled>Reset</button>
-      </div>
-    </header>
-
-    <section class="contextbar" id="contextbar" aria-live="polite">
-      <div class="ctx"><span class="ctx-label">User</span><span id="ctxUser">—</span></div>
-      <div class="ctx"><span class="ctx-label">Lens</span><span id="ctxLens">—</span></div>
-      <div class="ctx"><span class="ctx-label">Product</span><span id="ctxProduct">—</span></div>
-      <div class="ctx"><span class="ctx-label">Asset</span><span id="ctxAsset">—</span></div>
-      <div class="ctx"><span class="ctx-label">Focus</span><span id="ctxFocus">—</span></div>
-      <div class="ctx"><span class="ctx-label">Inference</span><span id="ctxInference">—</span></div>
-      <div class="ctx"><span class="ctx-label">Voice</span><span id="ctxVoice">—</span></div>
-      <div class="ctx pending" id="ctxPendingWrap" hidden><span class="ctx-label">Pending</span><span id="ctxPending">—</span></div>
-    </section>
-
-    <main class="layout">
-      <section class="transcript-panel">
-        <div class="panel-head">
-          <h2>Conversation</h2>
-          <label class="toggle"><input type="checkbox" id="ttsToggle" checked /> Play voice replies</label>
+    <div class="app">
+      <header class="top">
+        <div class="brand"><span class="dot" id="connDot" aria-hidden="true"></span>Jarvis</div>
+        <nav class="crumbs" aria-label="Current context" id="crumbs"></nav>
+        <div class="status">
+          <span id="statusAccount">CodePlans</span>
+          <span id="statusInference">inference off</span>
+          <span id="statusVoice">voice</span>
+          <span class="ctl"><label><input type="checkbox" id="ttsToggle" checked /> replies aloud</label></span>
+          <span class="ctl"><button id="settingsBtn" class="btn">Settings</button></span>
+          <span class="ctl"><button id="startBtn" class="btn primary">Start session</button></span>
+          <span class="ctl"><button id="resetBtn" class="btn" disabled>Reset</button></span>
         </div>
-        <div id="transcript" class="transcript" aria-live="polite">
-          <div class="empty-state">
-            <p>Start a session, then press the microphone (or type) and ask:</p>
-            <p class="examples">“What’s on my plate?” · “Switch to Codeplans API” · “Open API Gateway” · “Review queue” · “What’s blocking?” · “Tell me about the first one”</p>
-          </div>
-        </div>
-      </section>
+      </header>
 
-      <aside class="side-panel">
-        <div class="panel-head"><h2>Quick phrases</h2></div>
-        <div class="chips" id="chips">
-          <button class="chip" data-text="What's on my plate?">What’s on my plate?</button>
-          <button class="chip" data-text="Switch to Codeplans API">Switch to Codeplans API</button>
-          <button class="chip" data-text="Open API Gateway">Open API Gateway</button>
-          <button class="chip" data-text="Who owns this?">Who owns this?</button>
-          <button class="chip" data-text="What needs me?">What needs me?</button>
-          <button class="chip" data-text="Review queue">Review queue</button>
-          <button class="chip" data-text="What's blocking?">What’s blocking?</button>
-          <button class="chip" data-text="Tell me about the first one">Tell me about the first one</button>
-          <button class="chip" data-text="Approve it">Approve it</button>
-          <button class="chip" data-text="Yes">Yes</button>
-          <button class="chip" data-text="Switch to architect view">Switch to architect view</button>
-          <button class="chip" data-text="Across all products">Across all products</button>
-        </div>
-        <div class="panel-head" style="margin-top: 18px"><h2>Tool calls</h2></div>
-        <div id="toollog" class="toollog"><span class="muted">No calls yet.</span></div>
+      <aside class="rail" aria-label="Session">
+        <section>
+          <h2 class="h">Session</h2>
+          <dl class="kv" id="ctx"></dl>
+        </section>
+        <section>
+          <h2 class="h">This session</h2>
+          <ol class="ritual" id="ritual"></ol>
+        </section>
+        <section>
+          <h2 class="h">Tool calls</h2>
+          <div class="trace mono" id="trace"><span class="empty">None yet this session.</span></div>
+        </section>
       </aside>
-    </main>
 
-    <footer class="composer">
-      <button id="talkBtn" class="talk" disabled title="Start/stop voice (Pipecat: Silero VAD + Smart Turn + local STT + Kokoro TTS)">
-        <span class="mic">🎙</span>
-        <span id="talkLabel">Start voice</span>
-      </button>
-      <form id="textForm" class="textform">
-        <input id="textInput" type="text" autocomplete="off" placeholder="Type an utterance…" disabled />
-        <button type="submit" class="btn primary" id="sendBtn" disabled>Send</button>
-      </form>
-    </footer>
+      <main class="stage" id="stage">
+        <div class="scene">
+          <div class="ringWrap">
+            <canvas id="ring" aria-hidden="true"></canvas>
+            <div class="ringLabel" role="status" aria-live="polite">
+              <span class="m" id="modeLabel">Ready</span>
+              <span class="s" id="modeSub">Start a session to begin</span>
+            </div>
+            <div class="pivotTag" id="pivotTag"></div>
+          </div>
+          <div class="card" id="card" aria-live="polite"><div class="cardIn" id="cardIn"></div></div>
+        </div>
+        <div class="captions">
+          <div class="you" id="you"></div>
+          <div class="says" id="says"></div>
+        </div>
+      </main>
+
+      <div class="dock" style="grid-column: 2;">
+        <button class="mic" id="talkBtn" aria-label="Talk to Jarvis" disabled title="Start/stop voice (Pipecat: Silero VAD + Smart Turn + local STT + Kokoro TTS)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        </button>
+        <form id="textForm" class="dock-form" style="display:flex;gap:10px;flex:1;min-width:0;">
+          <label for="textInput" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Type an utterance</label>
+          <input id="textInput" placeholder="Or type: “what needs me?”" autocomplete="off" disabled />
+          <button type="submit" class="btn primary" id="sendBtn" disabled style="display:none">Send</button>
+        </form>
+        <span class="hint"><kbd>Space</kbd> talk · <kbd>Esc</kbd> barge in</span>
+      </div>
+
+      <aside class="next" aria-label="Up next and switch topic">
+        <div class="tabs" role="tablist">
+          <button role="tab" aria-selected="true" data-tab="next">Up next</button>
+          <button role="tab" aria-selected="false" data-tab="jump">Switch to</button>
+        </div>
+        <div class="panel" id="panelNext" role="tabpanel">
+          <section>
+            <h2 class="h">You could say</h2>
+            <div class="sugg" id="sugg"><span class="empty">Start a session to see suggestions.</span></div>
+          </section>
+          <section>
+            <h2 class="h" id="queueHead">This pass</h2>
+            <div class="grp" id="queue"><span class="empty">Ask “what needs me” or “review queue”.</span></div>
+          </section>
+        </div>
+        <div class="panel" id="panelJump" role="tabpanel" hidden>
+          <section>
+            <h2 class="h">Look through a lens</h2>
+            <div class="chips" id="lenses"><span class="empty">Available lenses appear after a session starts.</span></div>
+          </section>
+          <section>
+            <h2 class="h">Products</h2>
+            <div class="chips" id="products"><span class="empty">Products appear after a session starts.</span></div>
+          </section>
+        </div>
+        <div class="foot" id="foot">Type or speak; click a queue item to open it.</div>
+      </aside>
+    </div>
 
     <div id="toast" class="toast" hidden></div>
     <script type="module" src="/app.js"></script>

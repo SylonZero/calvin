@@ -2,6 +2,8 @@
 
 A voice-activated assistant that works with a CodePlans instance (via its MCP server): switch between products and assets by voice, and work through the My Work queue — including architect and engineering-manager lenses — with a confirmation gate before any mutation.
 
+Jarvis connects to CodePlans' **voice toolset endpoint** (`/api/mcp/voice/mcp`) — a smaller MCP surface with voice instructions plus `get_spec_outline`, `get_spec_section`, `diff_spec`, `defer_review_item` and channel/lens-aware decisions — and its UI follows `docs/jarvis-mockup-1.html` (reactive state ring, conversation card, captions, up-next panel).
+
 The repo is an **NX workspace** (Nx + pnpm workspaces, Node 24 ESM) with two apps that share the same libraries:
 
 | Project | Path | What it is |

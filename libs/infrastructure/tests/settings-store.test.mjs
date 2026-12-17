@@ -44,27 +44,27 @@ test('normalizeInference and normalizeVoice clamp and default', () => {
 
 test('store reads env fallbacks and prefers stored values', () => {
   const file = tmpFile()
-  const env = { CODEPLANS_MCP_URL: 'http://env/api/mcp/mcp', CODEPLANS_API_KEY: 'cpk_env', CODEPLANS_USER_NAME: 'Env User', INFERENCE_ENABLED: '1', INFERENCE_MODEL: 'env-model', KOKORO_VOICE: 'bm_george' }
+  const env = { CODEPLANS_MCP_URL: 'http://env/api/mcp/voice/mcp', CODEPLANS_API_KEY: 'cpk_env', CODEPLANS_USER_NAME: 'Env User', INFERENCE_ENABLED: '1', INFERENCE_MODEL: 'env-model', KOKORO_VOICE: 'bm_george' }
   const store = new SettingsStore({ filePath: file, env })
   let s = store.read()
-  assert.equal(s.account.mcpUrl, 'http://env/api/mcp/mcp')
+  assert.equal(s.account.mcpUrl, 'http://env/api/mcp/voice/mcp')
   assert.equal(s.account.apiKey, 'cpk_env')
   assert.equal(s.inference.enabled, true)
   assert.equal(s.inference.model, 'env-model')
   assert.equal(s.voice.voice, 'bm_george')
 
-  store.updateAccount({ url: 'https://cp.example.com', mcpUrl: 'https://cp.example.com/api/mcp/mcp', apiKey: 'cpk_stored', name: 'Stored' })
+  store.updateAccount({ url: 'https://cp.example.com', mcpUrl: 'https://cp.example.com/api/mcp/voice/mcp', apiKey: 'cpk_stored', name: 'Stored' })
   s = store.read()
   assert.equal(s.account.apiKey, 'cpk_stored')
   assert.equal(s.account.name, 'Stored')
-  assert.equal(s.account.mcpUrl, 'https://cp.example.com/api/mcp/mcp')
+  assert.equal(s.account.mcpUrl, 'https://cp.example.com/api/mcp/voice/mcp')
 })
 
 test('store persists with 0600, preserves unrelated config keys, and redacts the key', () => {
   const file = tmpFile()
   fs.writeFileSync(file, JSON.stringify({ nodePort: 4177, mcpUrl: 'http://legacy' }))
   const store = new SettingsStore({ filePath: file, env: {} })
-  store.updateAccount({ url: 'https://cp.example.com', mcpUrl: 'https://cp.example.com/api/mcp/mcp', apiKey: 'cpk_secret', name: 'Alex' })
+  store.updateAccount({ url: 'https://cp.example.com', mcpUrl: 'https://cp.example.com/api/mcp/voice/mcp', apiKey: 'cpk_secret', name: 'Alex' })
   const stat = fs.statSync(file)
   assert.equal(stat.mode & 0o777, 0o600)
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -88,7 +88,7 @@ test('store persists with 0600, preserves unrelated config keys, and redacts the
 test('in-memory store works without a file', () => {
   const store = new SettingsStore({ filePath: null, env: {} })
   assert.equal(store.accountConfigured(), false)
-  store.updateAccount({ url: 'https://cp.example.com', mcpUrl: 'https://cp.example.com/api/mcp/mcp', apiKey: 'cpk_mem' })
+  store.updateAccount({ url: 'https://cp.example.com', mcpUrl: 'https://cp.example.com/api/mcp/voice/mcp', apiKey: 'cpk_mem' })
   assert.equal(store.accountConfigured(), true)
   store.updateVoice({ voice: 'bm_george', speed: 1.1 })
   assert.equal(store.voice.voice, 'bm_george')

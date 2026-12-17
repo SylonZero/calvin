@@ -26,7 +26,9 @@ export const DEFAULT_INFERENCE = {
   timeoutMs: 12000,
 }
 export const DEFAULT_VOICE = { voice: DEFAULT_KOKORO_VOICE, speed: 1.0, language: 'en' }
-export const DEFAULT_MCP_URL = 'http://localhost:4123/api/mcp/mcp'
+export const DEFAULT_MCP_URL = 'http://localhost:4123/api/mcp/voice/mcp'
+export const VOICE_MCP_PATH = '/api/mcp/voice/mcp'
+const LEGACY_MCP_URL = 'http://localhost:4123/api/mcp/mcp'
 
 const truthy = (v) => ['1', 'true', 'yes', 'on'].includes(String(v || '').trim().toLowerCase())
 
@@ -124,7 +126,11 @@ export class SettingsStore {
       name: storedAccount.name || envAccount.name,
       email: storedAccount.email || envAccount.email,
     }
-    if (!account.mcpUrl && account.url) account.mcpUrl = `${account.url.replace(/\/$/, '')}/api/mcp/mcp`
+    // Jarvis talks to the voice toolset endpoint. Upgrade the legacy default
+    // and base-URL-derived paths to it.
+    if (account.mcpUrl === LEGACY_MCP_URL) account.mcpUrl = DEFAULT_MCP_URL
+    if (!account.mcpUrl && account.url) account.mcpUrl = `${account.url.replace(/\/$/, '')}${VOICE_MCP_PATH}`
+    if (account.mcpUrl && account.mcpUrl.endsWith('/api/mcp/mcp')) account.mcpUrl = account.mcpUrl.replace(/\/api\/mcp\/mcp$/, VOICE_MCP_PATH)
 
     const storedInference = normalizeInference(file.inference || {})
     const envInference = normalizeInference({

@@ -1,16 +1,21 @@
-/* CodePlans Voice Assistant — browser front-end.
+/* CodePlans Voice Assistant — browser front-end (Jarvis shell).
  *
- * Voice: microphone audio is streamed to the Pipecat speech service (Silero VAD
- * + Smart Turn + local STT + Kokoro TTS) over WebSocket (see voice-client.js).
- * Text: the input box and quick-phrase chips call the Node orchestrator over HTTP.
+ * Layout and states follow docs/jarvis-mockup-1.html: a single reactive ring
+ * (idle / listening / thinking / tool call / speaking / confirm), a card that
+ * follows the conversation, captions with word-by-word highlighting, and an
+ * "up next" panel fed by the orchestrator's own suggestions.
+ *
+ * Voice: microphone audio streams to the Pipecat speech service over WebSocket
+ * (voice-client.js). Text: the input and suggestion chips call the Node
+ * orchestrator over HTTP.
  */
 
 import { VoiceClient } from '/voice-client.js'
 import { createSettingsUi } from '/settings.js'
 
 const $ = (id) => document.getElementById(id)
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 
-// 'jarvis-mvp' (demo harness: demo keys + user picker) or 'jarvis' (product app)
 const APP_MODE = document.body.dataset.app || 'jarvis-mvp'
 
 let sessionId = null
@@ -22,34 +27,46 @@ let inferenceConfig = { enabled: false, model: null }
 let voiceSettings = { voice: 'af_heart', speed: 1.0, label: '' }
 let appConfig = null
 let settingsUi = null
-let lastToolCalls = []
+let sessionState = null
+let seenIntents = new Set()
+let lastQueueRows = []
+let sayTimer = null
+let sayDone = null
 
 const els = {
   connDot: $('connDot'),
-  mcpUrl: $('mcpUrl'),
+  crumbs: $('crumbs'),
+  statusAccount: $('statusAccount'),
+  statusInference: $('statusInference'),
+  statusVoice: $('statusVoice'),
   userSelect: $('userSelect'),
   startBtn: $('startBtn'),
   resetBtn: $('resetBtn'),
   settingsBtn: $('settingsBtn'),
-  transcript: $('transcript'),
-  toollog: $('toollog'),
+  ctx: $('ctx'),
+  ritual: $('ritual'),
+  trace: $('trace'),
+  stage: $('stage'),
+  ring: $('ring'),
+  modeLabel: $('modeLabel'),
+  modeSub: $('modeSub'),
+  pivotTag: $('pivotTag'),
+  card: $('card'),
+  cardIn: $('cardIn'),
+  you: $('you'),
+  says: $('says'),
   talkBtn: $('talkBtn'),
-  talkLabel: $('talkLabel'),
   textForm: $('textForm'),
   textInput: $('textInput'),
   sendBtn: $('sendBtn'),
   ttsToggle: $('ttsToggle'),
   toast: $('toast'),
-  chips: $('chips'),
-  ctxUser: $('ctxUser'),
-  ctxLens: $('ctxLens'),
-  ctxProduct: $('ctxProduct'),
-  ctxAsset: $('ctxAsset'),
-  ctxFocus: $('ctxFocus'),
-  ctxInference: $('ctxInference'),
-  ctxVoice: $('ctxVoice'),
-  ctxPending: $('ctxPending'),
-  ctxPendingWrap: $('ctxPendingWrap'),
+  sugg: $('sugg'),
+  queue: $('queue'),
+  queueHead: $('queueHead'),
+  lenses: $('lenses'),
+  products: $('products'),
+  foot: $('foot'),
 }
 
 function toast(message, ms = 4000) {
@@ -71,190 +88,436 @@ async function api(path, body, method) {
   return data
 }
 
-// ---------- transcript rendering ----------
-function clearEmptyState() {
-  const empty = els.transcript.querySelector('.empty-state')
-  if (empty) empty.remove()
+// ---------- ring + modes ----------
+const MODES = {
+  idle: { color: '#8b94a1', label: 'Ready', sub: 'Hold space or click the mic' },
+  listening: { color: '#5cc8b5', label: 'Listening', sub: 'Tap the mic to stop' },
+  thinking: { color: '#e6e8eb', label: 'Thinking', sub: 'Routing on device' },
+  tool: { color: '#e9a23b', label: 'CodePlans', sub: 'Calling a tool' },
+  speaking: { color: '#5cc8b5', label: 'Speaking', sub: 'Esc to interrupt' },
+  confirm: { color: '#e9a23b', label: 'Say “yes”', sub: 'or “cancel”' },
+}
+let mode = 'idle'
+let modeSince = performance.now()
+let ringSegments = 4
+let ringRaf = null
+const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+
+function setMode(next, sub) {
+  if (!MODES[next]) next = 'idle'
+  if (mode !== next) modeSince = performance.now()
+  mode = next
+  document.documentElement.style.setProperty('--mode', MODES[mode].color)
+  if (els.modeLabel) els.modeLabel.textContent = MODES[mode].label
+  if (els.modeSub) els.modeSub.textContent = sub ?? MODES[mode].sub
+  if (els.talkBtn) {
+    els.talkBtn.classList.toggle('live', mode === 'listening' || mode === 'speaking')
+    els.talkBtn.classList.toggle('speaking', mode === 'speaking')
+  }
 }
 
-function addUserMessage(text, { interim = false } = {}) {
-  clearEmptyState()
-  const row = document.createElement('div')
-  row.className = 'msg user'
-  if (interim) row.classList.add('interim')
-  const bubble = document.createElement('div')
-  bubble.className = 'bubble'
-  bubble.textContent = text
-  row.appendChild(bubble)
-  els.transcript.appendChild(row)
-  scrollTranscript()
-  return row
+function sizeRing() {
+  const c = els.ring
+  if (!c) return
+  const dpr = window.devicePixelRatio || 1
+  const rect = c.getBoundingClientRect()
+  const w = Math.max(1, Math.round(rect.width * dpr))
+  const h = Math.max(1, Math.round(rect.height * dpr))
+  if (c.width !== w || c.height !== h) {
+    c.width = w
+    c.height = h
+  }
 }
 
-function addAssistantMessage(result) {
-  clearEmptyState()
-  const row = document.createElement('div')
-  row.className = 'msg assistant'
-  const bubble = document.createElement('div')
-  bubble.className = 'bubble'
-  const speech = document.createElement('div')
-  speech.className = 'speech'
-  speech.textContent = result.speech
-  bubble.appendChild(speech)
+function drawRing(now) {
+  const c = els.ring
+  if (!c) return
+  sizeRing()
+  const ctx = c.getContext('2d')
+  const w = c.width
+  const h = c.height
+  ctx.clearRect(0, 0, w, h)
+  const cx = w / 2
+  const cy = h / 2
+  const R = Math.min(w, h) * 0.34
+  const t = reduceMotion ? 0 : (now - modeSince) / 1000
+  const color = MODES[mode].color
+  ctx.lineCap = 'round'
+  ctx.strokeStyle = color
+  ctx.fillStyle = color
+  const line = Math.max(1.5, Math.min(w, h) * 0.008)
 
-  if (result.pending) {
-    const badge = document.createElement('div')
-    badge.className = 'badge pending-badge'
-    badge.textContent = 'Waiting for your yes / no'
-    bubble.appendChild(badge)
-  }
-
-  const meta = document.createElement('div')
-  meta.className = 'msg-meta'
-  const intent = document.createElement('span')
-  intent.className = 'intent'
-  intent.textContent = result.intent || 'assistant'
-  meta.appendChild(intent)
-  if (result.toolCalls?.length) {
-    const count = document.createElement('span')
-    count.className = 'toolcount'
-    count.textContent = `${result.toolCalls.length} tool call${result.toolCalls.length === 1 ? '' : 's'}`
-    meta.appendChild(count)
-  }
-  if (result.inference?.used) {
-    const badge = document.createElement('span')
-    badge.className = 'inference-badge'
-    badge.title = result.inference.model ? `Rewritten on-device by ${result.inference.model}` : 'Rewritten on-device'
-    badge.textContent = 'local inference'
-    meta.appendChild(badge)
-  }
-  bubble.appendChild(meta)
-
-  if (result.detail) {
-    const details = document.createElement('details')
-    details.className = 'detail'
-    const summary = document.createElement('summary')
-    summary.textContent = 'Detail'
-    const pre = document.createElement('pre')
-    pre.textContent = result.detail
-    details.appendChild(summary)
-    details.appendChild(pre)
-    bubble.appendChild(details)
-  }
-
-  if (result.toolCalls?.length) {
-    const calls = document.createElement('div')
-    calls.className = 'calls'
-    for (const call of result.toolCalls) {
-      const c = document.createElement('div')
-      c.className = `call ${call.ok ? 'ok' : 'fail'}`
-      c.innerHTML = `<span class="call-name">${escapeHtml(call.name)}</span> <span class="call-args">${escapeHtml(JSON.stringify(call.args))}</span> <span class="call-ms">${call.durationMs} ms</span> <span class="call-summary">${escapeHtml(call.summary || '')}</span>`
-      calls.appendChild(c)
+  if (mode === 'idle') {
+    ctx.globalAlpha = 0.7
+    ctx.lineWidth = line
+    ctx.beginPath()
+    ctx.arc(cx, cy, R, 0, Math.PI * 2)
+    ctx.stroke()
+  } else if (mode === 'listening') {
+    const n = 56
+    ctx.lineWidth = line * 1.1
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2
+      const amp = 0.12 + 0.1 * Math.abs(Math.sin(t * 2.4 + i * 0.7)) + 0.05 * Math.sin(t * 5.1 + i * 1.3)
+      const r0 = R
+      const r1 = R * (1 + amp)
+      ctx.globalAlpha = 0.45 + 0.45 * Math.abs(Math.sin(t * 1.7 + i * 0.4))
+      ctx.beginPath()
+      ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0)
+      ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1)
+      ctx.stroke()
     }
-    bubble.appendChild(calls)
+    ctx.globalAlpha = 0.9
+    ctx.lineWidth = line
+    ctx.beginPath()
+    ctx.arc(cx, cy, R * 0.94, 0, Math.PI * 2)
+    ctx.stroke()
+  } else if (mode === 'thinking') {
+    ctx.lineWidth = line * 1.3
+    for (let k = 0; k < 3; k++) {
+      const start = t * (1.2 + k * 0.35) + (k * Math.PI * 2) / 3
+      ctx.globalAlpha = 0.9 - k * 0.22
+      ctx.beginPath()
+      ctx.arc(cx, cy, R * (0.82 + k * 0.11), start, start + Math.PI * 0.7)
+      ctx.stroke()
+    }
+  } else if (mode === 'tool') {
+    const segs = Math.max(2, Math.min(8, ringSegments))
+    ctx.lineWidth = line * 2
+    for (let i = 0; i < segs; i++) {
+      const a0 = t * 0.6 + (i / segs) * Math.PI * 2
+      const span = (Math.PI * 2) / segs - 0.22
+      ctx.globalAlpha = 0.55 + 0.4 * Math.abs(Math.sin(t * 2 + i))
+      ctx.beginPath()
+      ctx.arc(cx, cy, R, a0, a0 + span)
+      ctx.stroke()
+    }
+  } else if (mode === 'speaking') {
+    ctx.lineWidth = line * 1.6
+    ctx.beginPath()
+    const steps = 140
+    for (let i = 0; i <= steps; i++) {
+      const a = (i / steps) * Math.PI * 2
+      const wave = 0.07 * Math.sin(a * 6 + t * 4.2) + 0.035 * Math.sin(a * 11 - t * 3.1)
+      const r = R * (1 + wave)
+      const x = cx + Math.cos(a) * r
+      const y = cy + Math.sin(a) * r
+      if (i === 0) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    }
+    ctx.closePath()
+    ctx.globalAlpha = 0.95
+    ctx.stroke()
+    ctx.globalAlpha = 0.25
+    ctx.beginPath()
+    ctx.arc(cx, cy, R * 0.72, 0, Math.PI * 2)
+    ctx.stroke()
+  } else if (mode === 'confirm') {
+    ctx.lineWidth = line * 3.4
+    ctx.globalAlpha = 0.95
+    ctx.beginPath()
+    ctx.arc(cx, cy, R, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.globalAlpha = 0.35
+    ctx.lineWidth = line * 1.2
+    ctx.beginPath()
+    ctx.arc(cx, cy, R * 0.8, 0, Math.PI * 2)
+    ctx.stroke()
   }
-
-  row.appendChild(bubble)
-  els.transcript.appendChild(row)
-  scrollTranscript()
-  updateToolLog(result.toolCalls || [])
+  ctx.globalAlpha = 1
 }
 
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+function startRing() {
+  if (ringRaf) return
+  const loop = (now) => {
+    drawRing(now)
+    ringRaf = requestAnimationFrame(loop)
+  }
+  ringRaf = requestAnimationFrame(loop)
 }
 
-function scrollTranscript() {
-  els.transcript.scrollTop = els.transcript.scrollHeight
+// ---------- captions ----------
+function setUserCaption(text, { pin = false } = {}) {
+  if (!els.you) return
+  els.you.innerHTML = text ? `<span class="who">You</span>${pin ? '<span class="pin">pinned</span>' : ''}<span>${esc(text)}</span>` : ''
 }
 
-function updateToolLog(calls) {
-  if (!calls.length) return
-  if (els.toollog.querySelector('.muted')) els.toollog.innerHTML = ''
+function say(text, { instant = false } = {}) {
+  if (!els.says) return
+  if (sayTimer) clearInterval(sayTimer)
+  if (sayDone) clearTimeout(sayDone)
+  const words = String(text || '').split(/\s+/).filter(Boolean)
+  els.says.innerHTML = words.map((w, i) => `<span class="w${instant ? ' on' : ''}" data-w="${i}">${esc(w)}</span>`).join(' ')
+  const spans = [...els.says.querySelectorAll('.w')]
+  if (instant || reduceMotion || !spans.length) {
+    spans.forEach((s) => s.classList.add('on'))
+    finishSpeaking()
+    return
+  }
+  // Reveal words over a natural speaking pace (~190 wpm), capped at 7 s.
+  const stepMs = Math.min(340, Math.max(85, 7000 / words.length))
+  let i = 0
+  sayTimer = setInterval(() => {
+    spans[i]?.classList.add('on')
+    i++
+    if (i >= spans.length) {
+      clearInterval(sayTimer)
+      sayTimer = null
+      finishSpeaking()
+    }
+  }, stepMs)
+}
+
+function finishSpeaking() {
+  if (mode === 'speaking') setMode(voiceConnected ? 'listening' : 'idle')
+  else if (mode === 'thinking' || mode === 'tool') setMode(voiceConnected ? 'listening' : 'idle')
+}
+
+function stopSaying() {
+  if (sayTimer) clearInterval(sayTimer)
+  sayTimer = null
+  els.says?.querySelectorAll('.w').forEach((s) => s.classList.add('on'))
+}
+
+// ---------- cards ----------
+function renderCard(card) {
+  if (!card || !els.cardIn) {
+    els.stage?.classList.remove('hasCard')
+    return
+  }
+  let html = ''
+  const kind = `<div class="kind"><span>${esc(card.kindLabel || '')}</span><span class="mono">${esc(card.meta || '')}</span></div>`
+  switch (card.type) {
+    case 'queue': {
+      const rows = card.rows || []
+      html = `${kind}<h3>${esc(card.title || '')}</h3>
+        <div class="rows">${rows.map((r, i) => `
+          <div class="r" data-queue="${i}">
+            <span class="sec ${esc((r.section || '').toLowerCase())}">${esc(r.sectionLabel || r.section || '')}</span>
+            <span>${esc(r.title || '')}</span>
+            <span class="badge">${esc(r.effort || r.meta || '')}</span>
+            <span class="why">${esc(r.why || '')}</span>
+          </div>`).join('')}</div>
+        ${rows.length ? '<div class="badges"><span class="badge">Click an item to open it</span></div>' : ''}`
+      break
+    }
+    case 'spec': {
+      html = `${kind}<h3>${esc(card.title || '')}</h3>
+        <div class="meta">${esc(card.meta || '')}</div>
+        <div class="prose"><p>${esc(card.body || '')}</p></div>`
+      break
+    }
+    case 'section': {
+      const sentences = String(card.text || '')
+        .replace(/^#{1,6}\s+.*$/gm, '')
+        .replace(/\s+/g, ' ')
+        .split(/(?<=[.!?])\s+/)
+        .filter(Boolean)
+      html = `${kind}<h3>${esc(card.title || '')}</h3>
+        <div class="meta">${esc(card.meta || '')}</div>
+        <div class="prose"><p>${sentences.map((s, i) => `<span data-s="${i}">${esc(s)}</span>`).join(' ')}</p></div>
+        ${(card.outline || []).length ? `<ul class="outline">${card.outline.map((s, i) => `<li class="${s.current ? 'cur' : ''}"><span>${i + 1}. ${esc(s.heading)}</span><span class="d${s.comments ? ' chg' : ''}">${s.comments ? s.comments + ' open' : s.current ? 'reading' : ''}</span></li>`).join('')}</ul>` : ''}`
+      break
+    }
+    case 'diff': {
+      const changeClass = { added: 'add', changed: 'chg', removed: 'rem' }
+      html = `${kind}<h3>${esc(card.title || '')}</h3>
+        <div class="meta">${esc(card.meta || '')}</div>
+        <ul class="outline">${(card.sections || []).map((s) => `<li><span>${esc(s.heading)}</span><span class="d ${changeClass[s.change] || ''}">${esc(s.change)}${s.linesAdded || s.linesRemoved ? ` +${s.linesAdded || 0} −${s.linesRemoved || 0}` : ''}</span></li>`).join('')}</ul>`
+      break
+    }
+    case 'reply': {
+      html = `${kind}<h3>${esc(card.title || '')}</h3>
+        <div class="meta">${esc(card.meta || '')}</div>
+        <div class="prose"><p>${esc(card.body || '')}</p></div>`
+      break
+    }
+    case 'confirm': {
+      const decisionLabel = String(card.decision || '').replace(/_/g, ' ')
+      html = `${kind}<h3>${esc(card.title || '')}</h3>
+        <dl class="readback">
+          <dt>Item</dt><dd>${esc(card.title || '')}</dd>
+          ${card.version ? `<dt>Version</dt><dd class="mono">v${esc(card.version)}</dd>` : ''}
+          <dt>Action</dt><dd>${esc(decisionLabel)}</dd>
+          ${card.until ? `<dt>Until</dt><dd>${esc(new Date(card.until).toLocaleString())}</dd>` : ''}
+          <dt>Channel</dt><dd>Voice</dd>
+        </dl>
+        <div class="gateBtns"><button class="btn pri" data-say="Yes">Yes</button><button class="btn" data-say="Cancel">Cancel</button></div>`
+      break
+    }
+    default: {
+      html = `${kind}<h3>${esc(card.title || '')}</h3>
+        ${card.meta ? `<div class="meta">${esc(card.meta)}</div>` : ''}
+        ${card.body ? `<div class="prose"><p>${esc(card.body)}</p></div>` : ''}`
+    }
+  }
+  els.cardIn.innerHTML = html
+  els.stage?.classList.add('hasCard')
+  // Section sentence highlight while the reply is spoken.
+  const spans = [...els.cardIn.querySelectorAll('.prose span[data-s]')]
+  if (spans.length) {
+    spans.forEach((s, i) => {
+      setTimeout(() => {
+        spans.forEach((x) => x.classList.remove('live'))
+        spans.slice(0, i + 1).forEach((x) => x.classList.add('said'))
+        s.classList.add('live')
+      }, 250 + i * 900)
+    })
+  }
+}
+
+function renderSuggestions(list) {
+  if (!els.sugg) return
+  const items = Array.isArray(list) ? list : []
+  if (!items.length) {
+    els.sugg.innerHTML = '<span class="empty">No suggestions yet.</span>'
+    return
+  }
+  els.sugg.innerHTML = items.map((s) => `<button data-say="${esc(s)}"><span class="q">›</span>${esc(s)}</button>`).join('')
+}
+
+function renderQueue(card) {
+  if (!els.queue || !card) return
+  if (card.type === 'queue' && Array.isArray(card.rows)) {
+    lastQueueRows = card.rows
+    if (els.queueHead) els.queueHead.textContent = `${card.kindLabel || 'This pass'} · ${card.rows.length} item${card.rows.length === 1 ? '' : 's'}`
+    els.queue.innerHTML = card.rows.length
+      ? card.rows.map((r, i) => `<button class="item" data-queue="${i}"><span class="t"><span>${esc(r.title || '')}</span><span class="empty">${esc(r.sectionLabel || '')}</span></span><span class="w">${esc(r.meta || r.why || '')}</span></button>`).join('')
+      : '<span class="empty">Nothing in this list.</span>'
+  }
+}
+
+function renderTrace(calls) {
+  if (!els.trace || !calls?.length) return
+  if (els.trace.querySelector('.empty')) els.trace.innerHTML = ''
   for (const call of calls) {
     const div = document.createElement('div')
-    div.className = `toollog-row ${call.ok ? 'ok' : 'fail'}`
-    div.innerHTML = `<div class="tl-head"><span class="tl-name">${escapeHtml(call.name)}</span><span class="tl-ms">${call.durationMs} ms</span></div>
-      <div class="tl-args">${escapeHtml(JSON.stringify(call.args))}</div>
-      <div class="tl-summary">${escapeHtml(call.summary || '')}</div>`
-    els.toollog.prepend(div)
+    if (!call.ok) div.classList.add('fail')
+    const args = JSON.stringify(call.args || {})
+    div.innerHTML = `<b>${esc(call.name)}</b><span>${call.durationMs} ms</span>`
+    div.title = `${call.name} ${args}`
+    els.trace.prepend(div)
+  }
+  while (els.trace.children.length > 10) els.trace.lastElementChild.remove()
+}
+
+// ---------- session state ----------
+function renderStatus() {
+  if (els.statusInference) {
+    if (inferenceConfig.enabled) {
+      const short = String(inferenceConfig.model || 'local').split('/').pop().replace(/-4bit$/i, '')
+      els.statusInference.textContent = `${short} · local`
+    } else {
+      els.statusInference.textContent = 'inference off'
+    }
+  }
+  if (els.statusVoice) {
+    const short = voiceSettings.label ? voiceSettings.label.split(' — ')[0] : voiceSettings.voice || 'af_heart'
+    els.statusVoice.textContent = `Kokoro · ${short} ${Number(voiceSettings.speed || 1).toFixed(1)}×`
+  }
+  if (els.statusAccount && appConfig) {
+    els.statusAccount.textContent = appConfig.demoMode ? 'CodePlans · demo keys' : 'CodePlans · account'
   }
 }
 
-function renderVoice() {
-  if (!els.ctxVoice) return
-  const short = voiceSettings.label ? voiceSettings.label.split(' — ')[0] : voiceSettings.voice || 'af_heart'
-  els.ctxVoice.textContent = `${short} · ${Number(voiceSettings.speed || 1).toFixed(2).replace(/0$/, '')}x`
+function renderCrumbs() {
+  if (!els.crumbs) return
+  const s = sessionState || {}
+  const parts = []
+  if (s.product) parts.push(`<b>${esc(s.product.name)}</b>`)
+  if (s.asset) parts.push(`<b>${esc(s.asset.name)}</b>`)
+  if (s.focus) parts.push(`<b>${esc(s.focus.title)}</b><span>v${esc(s.focus.version)}</span>`)
+  els.crumbs.innerHTML = parts.length ? parts.join('<span class="sep">›</span>') : '<span class="empty">No product open</span>'
 }
 
-function renderInference() {
-  if (!els.ctxInference) return
-  if (inferenceConfig.enabled) {
-    const short = String(inferenceConfig.model || 'local').split('/').pop().replace(/-4bit$/i, '')
-    const label = inferenceConfig.label || (inferenceConfig.provider === 'openai-compatible' ? 'OpenAI-compatible' : 'local')
-    els.ctxInference.textContent = `${label} (${short})`
-  } else {
-    els.ctxInference.textContent = 'off'
+function renderCtx() {
+  if (!els.ctx) return
+  const s = sessionState || {}
+  const lens = s.lens ? String(s.lens).replace(/_/g, ' ') : '—'
+  els.ctx.innerHTML = `
+    <dt>User</dt><dd title="${esc(s.user?.name || '')}">${esc(s.user?.name || '—')}</dd>
+    <dt>Lens</dt><dd>${esc(lens)}</dd>
+    <dt>Product</dt><dd>${esc(s.product?.name || '—')}</dd>
+    <dt>Asset</dt><dd>${esc(s.asset?.name || '—')}</dd>
+    <dt>Focus</dt><dd>${esc(s.focus ? `${s.focus.title} v${s.focus.version}` : '—')}</dd>`
+  if (els.pivotTag) {
+    const tag = s.pendingConfirmation ? `${String(s.pendingConfirmation.decision).replace(/_/g, ' ')} · ${s.pendingConfirmation.title}` : ''
+    els.pivotTag.textContent = tag
+    els.pivotTag.classList.toggle('on', Boolean(tag))
+  }
+}
+
+const RITUAL_STEPS = [
+  { key: 'queue', label: 'Open the queue', intents: ['my_work', 'needs_you', 'review_queue', 'review_section', 'panel'] },
+  { key: 'pick', label: 'Pick an item', intents: ['read_item', 'read_focus', 'read_reply', 'switch_asset', 'switch_product'] },
+  { key: 'deep', label: 'Go deeper', intents: ['diff_spec', 'read_section', 'explain_why', 'search'] },
+  { key: 'decide', label: 'Decide', intents: ['confirm', 'decide', 'propose_decision', 'defer_item'] },
+]
+
+function renderRitual() {
+  if (!els.ritual) return
+  let current = 0
+  const done = RITUAL_STEPS.map((step, i) => {
+    const hit = step.intents.some((x) => seenIntents.has(x))
+    if (hit) current = Math.max(current, i + 1)
+    return hit
+  })
+  els.ritual.innerHTML = RITUAL_STEPS.map((step, i) => {
+    const cls = done[i] ? 'done' : i === current ? 'now' : ''
+    return `<li class="${cls}"><span class="n">${done[i] ? '✓' : i + 1}</span>${esc(step.label)}</li>`
+  }).join('')
+}
+
+function renderChips() {
+  const s = sessionState || {}
+  if (els.lenses) {
+    const lenses = s.lenses || []
+    els.lenses.innerHTML = lenses.length
+      ? lenses.map((l) => `<button data-say="Switch to ${esc(String(l).replace(/_/g, ' '))} view" class="${s.lens === l ? 'on' : ''}">${esc(String(l).replace(/_/g, ' '))}</button>`).join('')
+      : '<span class="empty">Available lenses appear after a session starts.</span>'
+  }
+  if (els.products) {
+    const products = s.products || []
+    els.products.innerHTML = products.length
+      ? products.map((p) => `<button data-say="Switch to ${esc(p)}">${esc(p)}</button>`).join('')
+      : '<span class="empty">Products appear after a session starts.</span>'
   }
 }
 
 function renderState(state) {
-  renderInference()
-  renderVoice()
-  if (!state) return
-  els.ctxUser.textContent = state.user ? `${state.user.name}${state.user.role ? ' · ' + state.user.role : ''}` : '—'
-  els.ctxLens.textContent = state.lens ? state.lens.replace(/_/g, ' ') + (state.lenses?.length ? ` (${state.lenses.join(', ')})` : '') : '—'
-  els.ctxProduct.textContent = state.product ? state.product.name : '—'
-  els.ctxAsset.textContent = state.asset ? state.asset.name : '—'
-  els.ctxFocus.textContent = state.focus ? `${state.focus.title} v${state.focus.version}` : '—'
-  if (state.pendingConfirmation) {
-    els.ctxPendingWrap.hidden = false
-    els.ctxPending.textContent = `${state.pendingConfirmation.decision.replace('_', ' ')} “${state.pendingConfirmation.title}” — say yes or no`
-  } else {
-    els.ctxPendingWrap.hidden = true
-  }
+  if (state) sessionState = state
+  renderStatus()
+  renderCrumbs()
+  renderCtx()
+  renderRitual()
+  renderChips()
 }
 
-function setTalkUi(mode) {
-  // mode: 'idle' | 'listening' | 'speaking' | 'connecting'
-  els.talkBtn.classList.toggle('listening', mode === 'listening')
-  els.talkBtn.classList.toggle('speaking', mode === 'speaking')
-  els.talkLabel.textContent =
-    mode === 'connecting' ? 'Connecting…' : mode === 'listening' ? 'Listening… (tap to stop)' : mode === 'speaking' ? 'Speaking… (tap to stop)' : 'Start voice'
-}
-
-// ---------- voice (Pipecat over WebSocket) ----------
-let interimRow = null
-
+// ---------- voice ----------
 function handleVoiceEvent(msg) {
   switch (msg.type) {
     case 'ready':
       voiceConnected = true
-      setTalkUi('listening')
+      setMode('listening')
       break
     case 'transcript': {
-      // final or partial STT from the Pipecat pipeline
-      if (interimRow) {
-        interimRow.remove()
-        interimRow = null
-      }
       if (msg.text) {
-        if (msg.final) addUserMessage(msg.text)
-        else interimRow = addUserMessage(msg.text, { interim: true })
+        setUserCaption(msg.text, { pin: !msg.final })
+        if (msg.final) setMode('thinking')
       }
       break
     }
     case 'assistant': {
       const result = msg.result || msg
-      addAssistantMessage(result)
-      if (result.state) renderState(result.state)
+      showResult(result)
       break
     }
     case 'speaking':
-      if (voiceConnected) setTalkUi(msg.active ? 'speaking' : 'listening')
+      if (voiceConnected) setMode(msg.active ? 'speaking' : 'listening')
       break
     case 'interrupt':
       voice?.stopPlayback()
+      stopSaying()
       break
     case 'tts_error':
     case 'error':
@@ -262,7 +525,7 @@ function handleVoiceEvent(msg) {
       break
     case 'voice_disconnected':
       voiceConnected = false
-      setTalkUi('idle')
+      setMode('idle')
       break
     default:
       break
@@ -273,17 +536,17 @@ async function startVoice() {
   if (!sessionId) return toast('Start a session first')
   if (voiceConnected || voice?.isConnected) return
   if (!navigator.mediaDevices?.getUserMedia) return toast('This browser does not expose microphone capture (needs https or localhost)')
-  setTalkUi('connecting')
+  setMode('thinking', 'Connecting voice…')
   els.talkBtn.disabled = true
   try {
     voice = new VoiceClient({ onEvent: handleVoiceEvent })
     voice.muted = !els.ttsToggle.checked
     await voice.connect(sessionId, { voiceUrl: voiceConfig.voiceUrl })
     voiceConnected = true
-    setTalkUi('listening')
+    setMode('listening')
   } catch (err) {
     voiceConnected = false
-    setTalkUi('idle')
+    setMode('idle')
     toast(err.message || 'Could not start voice', 6000)
   } finally {
     els.talkBtn.disabled = false
@@ -291,14 +554,10 @@ async function startVoice() {
 }
 
 function stopVoice() {
-  if (interimRow) {
-    interimRow.remove()
-    interimRow = null
-  }
   voice?.disconnect()
   voice = null
   voiceConnected = false
-  setTalkUi('idle')
+  setMode('idle')
 }
 
 // ---------- session ----------
@@ -330,30 +589,30 @@ async function speakGreeting(text) {
 }
 
 async function startSession() {
-  const userId = APP_MODE === 'jarvis' ? (appConfig?.users?.[0]?.id || 'api-key') : els.userSelect.value
+  const userId = APP_MODE === 'jarvis' ? (appConfig?.users?.[0]?.id || 'api-key') : els.userSelect?.value
   if (!userId) return toast(APP_MODE === 'jarvis' ? 'Configure your CodePlans account in Settings first' : 'Pick a demo user first')
   els.startBtn.disabled = true
   try {
     if (voiceConnected) stopVoice()
+    seenIntents = new Set()
+    lastQueueRows = []
+    if (els.trace) els.trace.innerHTML = '<span class="empty">None yet this session.</span>'
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || null
     const res = await api('/api/session', { userId, timeZone })
     sessionId = res.sessionId
-    els.transcript.innerHTML = ''
-    els.toollog.innerHTML = '<span class="muted">No calls yet.</span>'
     renderState(res.state)
     els.connDot.classList.add('on')
     els.resetBtn.disabled = false
     els.talkBtn.disabled = false
     els.textInput.disabled = false
     els.sendBtn.disabled = false
-    addAssistantMessage({
-      speech: res.greeting || `Session started as ${res.user.name}.`,
-      intent: 'greeting',
-      toolCalls: [],
-    })
+    const greeting = res.greeting || `Session started as ${res.user.name}.`
+    setUserCaption('')
+    renderCard({ type: 'generic', kindLabel: 'Session', title: `Hello, ${res.user.name.split(' ')[0]}`, meta: 'Ready', body: 'Ask “what needs me”, “review queue”, or name a spec to review.' })
+    setMode('speaking')
+    say(greeting)
     els.textInput.focus()
-    // Greet aloud, then start listening (the user can stop it any time).
-    await speakGreeting(res.greeting)
+    await speakGreeting(greeting)
     startVoice()
   } catch (err) {
     toast(`Could not start session: ${err.message}`, 5000)
@@ -367,6 +626,7 @@ async function resetSession() {
   try {
     if (voiceConnected) stopVoice()
     const res = await api('/api/reset', { sessionId })
+    seenIntents = new Set()
     renderState(res.state)
     toast('Session reset')
   } catch (err) {
@@ -374,52 +634,70 @@ async function resetSession() {
   }
 }
 
+function showResult(result) {
+  if (!result) return
+  if (result.intent) seenIntents.add(result.intent)
+  renderTrace(result.toolCalls || [])
+  if (result.state) renderState(result.state)
+  renderCard(result.card)
+  renderQueue(result.card)
+  renderSuggestions(result.suggestions)
+  if (result.pending) {
+    setMode('confirm')
+  } else if (result.toolCalls?.length) {
+    ringSegments = result.toolCalls.length
+    setMode('tool')
+  } else {
+    setMode('speaking')
+  }
+  if (result.pending) {
+    say(result.speech, { instant: true })
+    setMode('confirm')
+  } else {
+    say(result.speech)
+  }
+}
+
 async function sendUtterance(text) {
   const utterance = String(text || '').trim()
   if (!utterance || !sessionId || busy) return
   busy = true
-  addUserMessage(utterance)
+  setUserCaption(utterance)
   els.textInput.value = ''
+  setMode('thinking')
   try {
     const result = await api('/api/utterance', { sessionId, text: utterance })
-    addAssistantMessage(result)
-    renderState(result.state)
+    showResult(result)
   } catch (err) {
-    addAssistantMessage({ speech: `Error: ${err.message}`, intent: 'error', toolCalls: [] })
+    renderCard({ type: 'generic', kindLabel: 'Error', title: 'Something went wrong', meta: '', body: err.message })
+    say(`Error: ${err.message}`, { instant: true })
   } finally {
     busy = false
     els.textInput.focus()
   }
 }
 
-// ---------- wiring ----------
+// ---------- config / wiring ----------
 function applyConfig(cfg) {
   voiceConfig = { voiceUrl: cfg.voiceUrl || null }
   inferenceConfig = cfg.inference || inferenceConfig
   voiceSettings = cfg.voice || voiceSettings
-  renderInference()
-  renderVoice()
-  els.mcpUrl.textContent = cfg.mcpUrl + (cfg.voiceUrl ? ` · voice ${cfg.voiceUrl}` : '')
+  renderStatus()
   if (APP_MODE === 'jarvis') {
-    // Product app: no demo-user picker. The session uses the configured account.
     if (els.userSelect) {
       els.userSelect.hidden = true
       els.userSelect.closest('label')?.setAttribute('hidden', '')
     }
-    if (cfg.needsSetup || !cfg.users?.length) {
-      els.startBtn.disabled = true
-    } else {
-      els.startBtn.disabled = false
-    }
-  } else {
+    els.startBtn.disabled = Boolean(cfg.needsSetup || !cfg.users?.length)
+  } else if (els.userSelect) {
     els.userSelect.innerHTML = ''
-    for (const u of cfg.users) {
+    for (const u of cfg.users || []) {
       const opt = document.createElement('option')
       opt.value = u.id
       opt.textContent = `${u.name}${u.role ? ' — ' + u.role : ''}`
       els.userSelect.appendChild(opt)
     }
-    if (!cfg.users.length) {
+    if (!cfg.users?.length) {
       els.userSelect.innerHTML = '<option value="">No demo keys found</option>'
       els.startBtn.disabled = true
       toast('No demo API keys found — set CODEPLANS_KEYS_FILE or mint keys in codeplans-local', 6000)
@@ -428,6 +706,9 @@ function applyConfig(cfg) {
 }
 
 async function init() {
+  setMode('idle')
+  startRing()
+  renderRitual()
   try {
     appConfig = await api('/api/config')
     applyConfig(appConfig)
@@ -453,9 +734,7 @@ async function init() {
     settingsUi.maybeAutoWizard()
   }
 
-  els.settingsBtn?.addEventListener('click', () => {
-    settingsUi.openSettings()
-  })
+  els.settingsBtn?.addEventListener('click', () => settingsUi.openSettings())
   els.talkBtn.addEventListener('click', () => {
     if (voiceConnected || voice?.isConnected) stopVoice()
     else startVoice()
@@ -472,9 +751,43 @@ async function init() {
     e.preventDefault()
     sendUtterance(els.textInput.value)
   })
-  els.chips.addEventListener('click', (e) => {
-    const chip = e.target.closest('.chip')
-    if (chip) sendUtterance(chip.dataset.text)
+
+  // Click delegation: suggestions, chips, queue rows, card buttons.
+  document.addEventListener('click', (e) => {
+    const sayBtn = e.target.closest('[data-say]')
+    if (sayBtn) {
+      sendUtterance(sayBtn.dataset.say)
+      return
+    }
+    const queueEl = e.target.closest('[data-queue]')
+    if (queueEl) {
+      const idx = Number(queueEl.dataset.queue)
+      const row = lastQueueRows[idx]
+      if (row?.title) sendUtterance(`Tell me about ${row.title}`)
+      return
+    }
+    const tab = e.target.closest('[data-tab]')
+    if (tab) {
+      document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b === tab)))
+      const next = tab.dataset.tab === 'next'
+      $('panelNext').hidden = !next
+      $('panelJump').hidden = next
+    }
+  })
+
+  // Keyboard: Space toggles voice (when not typing); Esc barges in.
+  document.addEventListener('keydown', (e) => {
+    const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)
+    if (e.code === 'Space' && !typing && sessionId) {
+      e.preventDefault()
+      if (voiceConnected || voice?.isConnected) stopVoice()
+      else startVoice()
+    }
+    if (e.key === 'Escape' && voice) {
+      voice.stopPlayback()
+      stopSaying()
+      if (voiceConnected) setMode('listening')
+    }
   })
 
   // Desktop shell bridge: menu / CmdOrCtrl+Shift+V toggles voice.
