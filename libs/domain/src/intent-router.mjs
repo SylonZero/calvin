@@ -250,6 +250,15 @@ export function parseIntent(text, ctx = {}) {
     return { intent: 'read_reply', args: { query: raw.trim(), person: personMatch ? personMatch[1] : null } }
   }
 
+  // "repeat/read the last one" after a list refers to the last item spoken.
+  if (
+    /\b(last|final)\s+(one|item|thing)\b/.test(norm) &&
+    /\b(repeat|read|say|show|open|tell me|about|work on|do|what about)\b/.test(norm) &&
+    ctx.lastList?.items?.length
+  ) {
+    return { intent: 'read_item', args: { index: -1 } }
+  }
+
   // --- Selection / reading from the last list ---
   if (/^(next|next one|the next one|continue)\b/.test(norm)) return { intent: 'next_item', args: {} }
   if (/\b(tell me about|read|explain|details? (for|on|about)|describe|open|look at|show me|what about)\b/.test(norm)) {

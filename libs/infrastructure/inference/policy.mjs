@@ -114,7 +114,7 @@ export function validateInferredRoute(data, ctx = {}, { minConfidence = DEFAULT_
       break
     case 'read_item': {
       const n = Number(raw.index)
-      if (!Number.isInteger(n) || n < 0) return { ok: false, reason: `bad index: "${raw.index}"` }
+      if (!Number.isInteger(n) || n < -1) return { ok: false, reason: `bad index: "${raw.index}"` }
       args.index = n
       break
     }
