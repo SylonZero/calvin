@@ -264,6 +264,8 @@ export class Orchestrator {
         const list = opts.length > 1 ? `${opts.slice(0, -1).join(', ')} or ${opts[opts.length - 1]}` : opts[0] || ''
         return { speech: `I'm not sure which you mean. Did you mean ${list}?` }
       }
+      case 'read_reply':
+        return review.readReply(ctx, deps, { query: args.query || null, person: args.person || null })
       case 'repeat': {
         const last = [...ctx.history].reverse().find((h) => h.role === 'assistant')
         return { speech: last?.text || 'Nothing to repeat yet. Ask me something first.' }

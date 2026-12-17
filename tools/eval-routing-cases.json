@@ -1,132 +1,815 @@
 [
   {
     "utterance": "Good morning",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "lastList": [], "history": [] },
-    "expect": { "intent": "my_work", "args": { "all": false } }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "my_work",
+      "args": {
+        "all": false
+      }
+    }
   },
   {
     "utterance": "Give me the rundown on what is waiting for me",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "lastList": [], "history": [] },
-    "expect": { "intent": "my_work", "args": { "all": false } }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "my_work",
+      "args": {
+        "all": false
+      }
+    }
   },
   {
     "utterance": "What do I need to deal with across all products?",
-    "context": { "user": "Alex Chen", "lens": "eng_manager", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }, { "name": "MindStaq", "slug": "mindstaq" }], "assets": [], "lastList": [], "history": [] },
-    "expect": { "intent": "my_work", "args": { "all": true } }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "eng_manager",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        },
+        {
+          "name": "MindStaq",
+          "slug": "mindstaq"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "my_work",
+      "args": {
+        "all": true
+      }
+    }
   },
   {
     "utterance": "Show me what's in my review queue",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "lastList": [], "history": [] },
-    "expect": { "intent": "review_queue", "args": { "all": false } }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "review_queue",
+      "args": {
+        "all": false
+      }
+    }
   },
   {
     "utterance": "What's blocking everyone?",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "lastList": [], "history": [] },
-    "expect": { "intent": "review_section", "args": { "section": "blocking" } }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "review_section",
+      "args": {
+        "section": "blocking"
+      }
+    }
   },
   {
     "utterance": "What changed since my last approval?",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "lastList": [], "history": [] },
-    "expect": { "intent": "review_section", "args": { "section": "look_again" } }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "review_section",
+      "args": {
+        "section": "look_again"
+      }
+    }
   },
   {
     "utterance": "Catch me up on what needs ratifying",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "lastList": [], "history": [] },
-    "expect": { "intent": "review_section", "args": { "section": "catch_up" } }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "review_section",
+      "args": {
+        "section": "catch_up"
+      }
+    }
   },
   {
     "utterance": "Switch to MindStaq",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }, { "name": "MindStaq", "slug": "mindstaq" }], "assets": [], "lastList": [], "history": [] },
-    "expect": { "intent": "switch_product", "args": { "query": "MindStaq" } }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        },
+        {
+          "name": "MindStaq",
+          "slug": "mindstaq"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "switch_product",
+      "args": {
+        "query": "MindStaq"
+      }
+    }
   },
   {
     "utterance": "Open the auth thing",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "product": "Codeplans API", "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": ["API Gateway", "Auth Service", "Billing API"], "lastList": [], "history": [] },
-    "expect": { "intent": "switch_asset", "args": { "query": "Auth Service" } }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "product": "Codeplans API",
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [
+        "API Gateway",
+        "Auth Service",
+        "Billing API"
+      ],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "switch_asset",
+      "args": {
+        "query": "Auth Service"
+      }
+    }
   },
   {
     "utterance": "Who takes care of the billing piece?",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "product": "Codeplans API", "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": ["API Gateway", "Auth Service", "Billing API"], "lastList": [], "history": [] },
-    "expect": { "intent": "who_owns", "args": { "query": "Billing API" } }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "product": "Codeplans API",
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [
+        "API Gateway",
+        "Auth Service",
+        "Billing API"
+      ],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "who_owns",
+      "args": {
+        "query": "Billing API"
+      }
+    }
   },
   {
     "utterance": "What does the API Gateway depend on?",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "product": "Codeplans API", "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": ["API Gateway", "Auth Service", "Billing API"], "lastList": [], "history": [] },
-    "expect": { "intent": "dependencies", "args": { "query": "API Gateway" } }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "product": "Codeplans API",
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [
+        "API Gateway",
+        "Auth Service",
+        "Billing API"
+      ],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "dependencies",
+      "args": {
+        "query": "API Gateway"
+      }
+    }
   },
   {
     "utterance": "List the assets in this product",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "product": "Codeplans API", "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": ["API Gateway", "Auth Service"], "lastList": [], "history": [] },
-    "expect": { "intent": "list_assets" }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "product": "Codeplans API",
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [
+        "API Gateway",
+        "Auth Service"
+      ],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "list_assets"
+    }
   },
   {
     "utterance": "Show me the plans at risk",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "product": "Codeplans API", "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "lastList": [], "history": [] },
-    "expect": { "intent": "panel", "args": { "panel": "plansAtRisk" } }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "product": "Codeplans API",
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "panel",
+      "args": {
+        "panel": "plansAtRisk"
+      }
+    }
   },
   {
     "utterance": "What am I working on right now?",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "lastList": [], "history": [] },
-    "expect": { "intent": "in_flight" }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "in_flight"
+    }
   },
   {
     "utterance": "What am I keeping an eye on?",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "lastList": [], "history": [] },
-    "expect": { "intent": "watching" }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "watching"
+    }
   },
   {
     "utterance": "Put me in the architect lens",
-    "context": { "user": "Alex Chen", "lens": "developer", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [], "assets": [], "lastList": [], "history": [] },
-    "expect": { "intent": "switch_lens", "args": { "lens": "architect" } }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "developer",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "switch_lens",
+      "args": {
+        "lens": "architect"
+      }
+    }
   },
   {
     "utterance": "Tell me about the first one",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "lastList": ["Auth API v2", "Billing spec"], "lastIntent": { "intent": "review_queue", "args": { "all": false } }, "history": [] },
-    "expect": { "intent": "read_item", "args": { "index": 0 } }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [
+        "Auth API v2",
+        "Billing spec"
+      ],
+      "lastIntent": {
+        "intent": "review_queue",
+        "args": {
+          "all": false
+        }
+      },
+      "history": []
+    },
+    "expect": {
+      "intent": "read_item",
+      "args": {
+        "index": 0
+      }
+    }
   },
   {
     "utterance": "Read the next one",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "lastList": ["Auth API v2", "Billing spec"], "lastIntent": { "intent": "read_item", "args": { "index": 0 } }, "history": [] },
-    "expect": { "intent": "next_item" }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [
+        "Auth API v2",
+        "Billing spec"
+      ],
+      "lastIntent": {
+        "intent": "read_item",
+        "args": {
+          "index": 0
+        }
+      },
+      "history": []
+    },
+    "expect": {
+      "intent": "next_item"
+    }
   },
   {
     "utterance": "Why is this ranked here?",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "focusReview": { "title": "Auth API v2", "subjectType": "spec", "version": 3 }, "lastList": [], "history": [] },
-    "expect": { "intent": "explain_why" }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "focusReview": {
+        "title": "Auth API v2",
+        "subjectType": "spec",
+        "version": 3
+      },
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "explain_why"
+    }
   },
   {
     "utterance": "Read that again",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "lastList": [], "history": [{ "role": "user", "text": "What's on my plate?" }, { "role": "assistant", "text": "You have three things waiting on you." }] },
-    "expect": { "intent": "repeat" }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": [
+        {
+          "role": "user",
+          "text": "What's on my plate?"
+        },
+        {
+          "role": "assistant",
+          "text": "You have three things waiting on you."
+        }
+      ]
+    },
+    "expect": {
+      "intent": "repeat"
+    }
   },
   {
     "utterance": "I'm happy with it, ship it",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "focusReview": { "title": "Auth API v2", "subjectType": "spec", "version": 3 }, "lastList": [], "history": [] },
-    "expect": { "intent": "propose_decision", "args": { "decision": "approved" } }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "focusReview": {
+        "title": "Auth API v2",
+        "subjectType": "spec",
+        "version": 3
+      },
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "propose_decision",
+      "args": {
+        "decision": "approved"
+      }
+    }
   },
   {
     "utterance": "Push it back, the rollout needs a feature flag",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "focusReview": { "title": "Auth API v2", "subjectType": "spec", "version": 3 }, "lastList": [], "history": [] },
-    "expect": { "intent": "propose_decision", "args": { "decision": "changes_requested", "note": "the rollout needs a feature flag" } }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "focusReview": {
+        "title": "Auth API v2",
+        "subjectType": "spec",
+        "version": 3
+      },
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "propose_decision",
+      "args": {
+        "decision": "changes_requested",
+        "note": "the rollout needs a feature flag"
+      }
+    }
   },
   {
     "utterance": "Add a comment saying we need a feature flag for rollout",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "focusReview": { "title": "Auth API v2", "subjectType": "spec", "version": 3 }, "lastList": [], "history": [] },
-    "expect": { "intent": "propose_decision", "args": { "decision": "commented", "note": "we need a feature flag for rollout" } }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "focusReview": {
+        "title": "Auth API v2",
+        "subjectType": "spec",
+        "version": 3
+      },
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "propose_decision",
+      "args": {
+        "decision": "commented",
+        "note": "we need a feature flag for rollout"
+      }
+    }
   },
   {
     "utterance": "Find everything about rate limiting",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "lastList": [], "history": [] },
-    "expect": { "intent": "search", "args": { "query": "rate limiting" } }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "search",
+      "args": {
+        "query": "rate limiting"
+      }
+    }
   },
   {
     "utterance": "Where am I right now?",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "product": "Codeplans API", "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "lastList": [], "history": [] },
-    "expect": { "intent": "where_am_i" }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "product": "Codeplans API",
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "where_am_i"
+    }
   },
   {
     "utterance": "Do the thing with the review",
-    "context": { "user": "Alex Chen", "lens": "architect", "lenses": ["developer", "code_owner", "architect", "eng_manager"], "products": [{ "name": "Codeplans API", "slug": "codeplans-api" }], "assets": [], "lastList": ["Auth API v2"], "history": [] },
-    "expect": { "intent": "clarify" }
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [
+        "Auth API v2"
+      ],
+      "history": []
+    },
+    "expect": {
+      "intent": "clarify"
+    }
+  },
+  {
+    "utterance": "What was Sarah Kim's reply on the contract?",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "code_owner",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [
+        "API Gateway"
+      ],
+      "lastList": [
+        "Real-time Collaboration",
+        "API Gateway v2 contract",
+        "Dark mode flash"
+      ],
+      "history": []
+    },
+    "expect": {
+      "intent": "read_reply",
+      "args": {
+        "person": "Sarah Kim"
+      }
+    }
   }
 ]

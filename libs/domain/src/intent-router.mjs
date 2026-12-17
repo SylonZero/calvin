@@ -240,6 +240,16 @@ export function parseIntent(text, ctx = {}) {
     if (re.test(norm)) return { intent: 'panel', args: { panel } }
   }
 
+  // --- Replies, comments and notifications ---
+  if (
+    /\b(what|which)\s+(did|was|were|is|are|does|has|have)\b.*\b(reply|replied|replies|comment|commented|comments|message|messages|say|said|respond|responded|feedback)\b/.test(norm) ||
+    /\bwhat'?s\b.*\b(reply|comment|message|feedback)\b/.test(norm) ||
+    /^(read|show|tell me|check|open)\s+(me\s+)?(the\s+|about\s+)?(reply|replies|comment|comments|notification|notifications|feedback|message)\b/.test(norm)
+  ) {
+    const personMatch = raw.match(/\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)'s\b/) || raw.match(/\b(?:from|by)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/)
+    return { intent: 'read_reply', args: { query: raw.trim(), person: personMatch ? personMatch[1] : null } }
+  }
+
   // --- Selection / reading from the last list ---
   if (/^(next|next one|the next one|continue)\b/.test(norm)) return { intent: 'next_item', args: {} }
   if (/\b(tell me about|read|explain|details? (for|on|about)|describe|open|look at|show me|what about)\b/.test(norm)) {

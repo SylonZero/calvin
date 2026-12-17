@@ -458,3 +458,61 @@ test('clarify rejects duplicate and near-duplicate options', () => {
   assert.equal(validateInferredRoute({ intent: 'clarify', args: { options: ['what else needs attention', 'what else needs my attention'] }, confidence: 0.8 }).ok, false)
   assert.equal(validateInferredRoute({ intent: 'clarify', args: { options: ['review queue', "what's blocking"] }, confidence: 0.8 }).ok, true)
 })
+
+test('read_reply answers from the notification summary and full comment text', async () => {
+  const calls = []
+  const client = {
+    async callTool(name, args = {}) {
+      calls.push({ name, args })
+      if (name === 'list_notifications') {
+        return [
+          { id: 'n1', eventType: 'comment.reply', title: 'Sarah Kim replied on API Gateway v2 contract', summary: 'Rate limits look tight — can we raise them?', subjectType: 'spec', subjectId: 's1', url: '/specs/s1', reason: 'thread' },
+          { id: 'n2', eventType: 'work_item.assigned', title: 'Alex Chen assigned you Dark mode flash', summary: '', url: '/work-items?item=w1', reason: 'assigned' },
+        ]
+      }
+      if (name === 'list_comments') {
+        return [
+          { id: 'c1', authorName: 'Alex Chen', body: 'Let us move to /v2', replies: [{ id: 'c2', authorName: 'Sarah Kim', body: 'Rate limits look tight — can we raise them to 200 per minute for enterprise keys?' }] },
+        ]
+      }
+      throw new Error(`Unexpected tool: ${name}`)
+    },
+  }
+  const o = new Orchestrator({ client, user: USER })
+  const res = await o.handle("What was Sarah Kim's reply on the contract?")
+  assert.equal(res.intent, 'read_reply')
+  assert.match(res.speech, /^Sarah Kim replied on API Gateway v2 contract: "Rate limits look tight — can we raise them to 200 per minute for enterprise keys\?"/)
+  assert.ok(calls.some((c) => c.name === 'list_notifications'))
+  assert.ok(calls.some((c) => c.name === 'list_comments' && c.args.subjectId === 's1'))
+})
+
+test('a notification item in the needsYou list surfaces its summary instead of the spec', async () => {
+  const calls = []
+  const client = {
+    async callTool(name, args = {}) {
+      calls.push({ name, args })
+      if (name === 'get_my_work') {
+        return {
+          lenses: ['developer', 'code_owner'],
+          defaultLens: 'code_owner',
+          needsYou: [{ key: 'n:n1', kind: 'notification', verb: 'Reply', title: 'Sarah Kim replied on API Gateway v2 contract', detail: 'Rate limits look tight — can we raise them?', url: '/specs/s1', notificationId: 'n1', reason: 'thread' }],
+          inFlight: { taskGroups: [], plans: [], specs: [] },
+          watching: [],
+          panels: {},
+        }
+      }
+      if (name === 'list_notifications') {
+        return [{ id: 'n1', eventType: 'comment.reply', title: 'Sarah Kim replied on API Gateway v2 contract', summary: 'Rate limits look tight — can we raise them?', subjectType: 'spec', subjectId: 's1' }]
+      }
+      if (name === 'list_comments') return [{ id: 'c2', authorName: 'Sarah Kim', body: 'Rate limits look tight — can we raise them to 200 per minute?', replies: [] }]
+      throw new Error(`Unexpected tool: ${name}`)
+    },
+  }
+  const o = new Orchestrator({ client, user: USER })
+  await o.handle('What needs me?')
+  const res = await o.handle('Tell me about the first one')
+  assert.equal(res.intent, 'read_item')
+  assert.match(res.speech, /Sarah Kim replied on API Gateway v2 contract/)
+  assert.match(res.speech, /Rate limits look tight/)
+  assert.equal(calls.some((c) => c.name === 'get_spec'), false, 'must not read the spec instead of the notification')
+})

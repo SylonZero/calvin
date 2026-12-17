@@ -66,6 +66,7 @@ Allowed intents and args:
 - "explain_why": {} — explain why the focused item is ranked where it is
 - "switch_lens": {"lens": one of "developer","code_owner","architect","eng_manager"}
 - "repeat": {} — say the previous reply again
+- "read_reply": {"person": "<optional name>", "query": "<optional subject or text>"} — the user asks what someone said in a reply, comment, message or notification (for example "what did Sarah Kim say on the contract?")
 - "clarify": {"options": ["<short candidate phrase>", "<short candidate phrase>"]} — when the utterance could mean two or more different actions and you cannot tell which; give 2 to 4 short options the user can say back
 - "propose_decision": {"decision": "approved"|"changes_requested"|"commented", "note": "<optional note text>", "query": "<optional subject name>"} — the user wants to approve, request changes on, or comment on a review; the assistant will read it back and ask for confirmation
 - "unknown": {} — anything you cannot map confidently
@@ -84,6 +85,7 @@ Examples:
 - "I'm happy with it, ship it" with a spec in focus → {"intent":"propose_decision","args":{"decision":"approved","note":null,"query":null},"confidence":0.85,"reason":"approval paraphrase"}
 - "push it back, the rollout needs a feature flag" with a spec in focus → {"intent":"propose_decision","args":{"decision":"changes_requested","note":"the rollout needs a feature flag","query":null},"confidence":0.85,"reason":"request changes with note"}
 - "read that again" → {"intent":"repeat","args":{},"confidence":0.9,"reason":"repeat previous reply"}
+- "what did Sarah Kim say on the contract?" → {"intent":"read_reply","args":{"person":"Sarah Kim","query":"contract"},"confidence":0.85,"reason":"asks for a reply"}
 - "do the thing with the review" → {"intent":"clarify","args":{"options":["review queue","what's blocking","tell me about the first one"]},"confidence":0.6,"reason":"ambiguous request"}"""
 
 RESPOND_SYSTEM_PROMPT = """You are the spoken voice of a CodePlans assistant. Rewrite the draft reply into a natural, concise spoken answer.
