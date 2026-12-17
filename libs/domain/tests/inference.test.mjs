@@ -32,7 +32,7 @@ function makeMcpClient() {
             panels: { ownedAssets: [], staleDeliveries: [], reviewQueue: [], coordination: [], unlinkedSpecs: [], plansAtRisk: [], releaseReadiness: [], mergedNotShipped: [] },
           }
         case 'get_review_queue':
-          if (args.section) return { items: [], total: 0 }
+          if (args.section) return { items: [{ rank: 1, title: 'API Gateway v2 contract', subjectType: 'spec', subjectId: 's1', version: 2, section: 'blocking', verb: 'Review', canDecide: true, canRatify: true, why: ['architect'] }], total: 1 }
           return {
             total: 1,
             totals: { spec: 1, code_plan: 0 },
@@ -205,7 +205,7 @@ test('confirmation read-backs and decisions never touch inference', async () => 
     routeResult: (req) =>
       req.utterance.includes('first one')
         ? { intent: 'read_item', args: { index: 0 }, confidence: 0.9 }
-        : { intent: 'my_work', args: {}, confidence: 0.99 },
+        : { intent: 'unknown', args: {}, confidence: 0.2 },
     respondResult: { speech: 'SHOULD NOT BE USED' },
   })
   const o = new Orchestrator({ client: mcp, user: USER, inference })
@@ -286,15 +286,15 @@ test('deterministic router is a prior: a mid-confidence route does not override 
   assert.match(res.inference.reason, /below override confidence/)
 })
 
-test('a high-confidence route overrides a known deterministic intent', async () => {
+test('a high-confidence non-generic route overrides a known deterministic intent', async () => {
   const mcp = makeMcpClient()
   const inference = makeInference({
-    routeResult: { intent: 'my_work', args: { all: true }, confidence: 0.9, reason: 'whole workload' },
+    routeResult: { intent: 'watching', args: {}, confidence: 0.9, reason: 'asks what they follow' },
     respondResult: null,
   })
   const o = new Orchestrator({ client: mcp, user: USER, inference })
   const res = await o.handle("What's blocking?")
-  assert.equal(res.intent, 'my_work')
+  assert.equal(res.intent, 'watching')
   assert.equal(res.inference.route, true)
   assert.equal(res.inference.deterministic, 'review_section')
 })
@@ -595,4 +595,64 @@ test('result carries suggestions and a card; contextSummary lists products', asy
   await o.handle('Switch to Codeplans API')
   const list = await o.handle('List assets')
   assert.deepEqual(list.state.products, ['Codeplans API'])
+})
+
+test('broad generic intents never override a specific deterministic match', async () => {
+  for (const [utterance, expected] of [
+    ['What am I working on right now?', 'in_flight'],
+    ['What am I keeping an eye on?', 'watching'],
+    ['Catch me up on what needs ratifying', 'review_section'],
+    ["What's blocking everyone?", 'review_section'],
+    ["Show me what's in my review queue", 'review_queue'],
+  ]) {
+    const inference = makeInference({
+      routeResult: { intent: utterance.includes('working on') || utterance.includes('eye on') ? 'my_work' : utterance.includes('queue') ? 'panel' : 'needs_you', args: utterance.includes('queue') ? { panel: 'reviewQueue' } : {}, confidence: 0.95 },
+      respondResult: null,
+    })
+    const o = new Orchestrator({ client: makeMcpClient(), user: USER, inference })
+    const res = await o.handle(utterance)
+    assert.equal(res.intent, expected, utterance)
+    assert.equal(res.inference.route, false, utterance)
+    assert.match(res.inference.reason, /generic intent/)
+  }
+})
+
+test('the model cannot change a deterministic read_item index', async () => {
+  const inference = makeInference({
+    routeResult: (req) =>
+      req.utterance.includes('first one')
+        ? { intent: 'read_item', args: { index: -1 }, confidence: 0.95 }
+        : { intent: 'unknown', args: {}, confidence: 0.2 },
+    respondResult: null,
+  })
+  const o = new Orchestrator({ client: makeMcpClient(), user: USER, inference })
+  await o.handle('What needs me?')
+  const res = await o.handle('Tell me about the first one')
+  assert.equal(res.intent, 'read_item')
+  assert.match(res.speech, /API Gateway v2 contract/)
+  assert.equal(res.inference.route, false)
+  assert.match(res.inference.reason, /deterministic read_item/)
+})
+
+test('greeting and comment-with-note are deterministic; router context carries the deterministic guess', async () => {
+  const o = new Orchestrator({ client: makeMcpClient(), user: USER })
+  const hi = await o.handle('Good morning')
+  assert.equal(hi.intent, 'greeting')
+  assert.match(hi.speech, /^Hi, Alex\./)
+
+  const mcp = makeMcpClient()
+  const inference = makeInference({ routeResult: { intent: 'unknown', args: {}, confidence: 0.2 }, respondResult: null })
+  const o2 = new Orchestrator({ client: mcp, user: USER, inference })
+  await o2.handle('Review queue')
+  await o2.handle('Tell me about the first one')
+  const comment = await o2.handle('Add a comment saying we need a feature flag for rollout')
+  assert.equal(comment.intent, 'decide')
+  assert.equal(comment.pending, true)
+  assert.match(comment.speech, /with the note: "we need a feature flag for rollout"/)
+
+  const o3 = new Orchestrator({ client: makeMcpClient(), user: USER, inference })
+  await o3.handle("What's blocking?")
+  const routeCtx = inference.calls.route.at(-1).context
+  assert.equal(routeCtx.deterministic.intent, 'review_section')
+  assert.deepEqual(routeCtx.deterministic.args, { section: 'blocking' })
 })

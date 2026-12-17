@@ -8,12 +8,10 @@ import { createContext, contextSummary, clearPending, setLens, setActiveProduct,
 import { parseIntent } from './intent-router.mjs'
 import { suggestionsFor } from './suggestions.mjs'
 import {
-  DEFAULT_MIN_CONFIDENCE,
-  DIFFERENT_INTENT_OVERRIDE_CONFIDENCE,
   NEVER_INFERRED,
-  OVERRIDE_CONFIDENCE,
   acceptHumanizedSpeech,
   buildInferenceContext,
+  chooseInferredRoute,
   selectInferredRoute,
 } from '../../infrastructure/inference/policy.mjs'
 import * as nav from './skills/navigation.mjs'
@@ -152,38 +150,24 @@ export class Orchestrator {
     const inference = this.inference
     if (inference && !ctx.pendingConfirmation && !ctx.awaitingNote && !NEVER_INFERRED.has(intent.intent)) {
       const started = Date.now()
-      const deterministicUnknown = deterministic.intent === 'unknown'
       try {
-        const route = await inference.route({ utterance, context: buildInferenceContext(ctx, { currentUtterance: utterance }) })
+        const route = await inference.route({
+          utterance,
+          context: buildInferenceContext(ctx, { currentUtterance: utterance, deterministic }),
+        })
         const selected = selectInferredRoute(route, ctx)
-        if (selected.ok) {
-          const required = deterministicUnknown
-            ? DEFAULT_MIN_CONFIDENCE
-            : selected.intent === deterministic.intent
-              ? OVERRIDE_CONFIDENCE
-              : DIFFERENT_INTENT_OVERRIDE_CONFIDENCE
-          if (selected.confidence >= required) {
-            intent = { intent: selected.intent, args: selected.args }
-            inferenceTrace = {
-              model: inference.model,
-              deterministic: deterministic.intent,
-              route: true,
-              respond: false,
-              confidence: selected.confidence,
-              reason: selected.reason,
-              alternative: selected.alternative,
-              routeMs: Date.now() - started,
-            }
-          } else {
-            inferenceTrace = {
-              model: inference.model,
-              deterministic: deterministic.intent,
-              route: false,
-              respond: false,
-              confidence: selected.confidence,
-              reason: `below override confidence (${selected.confidence.toFixed(2)} < ${required})`,
-              routeMs: Date.now() - started,
-            }
+        const decision = chooseInferredRoute(deterministic, selected)
+        if (decision.accept) {
+          intent = { intent: decision.intent, args: decision.args }
+          inferenceTrace = {
+            model: inference.model,
+            deterministic: deterministic.intent,
+            route: true,
+            respond: false,
+            confidence: decision.confidence,
+            reason: selected.reason,
+            alternative: decision.alternative,
+            routeMs: Date.now() - started,
           }
         } else {
           inferenceTrace = {
@@ -191,7 +175,8 @@ export class Orchestrator {
             deterministic: deterministic.intent,
             route: false,
             respond: false,
-            reason: selected.reason,
+            ...(decision.confidence !== undefined ? { confidence: decision.confidence } : {}),
+            reason: decision.reason,
             routeMs: Date.now() - started,
           }
         }
@@ -328,6 +313,10 @@ export class Orchestrator {
         return review.readSection(ctx, deps, { query: args.query || null })
       case 'defer_item':
         return review.deferItem(ctx, deps, { query: args.query || null, until: args.until || null })
+      case 'greeting': {
+        const name = ctx.user?.name ? `, ${ctx.user.name.split(' ')[0]}` : ''
+        return { speech: `Hi${name}. Ask me "what's on my plate" or say "switch to" and a product name. Say "help" for everything I can do.` }
+      }
       case 'repeat': {
         const last = [...ctx.history].reverse().find((h) => h.role === 'assistant')
         return { speech: last?.text || 'Nothing to repeat yet. Ask me something first.' }

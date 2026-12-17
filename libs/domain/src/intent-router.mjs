@@ -111,6 +111,7 @@ export function parseIntent(text, ctx = {}) {
   }
 
   // --- Global commands ---
+  if (/^(hi|hello|hey|good morning|good afternoon|good evening)\b/.test(norm)) return { intent: 'greeting', args: {} }
   if (/^(help|what can you do|what can i say|commands|options)\b/.test(norm)) return { intent: 'help', args: {} }
   if (/^(reset|start over|restart|clear session|reset session|new session|sign out|log out)\b/.test(norm)) {
     return { intent: 'reset', args: {} }
@@ -144,6 +145,10 @@ export function parseIntent(text, ctx = {}) {
   }
   if (/\b(decline|reject|veto)\b/.test(norm)) {
     return { intent: 'decide', args: { decision: 'changes_requested', note: extractNote(raw) } }
+  }
+  const commentSaying = raw.match(/\bcomment\b(?:\s+(?:on\s+(?:it|this|the\s+section|the\s+spec|the\s+plan)|for\s+(?:it|this)))?\s+(?:saying|that\s+says|with\s+note|:|-)\s*(.+)$/i)
+  if (commentSaying && commentSaying[1].trim()) {
+    return { intent: 'decide', args: { decision: 'commented', note: commentSaying[1].trim() } }
   }
   if (/\b(comment|add a note|leave a note)\b/.test(norm) && /\b(on it|on this|for it|for this|review|spec|plan)\b/.test(norm)) {
     return { intent: 'decide', args: { decision: 'commented', note: extractNote(raw) } }
@@ -204,7 +209,7 @@ export function parseIntent(text, ctx = {}) {
 
   // --- My Work & review queue ---
   const allScope = /\b(across all products|all products|every product|all my products|entire workspace|workspace wide|workspace-wide)\b/.test(norm)
-  if (/\b(my work|on my plate|what.s on my plate|what do i have|what.s waiting on me|what is waiting on me|what.s on my desk|my queue|what.s new for me|catch me up|what.s on my todo|my tasks)\b/.test(norm)) {
+  if (/\b(my work|on my plate|what.s on my plate|what do i have|what.s waiting on me|what is waiting on me|what.s on my desk|my queue|what.s new for me|what.s on my todo|my tasks)\b/.test(norm)) {
     return { intent: 'my_work', args: { all: allScope } }
   }
   if (/\b(what needs me|what needs my attention|what needs attention|what.s next|walk me through|what needs a decision|what.s blocking me|needs you|needs me)\b/.test(norm)) {
@@ -213,7 +218,7 @@ export function parseIntent(text, ctx = {}) {
   if (/\b(in flight|in-flight|what am i working on|what.s in progress|active plans|what am i carrying|what am i building)\b/.test(norm)) {
     return { intent: 'in_flight', args: {} }
   }
-  if (/\b(watching|what am i watching|what am i following|followed|following)\b/.test(norm)) {
+  if (/\b(watching|what am i watching|what am i following|followed|following|keeping an eye on|keeping tabs on)\b/.test(norm)) {
     return { intent: 'watching', args: {} }
   }
 
@@ -224,7 +229,7 @@ export function parseIntent(text, ctx = {}) {
   if (/\b(look again|changed since i decided|went stale|stale approval)\b/.test(norm)) {
     return { intent: 'review_section', args: { section: 'look_again' } }
   }
-  if (/\b(catch up|catch_up|ratify|ratification)\b/.test(norm)) {
+  if (/\b(catch up|catch me up|catch_up|ratify|ratifying|ratification)\b/.test(norm)) {
     return { intent: 'review_section', args: { section: 'catch_up' } }
   }
   if (/\b(requested of me|requested of you|requests? for me|requested reviews?)\b/.test(norm)) {
@@ -236,7 +241,7 @@ export function parseIntent(text, ctx = {}) {
   if (/\b(optional reviews?|optional)\b/.test(norm) && /\breview/.test(norm)) {
     return { intent: 'review_section', args: { section: 'optional' } }
   }
-  if (/\b(review queue|my reviews|show (me )?reviews|what reviews|reviews? waiting|pending reviews?|reviews? to give|reviews?)\b/.test(norm)) {
+  if (/\b(review queue|my reviews|show (me )?reviews|what reviews|reviews? waiting|pending reviews?|reviews? to give)\b/.test(norm)) {
     return { intent: 'review_queue', args: { all: allScope } }
   }
 
@@ -269,6 +274,16 @@ export function parseIntent(text, ctx = {}) {
   ) {
     const personMatch = raw.match(/\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)'s\b/) || raw.match(/\b(?:from|by)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/)
     return { intent: 'read_reply', args: { query: raw.trim(), person: personMatch ? personMatch[1] : null } }
+  }
+
+  // "What's the auth spec about?" after a list reads the matching item by title.
+  if (/\b(whats|what is)\b.*\babout\b/.test(norm) && ctx.lastList?.items?.length) {
+    const tokens = norm.split(' ').filter((w) => w.length > 2 && !['what', 'about', 'the', 'spec', 'plan', 'contract', 'review', 'does', 'say', 'says'].includes(w))
+    const idx = ctx.lastList.items.findIndex((it) => {
+      const t = String(it.title || it.name || '').toLowerCase()
+      return tokens.length > 0 && tokens.some((w) => t.includes(w))
+    })
+    if (idx >= 0) return { intent: 'read_item', args: { index: idx } }
   }
 
   // "tell me about <title>" after a list reads the matching item by title.

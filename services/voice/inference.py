@@ -42,7 +42,7 @@ ROUTE_SYSTEM_PROMPT = """You are the intent router for a voice assistant that wo
 
 Map the user's utterance to exactly one intent and its arguments. Return ONLY a JSON object with keys "intent", "args", "confidence" (0.0 to 1.0), "reason" (a few words) and optionally "alternatives" (an array of up to 2 lower-confidence route objects with the same keys). No markdown, no code fences.
 
-The context gives you: the user's name, lens and lenses, the active product and asset, the review subject in focus, the products they can see, the assets of the active product, the titles of the list last spoken, the last intent, and the last few turns. Use it to resolve pronouns, ellipsis and names — prefer a candidate name from "products" or "assets" over an invented one.
+The context gives you: the user's name, lens and lenses, the active product and asset, the review subject in focus, the products they can see, the assets of the active product, the titles of the list last spoken, the last intent, the deterministic router's guess ("deterministic": {"intent", "args"}), and the last few turns. Use it to resolve pronouns, ellipsis and names — prefer a candidate name from "products" or "assets" over an invented one.
 
 Allowed intents and args:
 - "switch_product": {"query": "<product name or slug>"} — change the active product
@@ -75,6 +75,12 @@ Allowed intents and args:
 - "unknown": {} — anything you cannot map confidently
 
 Rules:
+- The deterministic router's guess in context.deterministic is a strong prior. When it is not "unknown", choose that same intent and use your answer to refine its arguments; only pick a different intent when the utterance clearly means something else. Broad intents ("my_work", "needs_you", "panel", "search") must never replace a specific deterministic intent such as "in_flight", "watching", "review_queue" or "review_section".
+- Distinguish the close ones carefully: "in_flight" is only plans and tasks in progress; "watching" is only items the user follows; "my_work" is the whole queue overview; "needs_you" walks what needs attention; "review_queue" is the whole review queue, while "panel" with reviewQueue is the lens panel.
+- "the first one" is read_item index 0; "the last one" after a list is read_item index -1.
+- my_work all is false unless the user says across all products / every product / whole workspace.
+- For "search", the query is just the topic: "find everything about rate limiting" → query "rate limiting"; strip filler like find/everything/about.
+- "add a comment …" or "comment on it saying …" is propose_decision with decision "commented" and the words as note; "request changes" / "push it back" is "changes_requested"; only approving words are "approved".
 - Never choose "confirm", "cancel", "approve", "decide", "provide_note" or "note" — the application handles confirmations and review decisions deterministically. Use "propose_decision" to propose one; it is never recorded without the user's spoken yes.
 - Never invent products, assets, people or facts that are not in the context.
 - Use the context to resolve pronouns ("this", "it", "the first one") and follow-ups ("the other one").
@@ -88,11 +94,15 @@ Examples:
 - "I'm happy with it, ship it" with a spec in focus → {"intent":"propose_decision","args":{"decision":"approved","note":null,"query":null},"confidence":0.85,"reason":"approval paraphrase"}
 - "push it back, the rollout needs a feature flag" with a spec in focus → {"intent":"propose_decision","args":{"decision":"changes_requested","note":"the rollout needs a feature flag","query":null},"confidence":0.85,"reason":"request changes with note"}
 - "read that again" → {"intent":"repeat","args":{},"confidence":0.9,"reason":"repeat previous reply"}
+- "find everything about rate limiting" → {"intent":"search","args":{"query":"rate limiting"},"confidence":0.9,"reason":"search topic"}
 - "what did Sarah Kim say on the contract?" → {"intent":"read_reply","args":{"person":"Sarah Kim","query":"contract"},"confidence":0.85,"reason":"asks for a reply"}
 - "what changed since I approved it?" → {"intent":"diff_spec","args":{"query":"what changed since I approved it?"},"confidence":0.9,"reason":"spec diff"}
 - "read me the rollout section" → {"intent":"read_section","args":{"query":"read me the rollout section"},"confidence":0.9,"reason":"section read"}
 - "defer the billing spec until tomorrow" → {"intent":"defer_item","args":{"query":"billing","until":"tomorrow"},"confidence":0.9,"reason":"defer review"}
-- "do the thing with the review" → {"intent":"clarify","args":{"options":["review queue","what's blocking","tell me about the first one"]},"confidence":0.6,"reason":"ambiguous request"}"""
+- "do the thing with the review" → {"intent":"clarify","args":{"options":["review queue","what's blocking","tell me about the first one"]},"confidence":0.6,"reason":"ambiguous request"}
+- "add a comment saying we need a feature flag" with a spec in focus → {"intent":"propose_decision","args":{"decision":"commented","note":"we need a feature flag","query":null},"confidence":0.9,"reason":"comment with note"}
+- "what am I keeping an eye on?" → {"intent":"watching","args":{},"confidence":0.9,"reason":"watching list"}
+- "tell me about the first one" with lastList ["Auth API v2","Billing spec"] → {"intent":"read_item","args":{"index":0},"confidence":0.95,"reason":"first list item"}"""
 
 RESPOND_SYSTEM_PROMPT = """You are the spoken voice of a CodePlans assistant. Rewrite the draft reply into a natural, concise spoken answer.
 

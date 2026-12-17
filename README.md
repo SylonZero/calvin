@@ -56,7 +56,7 @@ pnpm desktop          # desktop app around jarvis (spawns both sidecars itself â
 | `pnpm graph` | `nx graph` â€” the project graph |
 | `pnpm demo` / `pnpm demo:dry` | Demo script against the local instance (full / without the mutating beat) |
 | `pnpm voice:check --say "What's on my plate?" --expect "My Work"` | Headless speech-stack check |
-| `pnpm eval:routing` | Routing eval over the golden utterances against the configured inference provider (`-- --min 0.8 --verbose`) |
+| `pnpm eval:routing` | Routing eval over 39 golden utterances through the deterministic + model pipeline; per-category accuracy, latency stats, misses (`-- --min 0.8 --verbose --json`) |
 
 ## Tests
 

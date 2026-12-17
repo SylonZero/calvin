@@ -21,11 +21,9 @@
       "history": []
     },
     "expect": {
-      "intent": "my_work",
-      "args": {
-        "all": false
-      }
-    }
+      "intent": "greeting"
+    },
+    "category": "paraphrase"
   },
   {
     "utterance": "Give me the rundown on what is waiting for me",
@@ -53,7 +51,8 @@
       "args": {
         "all": false
       }
-    }
+    },
+    "category": "paraphrase"
   },
   {
     "utterance": "What do I need to deal with across all products?",
@@ -85,7 +84,8 @@
       "args": {
         "all": true
       }
-    }
+    },
+    "category": "paraphrase"
   },
   {
     "utterance": "Show me what's in my review queue",
@@ -113,7 +113,8 @@
       "args": {
         "all": false
       }
-    }
+    },
+    "category": "queue"
   },
   {
     "utterance": "What's blocking everyone?",
@@ -141,7 +142,8 @@
       "args": {
         "section": "blocking"
       }
-    }
+    },
+    "category": "queue"
   },
   {
     "utterance": "What changed since my last approval?",
@@ -169,7 +171,8 @@
       "args": {
         "query": "What changed since my last approval?"
       }
-    }
+    },
+    "category": "spec_and_misc"
   },
   {
     "utterance": "Catch me up on what needs ratifying",
@@ -197,7 +200,8 @@
       "args": {
         "section": "catch_up"
       }
-    }
+    },
+    "category": "queue"
   },
   {
     "utterance": "Switch to MindStaq",
@@ -229,7 +233,8 @@
       "args": {
         "query": "MindStaq"
       }
-    }
+    },
+    "category": "navigation"
   },
   {
     "utterance": "Open the auth thing",
@@ -262,7 +267,8 @@
       "args": {
         "query": "Auth Service"
       }
-    }
+    },
+    "category": "navigation"
   },
   {
     "utterance": "Who takes care of the billing piece?",
@@ -295,7 +301,8 @@
       "args": {
         "query": "Billing API"
       }
-    }
+    },
+    "category": "navigation"
   },
   {
     "utterance": "What does the API Gateway depend on?",
@@ -328,7 +335,8 @@
       "args": {
         "query": "API Gateway"
       }
-    }
+    },
+    "category": "navigation"
   },
   {
     "utterance": "List the assets in this product",
@@ -357,7 +365,8 @@
     },
     "expect": {
       "intent": "list_assets"
-    }
+    },
+    "category": "navigation"
   },
   {
     "utterance": "Show me the plans at risk",
@@ -386,7 +395,8 @@
       "args": {
         "panel": "plansAtRisk"
       }
-    }
+    },
+    "category": "navigation"
   },
   {
     "utterance": "What am I working on right now?",
@@ -411,7 +421,8 @@
     },
     "expect": {
       "intent": "in_flight"
-    }
+    },
+    "category": "queue"
   },
   {
     "utterance": "What am I keeping an eye on?",
@@ -436,7 +447,8 @@
     },
     "expect": {
       "intent": "watching"
-    }
+    },
+    "category": "queue"
   },
   {
     "utterance": "Put me in the architect lens",
@@ -459,7 +471,8 @@
       "args": {
         "lens": "architect"
       }
-    }
+    },
+    "category": "paraphrase"
   },
   {
     "utterance": "Tell me about the first one",
@@ -496,7 +509,8 @@
       "args": {
         "index": 0
       }
-    }
+    },
+    "category": "follow_up"
   },
   {
     "utterance": "Read the next one",
@@ -530,7 +544,8 @@
     },
     "expect": {
       "intent": "next_item"
-    }
+    },
+    "category": "follow_up"
   },
   {
     "utterance": "Why is this ranked here?",
@@ -560,7 +575,8 @@
     },
     "expect": {
       "intent": "explain_why"
-    }
+    },
+    "category": "follow_up"
   },
   {
     "utterance": "Read that again",
@@ -594,7 +610,8 @@
     },
     "expect": {
       "intent": "repeat"
-    }
+    },
+    "category": "follow_up"
   },
   {
     "utterance": "I'm happy with it, ship it",
@@ -627,7 +644,8 @@
       "args": {
         "decision": "approved"
       }
-    }
+    },
+    "category": "decisions"
   },
   {
     "utterance": "Push it back, the rollout needs a feature flag",
@@ -661,7 +679,8 @@
         "decision": "changes_requested",
         "note": "the rollout needs a feature flag"
       }
-    }
+    },
+    "category": "decisions"
   },
   {
     "utterance": "Add a comment saying we need a feature flag for rollout",
@@ -690,12 +709,13 @@
       "history": []
     },
     "expect": {
-      "intent": "propose_decision",
+      "intent": "decide",
       "args": {
         "decision": "commented",
         "note": "we need a feature flag for rollout"
       }
-    }
+    },
+    "category": "decisions"
   },
   {
     "utterance": "Find everything about rate limiting",
@@ -723,7 +743,8 @@
       "args": {
         "query": "rate limiting"
       }
-    }
+    },
+    "category": "spec_and_misc"
   },
   {
     "utterance": "Where am I right now?",
@@ -749,7 +770,8 @@
     },
     "expect": {
       "intent": "where_am_i"
-    }
+    },
+    "category": "navigation"
   },
   {
     "utterance": "Do the thing with the review",
@@ -776,7 +798,8 @@
     },
     "expect": {
       "intent": "clarify"
-    }
+    },
+    "category": "paraphrase"
   },
   {
     "utterance": "What was Sarah Kim's reply on the contract?",
@@ -809,6 +832,386 @@
       "intent": "read_reply",
       "args": {
         "person": "Sarah Kim"
+      }
+    },
+    "category": "follow_up"
+  },
+  {
+    "utterance": "What's on my plate?",
+    "category": "queue",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "my_work",
+      "args": {
+        "all": false
+      }
+    }
+  },
+  {
+    "utterance": "What needs me?",
+    "category": "queue",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "needs_you"
+    }
+  },
+  {
+    "utterance": "Review queue",
+    "category": "queue",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "review_queue",
+      "args": {
+        "all": false
+      }
+    }
+  },
+  {
+    "utterance": "What's in flight?",
+    "category": "queue",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "in_flight"
+    }
+  },
+  {
+    "utterance": "What am I watching?",
+    "category": "queue",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "watching"
+    }
+  },
+  {
+    "utterance": "Read me the rollout section",
+    "category": "spec",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [
+        "API Gateway",
+        "Auth Service",
+        "Billing API"
+      ],
+      "focusReview": {
+        "title": "API Gateway v2 contract",
+        "subjectType": "spec",
+        "version": 5
+      },
+      "lastList": [
+        "Auth API v2",
+        "Billing spec"
+      ],
+      "history": []
+    },
+    "expect": {
+      "intent": "read_section"
+    }
+  },
+  {
+    "utterance": "What's in section 2?",
+    "category": "spec",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [
+        "API Gateway",
+        "Auth Service",
+        "Billing API"
+      ],
+      "focusReview": {
+        "title": "API Gateway v2 contract",
+        "subjectType": "spec",
+        "version": 5
+      },
+      "lastList": [
+        "Auth API v2",
+        "Billing spec"
+      ],
+      "history": []
+    },
+    "expect": {
+      "intent": "read_section"
+    }
+  },
+  {
+    "utterance": "Defer the billing spec until tomorrow",
+    "category": "spec",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [
+        "Auth API v2",
+        "Billing spec",
+        "Analytics Pipeline Overhaul"
+      ],
+      "history": []
+    },
+    "expect": {
+      "intent": "defer_item",
+      "args": {
+        "query": "billing",
+        "until": "tomorrow"
+      }
+    }
+  },
+  {
+    "utterance": "Snooze the billing review until next week",
+    "category": "spec",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [
+        "Auth API v2",
+        "Billing spec",
+        "Analytics Pipeline Overhaul"
+      ],
+      "history": []
+    },
+    "expect": {
+      "intent": "defer_item",
+      "args": {
+        "query": "billing",
+        "until": "next week"
+      }
+    }
+  },
+  {
+    "utterance": "Tell me about the last one",
+    "category": "follow_up",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [
+        "Auth API v2",
+        "Billing spec",
+        "Analytics Pipeline Overhaul"
+      ],
+      "history": []
+    },
+    "expect": {
+      "intent": "read_item",
+      "args": {
+        "index": -1
+      }
+    }
+  },
+  {
+    "utterance": "Tell me about the second one",
+    "category": "follow_up",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [
+        "Auth API v2",
+        "Billing spec",
+        "Analytics Pipeline Overhaul"
+      ],
+      "history": []
+    },
+    "expect": {
+      "intent": "read_item",
+      "args": {
+        "index": 1
+      }
+    }
+  },
+  {
+    "utterance": "What's the auth spec about?",
+    "category": "follow_up",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [
+        {
+          "name": "Codeplans API",
+          "slug": "codeplans-api"
+        }
+      ],
+      "assets": [],
+      "lastList": [
+        "Auth API v2",
+        "Billing spec",
+        "Analytics Pipeline Overhaul"
+      ],
+      "history": []
+    },
+    "expect": {
+      "intent": "read_item",
+      "args": {
+        "index": 0
       }
     }
   }
