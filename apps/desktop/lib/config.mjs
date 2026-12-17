@@ -20,12 +20,12 @@ export const DEFAULT_INFERENCE = {
 export const DEFAULT_ACCOUNT = { url: '', mcpUrl: '', apiKey: '', name: '', email: '' }
 export const DEFAULT_VOICE = { voice: 'af_heart', speed: 1.0, language: 'en' }
 
-/** Test-harness mode defaults to the Gemma 2 9B bundled model for conversational testing. */
-export const HARNESS_DEFAULT_MODEL = 'mlx-community/gemma-2-9b-it-4bit'
+/** Test-harness mode defaults to the Gemma 4 E2B bundled model for conversational testing. */
+export const HARNESS_DEFAULT_MODEL = 'mlx-community/gemma-4-e2b-it-4bit'
 
 /**
  * Model to use in test-harness mode: an explicit INFERENCE_MODEL env or a
- * non-default model in config.json wins; otherwise the Gemma 2 9B variant.
+ * non-default model in config.json wins; otherwise the Gemma 4 E2B variant.
  */
 export function harnessInferenceModel({ model = null, env = process.env } = {}) {
   const envModel = String(env.INFERENCE_MODEL || '').trim()

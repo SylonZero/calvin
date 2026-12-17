@@ -14,6 +14,7 @@ export const BUNDLED_MLX_MODELS = [
   { id: 'mlx-community/Qwen2.5-3B-Instruct-4bit', label: 'Qwen2.5 3B Instruct (4-bit) — default', size: '~1.8 GB' },
   { id: 'mlx-community/Qwen2.5-7B-Instruct-4bit', label: 'Qwen2.5 7B Instruct (4-bit)', size: '~4.3 GB' },
   { id: 'mlx-community/gemma-2-9b-it-4bit', label: 'Gemma 2 9B Instruct (4-bit)', size: '~5.5 GB' },
+  { id: 'mlx-community/gemma-4-e2b-it-4bit', label: 'Gemma 4 E2B Instruct (4-bit) — recommended for the harness', size: '~3.6 GB' },
 ]
 
 export const DEFAULT_BUNDLED_MODEL = BUNDLED_MLX_MODELS[0].id

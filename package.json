@@ -12,7 +12,7 @@
     "dev": "node tools/dev.mjs",
     "dev:mvp": "node tools/dev.mjs",
     "dev:jarvis": "APP=jarvis node tools/dev.mjs",
-    "dev:inference": "LOCAL_INFERENCE=1 INFERENCE_ENABLED=1 INFERENCE_MODEL=${INFERENCE_MODEL:-mlx-community/gemma-2-9b-it-4bit} node tools/dev.mjs",
+    "dev:inference": "LOCAL_INFERENCE=1 INFERENCE_ENABLED=1 INFERENCE_MODEL=${INFERENCE_MODEL:-mlx-community/gemma-4-e2b-it-4bit} node tools/dev.mjs",
     "dev:assistant": "node apps/jarvis-mvp/src/server.mjs",
     "dev:voice": "services/voice/.venv/bin/python services/voice/server.py",
     "dev:codeplans": "bash tools/dev-codeplans.sh",

@@ -28,6 +28,7 @@ CURATED_MODELS = [
     "mlx-community/Qwen2.5-3B-Instruct-4bit",
     "mlx-community/Qwen2.5-7B-Instruct-4bit",
     "mlx-community/gemma-2-9b-it-4bit",
+    "mlx-community/gemma-4-e2b-it-4bit",
 ]
 
 
@@ -98,9 +99,21 @@ Rules:
 _CODE_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
 
+def _strip_thought_channel(raw: str) -> str:
+    """Drop Gemma 4 style reasoning output (<|channel>thought ... <channel|>) and keep the answer."""
+    text = raw or ""
+    marker = "<channel|>"
+    if marker in text:
+        text = text.rsplit(marker, 1)[1]
+    text = text.lstrip()
+    if text.startswith("<|channel>"):
+        raise ValueError("model reply contained only reasoning (no final answer)")
+    return text
+
+
 def parse_route_json(raw: str) -> dict[str, Any]:
     """Parse a model reply into {intent, args, confidence, reason}. Raises ValueError."""
-    text = _CODE_FENCE.sub("", (raw or "").strip()).strip()
+    text = _CODE_FENCE.sub("", _strip_thought_channel(raw).strip()).strip()
     start = text.find("{")
     end = text.rfind("}")
     if start < 0 or end <= start:
@@ -158,7 +171,7 @@ def parse_route_json(raw: str) -> dict[str, Any]:
 
 def clean_spoken_text(raw: str, max_chars: int = 600) -> str:
     """Clean a model reply for speech. Raises ValueError if it is not usable."""
-    text = (raw or "").strip()
+    text = _strip_thought_channel(raw).strip()
     text = re.sub(r"^```[a-z]*\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
     if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
         text = text[1:-1].strip()
@@ -225,7 +238,11 @@ class LocalInferenceRuntime:
     def _generate_sync(self, messages: list[dict[str, str]], max_tokens: int) -> str:
         from mlx_lm import generate
 
-        prompt = self._tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        try:
+            # Gemma 4 style models reason by default; thinking is off for these short tasks.
+            prompt = self._tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)
+        except TypeError:
+            prompt = self._tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
         return generate(self._model, self._tokenizer, prompt=prompt, max_tokens=max_tokens, verbose=False)
 
     async def _chat(self, messages: list[dict[str, str]], max_tokens: int) -> str:
