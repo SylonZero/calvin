@@ -621,13 +621,38 @@ async function startSession() {
   }
 }
 
+/** Clear everything the previous session showed: captions, card, trace, queue, suggestions. */
+function clearSessionUi() {
+  if (sayTimer) {
+    clearInterval(sayTimer)
+    sayTimer = null
+  }
+  seenIntents = new Set()
+  lastQueueRows = []
+  setUserCaption('')
+  if (els.says) els.says.innerHTML = ''
+  if (els.trace) els.trace.innerHTML = '<span class="empty">None yet this session.</span>'
+  if (els.sugg) els.sugg.innerHTML = '<span class="empty">Start a session to see suggestions.</span>'
+  if (els.queueHead) els.queueHead.textContent = 'This pass'
+  if (els.queue) els.queue.innerHTML = '<span class="empty">Ask “what needs me” or “review queue”.</span>'
+  if (els.cardIn) els.cardIn.innerHTML = ''
+  els.stage?.classList.remove('hasCard')
+  if (els.pivotTag) {
+    els.pivotTag.textContent = ''
+    els.pivotTag.classList.remove('on')
+  }
+  sessionState = null
+  setMode('idle')
+}
+
 async function resetSession() {
   if (!sessionId) return
   try {
     if (voiceConnected) stopVoice()
     const res = await api('/api/reset', { sessionId })
-    seenIntents = new Set()
+    clearSessionUi()
     renderState(res.state)
+    els.textInput.focus()
     toast('Session reset')
   } catch (err) {
     toast(err.message)
