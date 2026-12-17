@@ -47,6 +47,13 @@ export async function reviewQueue(ctx, { callTool }, { all = false } = {}) {
   const next = summary.next || []
   const nextSpeech = next.slice(0, 3).map((n, i) => `${i + 1}, ${n.title}, ${n.verb.toLowerCase()}${n.why?.length ? ' — ' + n.why.slice(0, 2).join(', ') : ''}`).join('; ')
   return {
+    card: {
+      type: 'queue',
+      kindLabel: 'Review queue',
+      title: `${summary.total} thing${summary.total === 1 ? '' : 's'} need you`,
+      meta: `${scope} · suggested pass ${pass || '—'}`,
+      rows: next.slice(0, 8).map((n) => ({ section: n.section, sectionLabel: lensLabel(n.section), title: n.title, meta: `${SUBJECT_LABEL[n.subjectType] || n.subjectType} · v${n.version}`, why: n.headline || (n.why || []).join(', '), verb: n.verb, effort: n.effort })),
+    },
     speech: `Your review queue has ${summary.total} item${summary.total === 1 ? '' : 's'} ${scope}: ${sectionsSpeech}. Suggested pass: ${pass}. Top of the queue: ${nextSpeech}. Say "what's blocking", "catch up", or "tell me about the first one".`,
     detail: [
       `Review queue — ${scope} · ${summary.total} total (${summary.totals?.spec ?? 0} specs, ${summary.totals?.code_plan ?? 0} code plans)`,
@@ -74,11 +81,19 @@ export async function reviewSection(ctx, { callTool }, { section }) {
     }
   }
   const spoken = items.map((it, i) => {
+    if (it.headline) return `${i + 1}. ${it.headline}`
     const why = it.why?.length ? `, because ${it.why.slice(0, 3).join(', ')}` : ''
     const decide = it.canDecide ? ' You can decide this one.' : it.canRatify ? ' You can ratify this one.' : ''
     return `${i + 1}. ${it.title}, a ${SUBJECT_LABEL[it.subjectType] || it.subjectType} at version ${it.version}${it.versionsBehind ? `, and you are behind by ${it.versionsBehind} version${it.versionsBehind === 1 ? '' : 's'}` : ''}${it.waitingOn?.length ? `, waiting on ${it.waitingOn.join(', ')}` : ''}${why}.${decide}`
   })
   return {
+    card: {
+      type: 'queue',
+      kindLabel: lensLabel(section),
+      title: `${res.total ?? items.length} item${(res.total ?? items.length) === 1 ? '' : 's'} · ${lensLabel(section)}`,
+      meta: scope,
+      rows: items.slice(0, 8).map((it) => ({ section: it.section || section, sectionLabel: lensLabel(it.section || section), title: it.title, meta: `${SUBJECT_LABEL[it.subjectType] || it.subjectType} · v${it.version}`, why: it.headline || (it.why || []).join(', '), verb: it.verb, effort: it.effort })),
+    },
     speech: `${res.total ?? items.length} item${(res.total ?? items.length) === 1 ? '' : 's'} in ${lensLabel(section)} ${scope}. ${spoken.join(' ')}${(res.total ?? items.length) > items.length ? ` And ${(res.total ?? items.length) - items.length} more.` : ''} Say "tell me about the first one".`,
     detail: items.map((it) => `  ${it.rank}. ${it.title} — ${it.verb} · ${SUBJECT_LABEL[it.subjectType] || it.subjectType} v${it.version} · ${it.section} · effort ${it.effort || '—'}${it.why?.length ? '\n      why: ' + it.why.join(', ') : ''}${it.canDecide ? '\n      can decide' : ''}${it.canRatify ? ' · can ratify' : ''}`).join('\n'),
   }
@@ -202,6 +217,7 @@ export async function readReply(ctx, { callTool }, { query = null, person = null
         ? `${chosen.title}. ${chosen.summary}`
         : `${chosen.title}. I don't have the text of it — say "what needs me" to see your notifications.`
     return {
+      card: { type: 'reply', kindLabel: 'Reply', title: chosen.title, meta: chosen.eventType || '', body: said || chosen.summary || '' },
       speech,
       detail: `Notification: ${chosen.title}\n${said || chosen.summary || ''}${chosen.url ? `\n${chosen.url}` : ''}`,
     }
@@ -210,7 +226,11 @@ export async function readReply(ctx, { callTool }, { query = null, person = null
   if (f) {
     const comment = pickComment(await commentsFor(callTool, f.subjectType, f.subjectId), person, needles)
     if (comment) {
-      return { speech: `On "${f.title}": ${quoteComment(comment)}`, detail: `Comment on ${f.subjectType} ${f.subjectId}: ${quoteComment(comment)}` }
+      return {
+        card: { type: 'reply', kindLabel: 'Comment', title: f.title, meta: comment.authorName || '', body: comment.body || '' },
+        speech: `On "${f.title}": ${quoteComment(comment)}`,
+        detail: `Comment on ${f.subjectType} ${f.subjectId}: ${quoteComment(comment)}`,
+      }
     }
   }
   return { speech: `I couldn't find a reply from ${person || 'that'}. Say "what needs me" to see your notifications, or open the spec first.` }
@@ -299,6 +319,13 @@ export async function readSubject(ctx, { callTool }, { subject, item = {} }) {
       : 'You are not a reviewer on this one.'
 
   return {
+    card: {
+      type: 'spec',
+      kindLabel: `${SUBJECT_LABEL[subjectType] || subjectType}${productName ? ' · ' + productName : ''}`,
+      title,
+      meta: `version ${version} · ${subjectData.status || '—'}${canDecide ? ' · you can decide' : canRatify ? ' · you can ratify' : ''}`,
+      body: bodySummary,
+    },
     speech: `${title}, a ${SUBJECT_LABEL[subjectType]} at version ${version}${productName ? ' in ' + productName : ''}. ${why} ${request} ${bodySummary} ${verdict}`.replace(/\s+/g, ' ').trim(),
     detail: `${detailBody}\n\n—\nReview state: ${current?.state || 'none'}${reviewId ? ` · review ${reviewId}` : ''} · you can decide: ${canDecide} · can ratify: ${canRatify}${item.why?.length ? '\nWhy ranked: ' + item.why.join(', ') : ''}`,
     focus: ctx.focusReview,
@@ -364,6 +391,227 @@ export function buildReadback(f, decision, note) {
   return `Confirm: ${DECISION_VERB[decision]} "${f.title}" — ${label}, version ${f.version}${f.productName ? ', ' + f.productName : ''}${notePart}. This records it through your API key and will be shown as agent-recorded. Say yes to confirm, or no to cancel.`
 }
 
+// ---------- spec outline, section reads, diff, deferral ----------
+
+function contentTokens(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 2 && !['the', 'and', 'for', 'with', 'from', 'that', 'this', 'spec', 'please', 'about', 'what', 'changed', 'since', 'approved', 'section', 'read', 'part', 'chapter', 'defer', 'snooze', 'until', 'till', 'tomorrow'].includes(w))
+}
+
+function titleMatches(title, query) {
+  const tokens = contentTokens(query)
+  if (!tokens.length) return false
+  const t = String(title || '').toLowerCase()
+  return tokens.some((w) => t.includes(w))
+}
+
+/** Resolve a spec for outline/diff/section reads: focus, last list, or search. */
+async function resolveSpecTarget(ctx, { callTool }, query) {
+  const f = ctx.focusReview
+  if (f && f.subjectType === 'spec' && (!query || titleMatches(f.title, query))) return { id: f.subjectId, title: f.title }
+  const items = ctx.lastList?.items || []
+  const hit = query ? items.find((it) => it.subjectType === 'spec' && titleMatches(it.title, query)) : null
+  if (hit) return { id: hit.subjectId, title: hit.title }
+  if (query) {
+    try {
+      const res = await callTool('search', { query, types: ['spec'], limit: 5 })
+      const results = (res?.results || []).filter((r) => r.type === 'spec')
+      if (results.length) return { id: results[0].id, title: results[0].title }
+    } catch {
+      /* fall through */
+    }
+  }
+  if (f && f.subjectType === 'spec') return { id: f.subjectId, title: f.title }
+  const listed = items.find((it) => it.subjectType === 'spec' && it.subjectId)
+  if (listed) return { id: listed.subjectId, title: listed.title }
+  return null
+}
+
+/** diff_spec: what changed since the user last approved (or between two versions). */
+export async function diffSpec(ctx, { callTool }, { query = null } = {}) {
+  const target = await resolveSpecTarget(ctx, { callTool }, query)
+  if (!target) return { speech: 'Open or name a spec first, then ask what changed since you approved it.' }
+  let diff
+  try {
+    diff = await callTool('diff_spec', { id: target.id })
+  } catch (err) {
+    return { speech: `I couldn't compare versions of ${target.title}: ${err?.message || err}` }
+  }
+  const sections = diff.sections || []
+  const added = sections.filter((x) => x.change === 'added').map((x) => x.heading)
+  const removed = sections.filter((x) => x.change === 'removed').map((x) => x.heading)
+  const changed = sections.filter((x) => x.change === 'changed').map((x) => x.heading)
+  const parts = []
+  if (added.length) parts.push(`added: ${added.join(', ')}`)
+  if (changed.length) parts.push(`changed: ${changed.join(', ')}`)
+  if (removed.length) parts.push(`removed: ${removed.join(', ')}`)
+  const speech = parts.length
+    ? `${diff.title} changed from version ${diff.fromVersion} to version ${diff.toVersion}. ${parts.join('; ')}.`
+    : `${diff.title} is unchanged between version ${diff.fromVersion} and version ${diff.toVersion}.`
+  const detail = [
+    `${diff.title} · v${diff.fromVersion} → v${diff.toVersion}`,
+    ...sections.map((x) => `  [${x.change}] ${x.heading}${x.linesAdded || x.linesRemoved ? ` (+${x.linesAdded || 0} −${x.linesRemoved || 0})` : ''}`),
+    '',
+    ...(diff.hunks || []).flatMap((h) => [`§ ${h.heading}`, ...h.lines.map((l) => `  ${l.type === 'added' ? '+' : l.type === 'removed' ? '-' : ' '} ${l.text}`)]),
+  ].join('\n')
+  return {
+    card: { type: 'diff', kindLabel: `Spec · ${diff.title}`, title: diff.title, meta: `v${diff.fromVersion} → v${diff.toVersion}`, sections, hunks: diff.hunks || [] },
+    speech,
+    detail,
+  }
+}
+
+/** Read one spec section (by heading words or number) using the outline + section tools. */
+export async function readSection(ctx, { callTool }, { query = null } = {}) {
+  const target = await resolveSpecTarget(ctx, { callTool }, null)
+  if (!target) return { speech: 'Open a spec first — say "tell me about the first one" from the review queue — then ask for a section.' }
+  let outline
+  try {
+    outline = await callTool('get_spec_outline', { id: target.id })
+  } catch (err) {
+    return { speech: `I couldn't read the outline of ${target.title}: ${err?.message || err}` }
+  }
+  const sections = outline.sections || []
+  if (!sections.length) return { speech: `${outline.title} has no sections to read.` }
+  const wanted = String(query || '').trim()
+  let match = null
+  const num = wanted.match(/\b(?:section|part|chapter|number)\s*(\d{1,2})\b/i) || wanted.match(/^(\d{1,2})$/)
+  if (num) match = sections[Number(num[1]) - 1] || null
+  if (!match && wanted) {
+    const tokens = contentTokens(wanted)
+    let best = null
+    let bestScore = 0
+    for (const sec of sections) {
+      const h = `${sec.heading} ${sec.slug}`.toLowerCase()
+      const score = tokens.filter((t) => h.includes(t)).length
+      if (score > bestScore) {
+        best = sec
+        bestScore = score
+      }
+    }
+    if (best) match = best
+  }
+  if (!match) match = sections[0]
+  let sec
+  try {
+    sec = await callTool('get_spec_section', { id: target.id, slug: match.slug })
+  } catch (err) {
+    return { speech: `I couldn't read that section: ${err?.message || err}` }
+  }
+  const plain = markdownToPlain(sec.text, 700)
+  const comments = (sec.comments || []).length
+  ctx.lastSection = { specId: target.id, slug: match.slug, heading: sec.heading, title: outline.title }
+  if (!ctx.focusReview) {
+    // Reading a section puts the spec in focus so "approve it" works next.
+    ctx.focusReview = {
+      subjectType: 'spec',
+      subjectId: target.id,
+      title: outline.title,
+      version: sec.version,
+      reviewId: null,
+      canDecide: false,
+      canRatify: false,
+      why: [],
+      section: null,
+      rank: null,
+    }
+  }
+  const index = sections.findIndex((x) => x.slug === match.slug)
+  return {
+    card: {
+      type: 'section',
+      kindLabel: `${outline.title} · v${sec.version}`,
+      title: sec.heading,
+      meta: `§ ${index + 1} of ${sections.length} · read aloud`,
+      text: sec.text,
+      outline: sections.map((x) => ({ heading: x.heading, slug: x.slug, current: x.slug === match.slug, comments: x.openComments })),
+    },
+    speech: `From ${outline.title}, version ${sec.version}, ${sec.heading}: ${plain}${comments ? ` There ${comments === 1 ? 'is' : 'are'} ${comments} open comment thread${comments === 1 ? '' : 's'} on this section.` : ''}`,
+    detail: `${sec.heading} (${sec.slug}) · ${outline.title} v${sec.version}\n\n${sec.text}`,
+  }
+}
+
+/** Parse a deferral time phrase to an ISO timestamp (tomorrow, next week, a weekday, or a date). */
+export function parseUntil(raw, now = new Date()) {
+  const s = String(raw || '').trim()
+  if (!s) return null
+  const lower = s.toLowerCase()
+  const at = (d, h = 9) => {
+    d.setHours(h, 0, 0, 0)
+    return d.toISOString()
+  }
+  if (/\btomorrow\b/.test(lower)) {
+    const d = new Date(now)
+    d.setDate(d.getDate() + 1)
+    return at(d)
+  }
+  if (/\btonight\b/.test(lower)) {
+    const d = new Date(now)
+    d.setHours(20, 0, 0, 0)
+    if (d <= now) d.setDate(d.getDate() + 1)
+    return d.toISOString()
+  }
+  if (/\bnext week\b/.test(lower)) {
+    const d = new Date(now)
+    d.setDate(d.getDate() + 7)
+    return at(d)
+  }
+  const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+  for (const day of days) {
+    if (new RegExp(`\\b${day}\\b`).test(lower)) {
+      const d = new Date(now)
+      const delta = (days.indexOf(day) - d.getDay() + 7) % 7 || 7
+      d.setDate(d.getDate() + delta)
+      return at(d)
+    }
+  }
+  const parsed = Date.parse(s)
+  if (!Number.isNaN(parsed) && parsed > now.getTime()) return new Date(parsed).toISOString()
+  return null
+}
+
+function formatUntil(iso) {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(d)
+}
+
+/** Defer a queued review until a time — gated by the spoken confirmation read-back. */
+export async function deferItem(ctx, { callTool }, { query = null, until = null } = {}) {
+  let row = null
+  const f = ctx.focusReview
+  if (f && f.reviewId && (!query || titleMatches(f.title, query))) row = { reviewId: f.reviewId, title: f.title }
+  if (!row) {
+    try {
+      const queue = await callTool('get_review_queue', {})
+      const rows = [...(queue.next || []), ...(queue.items || [])]
+      row = rows.find((r) => r.reviewId && (!query || titleMatches(r.title, query))) || rows.find((r) => r.reviewId) || null
+    } catch {
+      row = null
+    }
+  }
+  if (!row) return { speech: `I couldn't find a queued review${query ? ` matching "${query}"` : ''} to defer.` }
+  const iso = until ? parseUntil(until) : null
+  if (until && !iso) return { speech: `I couldn't understand "${until}" as a time. Try "defer it until tomorrow" or a date.` }
+  const untilChanged = !until
+  const whenLabel = iso ? formatUntil(iso) : 'it changes'
+  const readback = `Confirm: defer "${row.title}" until ${whenLabel}. Say yes to confirm, or no to cancel.`
+  ctx.pendingConfirmation = {
+    kind: 'review_deferral',
+    reviewId: row.reviewId,
+    title: row.title,
+    until: iso,
+    untilChanged,
+    readback,
+    createdAt: Date.now(),
+    expiresAt: Date.now() + 120_000,
+  }
+  return { speech: readback, pending: true, pendingConfirmation: ctx.pendingConfirmation }
+}
+
 export async function confirmPending(ctx, { callTool }) {
   const pending = ctx.pendingConfirmation
   if (!pending) return { speech: 'There is nothing waiting for confirmation.' }
@@ -373,12 +621,26 @@ export async function confirmPending(ctx, { callTool }) {
   }
   clearPending(ctx)
 
+  if (pending.kind === 'review_deferral') {
+    const args = { reviewId: pending.reviewId }
+    if (pending.until) args.until = pending.until
+    if (pending.untilChanged) args.untilChanged = true
+    const result = await callTool('defer_review_item', args)
+    const when = pending.until ? ` until ${formatUntil(pending.until)}` : ' until it changes'
+    return {
+      speech: `Deferred. "${pending.title}" is out of your queue${when}.`,
+      detail: `Deferred via defer_review_item: ${JSON.stringify(result).slice(0, 300)}`,
+      result,
+    }
+  }
+
   const { decision, note, reviewId, subjectType, subjectId, version, title } = pending
   let result
   let how
   if (decision === 'approved' && !reviewId && subjectType === 'spec') {
     result = await callTool('approve_spec', {
       items: [{ specId: subjectId, expectedVersion: version, ...(note ? { note } : {}) }],
+      channel: 'voice',
     })
     how = 'approve_spec'
   } else if (reviewId) {
@@ -386,6 +648,7 @@ export async function confirmPending(ctx, { callTool }) {
       reviewId,
       decision,
       expectedVersion: version,
+      channel: 'voice',
       ...(note ? { note } : {}),
     })
     how = 'decide_review'

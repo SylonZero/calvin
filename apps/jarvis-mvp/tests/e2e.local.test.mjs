@@ -8,7 +8,7 @@ import { Orchestrator } from '../../../libs/domain/src/orchestrator.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '..')
-const MCP_URL = process.env.CODEPLANS_MCP_URL || 'http://localhost:4123/api/mcp/mcp'
+const MCP_URL = process.env.CODEPLANS_MCP_URL || 'http://localhost:4123/api/mcp/voice/mcp'
 const KEYS_FILE = process.env.CODEPLANS_KEYS_FILE || path.resolve(ROOT, '..', '..', 'codeplans-local', 'local-api-keys.json')
 
 async function localReady() {

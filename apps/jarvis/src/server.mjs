@@ -9,7 +9,7 @@
  *
  * Config (env):
  *   PORT                  default 4177
- *   CODEPLANS_MCP_URL     default http://localhost:4123/api/mcp/mcp
+ *   CODEPLANS_MCP_URL     default http://localhost:4123/api/mcp/voice/mcp (voice toolset)
  *   CODEPLANS_API_KEY     API key for the configured account (desktop passes it)
  *   CODEPLANS_USER_NAME / CODEPLANS_USER_EMAIL
  *   JARVIS_SETTINGS_FILE  settings file (desktop passes config.json); in-memory when unset

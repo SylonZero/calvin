@@ -34,6 +34,9 @@ Allowed intents and args:
 - "switch_lens": {"lens": one of "developer","code_owner","architect","eng_manager"}
 - "repeat": {} — say the previous reply again ("repeat that", "say that again"); do not use repeat when the user says "the last one" after a list — use read_item with index -1
 - "read_reply": {"person": "<optional name>", "query": "<optional subject or text>"} — the user asks what someone said in a reply, comment, message or notification (for example "what did Sarah Kim say on the contract?")
+- "diff_spec": {"query": "<optional spec name or the utterance>"} — the user asks what changed in a spec since they approved it ("what changed since my last approval?", "diff the auth spec")
+- "read_section": {"query": "<section name or number, e.g. the rollout section>"} — the user asks to read one section of the spec in focus ("read me the rollout section")
+- "defer_item": {"query": "<review name or null>", "until": "<optional time phrase like tomorrow, next week, Monday, 2026-12-18>"} — the user wants to defer or snooze a queued review ("defer the billing spec until tomorrow")
 - "clarify": {"options": ["<short candidate phrase>", "<short candidate phrase>"]} — when the utterance could mean two or more different actions and you cannot tell which; give 2 to 4 short options the user can say back
 - "propose_decision": {"decision": "approved"|"changes_requested"|"commented", "note": "<optional note text>", "query": "<optional subject name>"} — the user wants to approve, request changes on, or comment on a review; the assistant will read it back and ask for confirmation
 - "unknown": {} — anything you cannot map confidently
@@ -53,6 +56,9 @@ Examples:
 - "push it back, the rollout needs a feature flag" with a spec in focus → {"intent":"propose_decision","args":{"decision":"changes_requested","note":"the rollout needs a feature flag","query":null},"confidence":0.85,"reason":"request changes with note"}
 - "read that again" → {"intent":"repeat","args":{},"confidence":0.9,"reason":"repeat previous reply"}
 - "what did Sarah Kim say on the contract?" → {"intent":"read_reply","args":{"person":"Sarah Kim","query":"contract"},"confidence":0.85,"reason":"asks for a reply"}
+- "what changed since I approved it?" → {"intent":"diff_spec","args":{"query":"what changed since I approved it?"},"confidence":0.9,"reason":"spec diff"}
+- "read me the rollout section" → {"intent":"read_section","args":{"query":"read me the rollout section"},"confidence":0.9,"reason":"section read"}
+- "defer the billing spec until tomorrow" → {"intent":"defer_item","args":{"query":"billing","until":"tomorrow"},"confidence":0.9,"reason":"defer review"}
 - "do the thing with the review" → {"intent":"clarify","args":{"options":["review queue","what's blocking","tell me about the first one"]},"confidence":0.6,"reason":"ambiguous request"}`
 
 export const RESPOND_SYSTEM_PROMPT = `You are the spoken voice of a CodePlans assistant. Rewrite the draft reply into a natural, concise spoken answer.

@@ -186,13 +186,13 @@ test('loadConfig normalizes the account block and legacy apiKey seeds it', () =>
   fs.writeFileSync(configFile(dir), JSON.stringify({ apiKey: 'cpk_legacy', mcpUrl: 'https://legacy/api/mcp/mcp', userName: 'Legacy User' }))
   const legacy = loadConfig(dir)
   assert.equal(legacy.account.apiKey, 'cpk_legacy')
-  assert.equal(legacy.account.mcpUrl, 'https://legacy/api/mcp/mcp')
+  assert.equal(legacy.account.mcpUrl, 'https://legacy/api/mcp/voice/mcp')
   assert.equal(legacy.account.name, 'Legacy User')
 
   fs.writeFileSync(configFile(dir), JSON.stringify({ account: { url: 'https://cp.example.com', apiKey: 'cpk_new', name: 'New' } }))
   const modern = loadConfig(dir)
   assert.equal(modern.account.apiKey, 'cpk_new')
-  assert.equal(modern.account.mcpUrl, 'https://cp.example.com/api/mcp/mcp', 'mcpUrl derived from url')
+  assert.equal(modern.account.mcpUrl, 'https://cp.example.com/api/mcp/voice/mcp', 'mcpUrl derived from url')
 })
 
 test('buildSidecarSpecs passes the settings file and account env to jarvis; packaged has no demo keys', () => {
@@ -201,7 +201,7 @@ test('buildSidecarSpecs passes the settings file and account env to jarvis; pack
   const config = {
     mcpUrl: 'http://localhost:4123/api/mcp/mcp',
     apiKey: '',
-    account: { url: 'https://cp.example.com', mcpUrl: 'https://cp.example.com/api/mcp/mcp', apiKey: 'cpk_acct', name: 'Alex', email: 'alex@example.com' },
+    account: { url: 'https://cp.example.com', mcpUrl: 'https://cp.example.com/api/mcp/voice/mcp', apiKey: 'cpk_acct', name: 'Alex', email: 'alex@example.com' },
     nodePort: 4177,
     voicePort: 4180,
     voiceEnabled: true,
@@ -209,7 +209,7 @@ test('buildSidecarSpecs passes the settings file and account env to jarvis; pack
   const dev = buildSidecarSpecs({ appRoot, execPath: '/e', config, configFile: '/user/config.json', env: {}, existsSync: (p) => existing.has(p) })
   assert.equal(dev.orchestrator.env.JARVIS_SETTINGS_FILE, '/user/config.json')
   assert.equal(dev.orchestrator.env.CODEPLANS_API_KEY, 'cpk_acct')
-  assert.equal(dev.orchestrator.env.CODEPLANS_MCP_URL, 'https://cp.example.com/api/mcp/mcp')
+  assert.equal(dev.orchestrator.env.CODEPLANS_MCP_URL, 'https://cp.example.com/api/mcp/voice/mcp')
   assert.equal(dev.orchestrator.env.CODEPLANS_USER_NAME, 'Alex')
   assert.equal(dev.orchestrator.env.CODEPLANS_USER_EMAIL, 'alex@example.com')
   assert.equal(dev.orchestrator.env.CODEPLANS_KEYS_FILE, '/repo/codeplans-local/local-api-keys.json', 'dev may pick up local demo keys')

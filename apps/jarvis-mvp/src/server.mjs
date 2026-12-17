@@ -8,7 +8,7 @@
  *
  * Config (env):
  *   PORT                  default 4177
- *   CODEPLANS_MCP_URL     default http://localhost:4123/api/mcp/mcp
+ *   CODEPLANS_MCP_URL     default http://localhost:4123/api/mcp/voice/mcp (voice toolset)
  *   CODEPLANS_KEYS_FILE   default ../../codeplans-local/local-api-keys.json
  */
 

@@ -4,11 +4,12 @@ import http from 'node:http'
 import { classifyConnectionError, normalizeAccountUrl, testAccountConnection } from '../server/account.mjs'
 
 test('normalizeAccountUrl accepts base URLs, path prefixes and MCP endpoints', () => {
-  assert.deepEqual(normalizeAccountUrl('https://codeplans.example.com'), { ok: true, url: 'https://codeplans.example.com', mcpUrl: 'https://codeplans.example.com/api/mcp/mcp' })
-  assert.deepEqual(normalizeAccountUrl('https://codeplans.example.com/'), { ok: true, url: 'https://codeplans.example.com', mcpUrl: 'https://codeplans.example.com/api/mcp/mcp' })
-  assert.deepEqual(normalizeAccountUrl('https://example.com/cp/'), { ok: true, url: 'https://example.com/cp', mcpUrl: 'https://example.com/cp/api/mcp/mcp' })
-  assert.deepEqual(normalizeAccountUrl('http://localhost:4123/api/mcp/mcp'), { ok: true, url: 'http://localhost:4123', mcpUrl: 'http://localhost:4123/api/mcp/mcp' })
-  assert.deepEqual(normalizeAccountUrl('codeplans.example.com'), { ok: true, url: 'https://codeplans.example.com', mcpUrl: 'https://codeplans.example.com/api/mcp/mcp' })
+  assert.deepEqual(normalizeAccountUrl('https://codeplans.example.com'), { ok: true, url: 'https://codeplans.example.com', mcpUrl: 'https://codeplans.example.com/api/mcp/voice/mcp' })
+  assert.deepEqual(normalizeAccountUrl('https://codeplans.example.com/'), { ok: true, url: 'https://codeplans.example.com', mcpUrl: 'https://codeplans.example.com/api/mcp/voice/mcp' })
+  assert.deepEqual(normalizeAccountUrl('https://example.com/cp/'), { ok: true, url: 'https://example.com/cp', mcpUrl: 'https://example.com/cp/api/mcp/voice/mcp' })
+  assert.deepEqual(normalizeAccountUrl('http://localhost:4123/api/mcp/voice/mcp'), { ok: true, url: 'http://localhost:4123', mcpUrl: 'http://localhost:4123/api/mcp/voice/mcp' })
+  assert.deepEqual(normalizeAccountUrl('http://localhost:4123/api/mcp/mcp'), { ok: true, url: 'http://localhost:4123', mcpUrl: 'http://localhost:4123/api/mcp/voice/mcp' })
+  assert.deepEqual(normalizeAccountUrl('codeplans.example.com'), { ok: true, url: 'https://codeplans.example.com', mcpUrl: 'https://codeplans.example.com/api/mcp/voice/mcp' })
   assert.equal(normalizeAccountUrl('').ok, false)
   assert.equal(normalizeAccountUrl('').code, 'invalid_url')
   assert.equal(normalizeAccountUrl('ftp://x').code, 'invalid_url')
@@ -52,7 +53,7 @@ test('testAccountConnection validates a key and resolves identity', async (t) =>
   const base = `http://127.0.0.1:${mcp.address().port}`
   const res = await testAccountConnection({ url: base, apiKey: 'cpk_good' })
   assert.equal(res.ok, true)
-  assert.equal(res.mcpUrl, `${base}/api/mcp/mcp`)
+  assert.equal(res.mcpUrl, `${base}/api/mcp/voice/mcp`)
   assert.deepEqual(res.identity, { name: 'Alex Chen', email: 'alex@example.com', org: 'Acme' })
 
   const fallback = await testAccountConnection({ url: base, apiKey: 'cpk_good', name: 'Given Name', email: 'g@x.y' })
@@ -66,7 +67,7 @@ test('testAccountConnection returns distinct errors for bad key, wrong URL and u
       res.end(JSON.stringify({ error: 'unauthorized' }))
       return
     }
-    if (req.url !== '/api/mcp/mcp') {
+    if (req.url !== '/api/mcp/voice/mcp') {
       res.writeHead(404, { 'Content-Type': 'text/html' })
       res.end('not found')
       return
@@ -80,7 +81,7 @@ test('testAccountConnection returns distinct errors for bad key, wrong URL and u
   assert.equal(badKey.ok, false)
   assert.equal(badKey.error.code, 'invalid_key')
 
-  const wrongUrl = await testAccountConnection({ url: `${base}/nope/api/mcp/mcp`, apiKey: 'cpk_good' })
+  const wrongUrl = await testAccountConnection({ url: `${base}/nope/api/mcp/voice/mcp`, apiKey: 'cpk_good' })
   assert.equal(wrongUrl.ok, false)
   assert.equal(wrongUrl.error.code, 'wrong_url')
 

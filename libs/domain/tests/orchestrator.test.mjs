@@ -162,7 +162,7 @@ test('review queue → blocking → read → approve needs confirmation → yes 
   assert.equal(res.pending, false)
   assert.match(res.speech, /Recorded\. "API Gateway v2 contract" \(version 2\) is now approved/)
   const decision = client.calls.find((c) => c.name === 'decide_review')
-  assert.deepEqual(decision.args, { reviewId: 'r1', decision: 'approved', expectedVersion: 2 })
+  assert.deepEqual(decision.args, { reviewId: 'r1', decision: 'approved', expectedVersion: 2, channel: 'voice' })
 })
 
 test('changes_requested requires a note, reads back, and no cancels without mutating', async () => {

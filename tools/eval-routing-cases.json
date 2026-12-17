@@ -165,9 +165,9 @@
       "history": []
     },
     "expect": {
-      "intent": "review_section",
+      "intent": "diff_spec",
       "args": {
-        "section": "look_again"
+        "query": "What changed since my last approval?"
       }
     }
   },

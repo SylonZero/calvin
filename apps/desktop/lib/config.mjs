@@ -35,7 +35,7 @@ export function harnessInferenceModel({ model = null, env = process.env } = {}) 
 }
 
 export const DEFAULT_CONFIG = {
-  mcpUrl: 'http://localhost:4123/api/mcp/mcp',
+  mcpUrl: 'http://localhost:4123/api/mcp/voice/mcp',
   apiKey: '',
   nodePort: 4177,
   voicePort: 4180,
@@ -103,7 +103,11 @@ export function loadConfig(dir) {
     if (cfg.userName) cfg.account.name = cfg.account.name || cfg.userName
     if (cfg.userEmail) cfg.account.email = cfg.account.email || cfg.userEmail
   }
-  if (cfg.account.url && !cfg.account.mcpUrl) cfg.account.mcpUrl = `${cfg.account.url.replace(/\/$/, '')}/api/mcp/mcp`
+  if (cfg.account.url && !cfg.account.mcpUrl) cfg.account.mcpUrl = `${cfg.account.url.replace(/\/$/, '')}/api/mcp/voice/mcp`
+  // Jarvis talks to the voice toolset endpoint.
+  if (cfg.mcpUrl === 'http://localhost:4123/api/mcp/mcp') cfg.mcpUrl = DEFAULT_CONFIG.mcpUrl
+  if (cfg.account.mcpUrl && cfg.account.mcpUrl.endsWith('/api/mcp/mcp')) cfg.account.mcpUrl = cfg.account.mcpUrl.replace(/\/api\/mcp\/mcp$/, '/api/mcp/voice/mcp')
+  if (cfg.mcpUrl && cfg.mcpUrl.endsWith('/api/mcp/mcp')) cfg.mcpUrl = cfg.mcpUrl.replace(/\/api\/mcp\/mcp$/, '/api/mcp/voice/mcp')
   const v = raw && typeof raw.voice === 'object' && raw.voice !== null ? raw.voice : {}
   const speed = Number(v.speed)
   cfg.voice = {

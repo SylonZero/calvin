@@ -82,7 +82,7 @@ test('account settings: test, save, session, redaction, sign-out', async (t) => 
     env: {
       ...process.env,
       PORT: String(port),
-      CODEPLANS_MCP_URL: `${mcpBase}/api/mcp/mcp`,
+      CODEPLANS_MCP_URL: `${mcpBase}/api/mcp/voice/mcp`,
       CODEPLANS_API_KEY: '',
       CODEPLANS_USER_NAME: '',
       CODEPLANS_USER_EMAIL: '',
@@ -115,7 +115,7 @@ test('account settings: test, save, session, redaction, sign-out', async (t) => 
   res = (await jsonReq(`${base}/api/settings/account/test`, 'POST', { url: mcpBase, apiKey: 'cpk_good' })).data
   assert.equal(res.ok, true)
   assert.equal(res.identity.name, 'Alex Chen')
-  assert.equal(res.mcpUrl, `${mcpBase}/api/mcp/mcp`)
+  assert.equal(res.mcpUrl, `${mcpBase}/api/mcp/voice/mcp`)
 
   // Save → persists to config.json (0600), keeps unrelated keys
   res = (await jsonReq(`${base}/api/settings/account`, 'PUT', { url: mcpBase, apiKey: 'cpk_good', name: '', email: '' })).data
@@ -125,7 +125,7 @@ test('account settings: test, save, session, redaction, sign-out', async (t) => 
   assert.equal(res.settings.account.name, 'Alex Chen', 'identity name filled in when not provided')
   const raw = JSON.parse(fs.readFileSync(settingsFile, 'utf8'))
   assert.equal(raw.account.apiKey, 'cpk_good')
-  assert.equal(raw.account.mcpUrl, `${mcpBase}/api/mcp/mcp`)
+  assert.equal(raw.account.mcpUrl, `${mcpBase}/api/mcp/voice/mcp`)
   assert.equal(raw.nodePort, port, 'desktop config keys survive')
   assert.equal(fs.statSync(settingsFile).mode & 0o777, 0o600)
 
