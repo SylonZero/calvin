@@ -37,7 +37,7 @@ export const INFERABLE_INTENTS = new Set([
 ])
 
 /** Intents the deterministic gate owns; never inferred from the model. */
-export const NEVER_INFERRED = new Set(['confirm', 'cancel', 'decide', 'provide_note', 'reset', 'help', 'empty'])
+export const NEVER_INFERRED = new Set(['confirm', 'cancel', 'decide', 'provide_note', 'reset', 'help', 'empty', 'greeting'])
 
 export const REVIEW_SECTIONS = new Set(['blocking', 'look_again', 'catch_up', 'requested', 'unrequested', 'optional'])
 export const PANELS = new Set([
@@ -55,6 +55,8 @@ export const PROPOSED_DECISIONS = new Set(['approved', 'changes_requested', 'com
 
 /** Minimum confidence for any inferred route. */
 export const DEFAULT_MIN_CONFIDENCE = 0.55
+/** Broad catch-all intents that must never override a specific deterministic match. */
+export const GENERIC_INTENTS = new Set(['my_work', 'needs_you', 'panel', 'search', 'list_assets', 'list_products', 'where_am_i'])
 /** Minimum confidence for a model route to refine args of the same intent. */
 export const OVERRIDE_CONFIDENCE = 0.8
 /** Minimum confidence for a model route to change a known intent to a different one. */
@@ -199,6 +201,39 @@ export function selectInferredRoute(data, ctx = {}, opts = {}) {
   return first
 }
 
+/**
+ * Decide whether an inferred route may replace the deterministic intent.
+ * Shared by the orchestrator and the routing eval so both apply one policy:
+ * - unknown deterministic: accept from 0.55
+ * - gate-owned deterministic intents (confirm/decide/...) never yield
+ * - broad generic intents never override a specific deterministic match
+ * - same intent refines args from 0.8 (except read_item: keep the ordinal)
+ * - a different intent needs 0.9
+ */
+export function chooseInferredRoute(deterministic, selected) {
+  if (!selected?.ok) return { accept: false, reason: selected?.reason || 'no valid route' }
+  const detIntent = deterministic?.intent || 'unknown'
+  if (detIntent === 'unknown') {
+    return selected.confidence >= DEFAULT_MIN_CONFIDENCE
+      ? { accept: true, intent: selected.intent, args: selected.args, confidence: selected.confidence, alternative: selected.alternative, required: DEFAULT_MIN_CONFIDENCE }
+      : { accept: false, confidence: selected.confidence, reason: `low confidence (${selected.confidence.toFixed(2)} < ${DEFAULT_MIN_CONFIDENCE})` }
+  }
+  if (NEVER_INFERRED.has(detIntent)) {
+    return { accept: false, confidence: selected.confidence, reason: `deterministic intent "${detIntent}" is gate-owned` }
+  }
+  if (selected.intent !== detIntent && GENERIC_INTENTS.has(selected.intent)) {
+    return { accept: false, confidence: selected.confidence, reason: `generic intent "${selected.intent}" cannot override deterministic "${detIntent}"` }
+  }
+  if (selected.intent === 'read_item' && detIntent === 'read_item') {
+    return { accept: false, confidence: selected.confidence, reason: 'kept the deterministic read_item index' }
+  }
+  const required = selected.intent === detIntent ? OVERRIDE_CONFIDENCE : DIFFERENT_INTENT_OVERRIDE_CONFIDENCE
+  if (selected.confidence >= required) {
+    return { accept: true, intent: selected.intent, args: selected.args, confidence: selected.confidence, alternative: selected.alternative, required }
+  }
+  return { accept: false, confidence: selected.confidence, reason: `below override confidence (${selected.confidence.toFixed(2)} < ${required})` }
+}
+
 /** Accept a humanized reply only if it is clean, short, plain spoken text. */
 export function acceptHumanizedSpeech(text, maxChars = MAX_SPEECH_CHARS) {
   if (typeof text !== 'string') return null
@@ -216,7 +251,7 @@ export function acceptHumanizedSpeech(text, maxChars = MAX_SPEECH_CHARS) {
 }
 
 /** Compact session context sent to /infer/route. Never includes the API key or raw tool data. */
-export function buildInferenceContext(ctx, { currentUtterance = null } = {}) {
+export function buildInferenceContext(ctx, { currentUtterance = null, deterministic = null } = {}) {
   const history = (ctx.history || [])
     .slice(-4)
     .map((h) => ({ role: h.role, text: String(h.text || '').slice(0, 160) }))
@@ -244,6 +279,7 @@ export function buildInferenceContext(ctx, { currentUtterance = null } = {}) {
     assets,
     lastList: (ctx.lastList?.items || []).slice(0, 5).map((i) => i.title || i.name).filter(Boolean),
     lastIntent: ctx.lastIntent ? { intent: ctx.lastIntent.intent, args: ctx.lastIntent.args || {} } : null,
+    deterministic: deterministic ? { intent: deterministic.intent, args: deterministic.args || {} } : null,
     history: history.slice(-3),
     pendingConfirmation: Boolean(ctx.pendingConfirmation),
   }

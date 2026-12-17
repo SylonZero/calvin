@@ -36,6 +36,9 @@ header.top { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px;
 .ctl .btn:disabled { opacity: .45; cursor: default; }
 .ctl input[type="checkbox"] { accent-color: var(--signal); }
 
+.demo-row { flex-basis: 100%; display: flex; align-items: center; gap: 8px; }
+.demo-row select { background: var(--raise); border: 1px solid var(--line); border-radius: 7px; color: var(--text); padding: 5px 9px; font-size: 12.5px; min-width: 260px; }
+
 /* left rail */
 aside.rail { border-right: 1px solid var(--line); padding: 16px 14px; display: flex; flex-direction: column; gap: 22px; overflow: auto; background: var(--bg); }
 .h { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; font-weight: 500; }
