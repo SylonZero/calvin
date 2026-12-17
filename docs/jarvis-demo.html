@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Jarvis — buildathon demo</title>
+<meta name="description" content="Jarvis (CodePlans Voice Assistant) buildathon demo deck: what it is, the eight releases, the voice endpoint and new UI, routing evidence, and the roadmap to Sunday." />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+<style>
+/* Jarvis buildathon deck — dark, product-matched palette.
+   Backgrounds: #0f1216 and #161a20; accent #5cc8b5 (signal) and #e9a23b (amber). */
+
+section {
+  position: relative;
+  background: #0f1216;
+  color: #e6e8eb;
+  padding: 128px;
+  font-family: 'Inter', Arial, sans-serif;
+  font-size: 28px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+section.dark2 { background: #161a20; }
+section.accent { background: #5cc8b5; color: #0b1512; }
+
+h1, h2, h3, .display { font-family: 'Space Grotesk', Arial, sans-serif; }
+h1 { font-size: 120px; font-weight: 600; line-height: 1.02; letter-spacing: -0.025em; margin: 0; }
+h2 { font-size: 64px; font-weight: 600; line-height: 1.08; letter-spacing: -0.015em; margin: 0 0 28px; }
+h3 { font-size: 36px; font-weight: 600; line-height: 1.2; margin: 0 0 10px; }
+p { margin: 0 0 16px; color: #c9d1dc; }
+.muted { color: #8b94a1; }
+.small { font-size: 24px; line-height: 1.4; }
+.mono { font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 24px; color: #5cc8b5; }
+.amber { color: #e9a23b; }
+.sig { color: #5cc8b5; }
+strong { color: #e6e8eb; font-weight: 600; }
+.accent strong { color: #0b1512; }
+.accent p { color: #0b3b34; }
+.accent .muted { color: #0b4a41; }
+.accent .mono { color: #0b1512; }
+
+.eyebrow {
+  font-family: 'Space Grotesk', Arial, sans-serif;
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #5cc8b5;
+  margin: 0 0 20px;
+}
+.accent .eyebrow { color: #0b3b34; }
+.lede { font-size: 38px; line-height: 1.38; color: #c9d1dc; max-width: 1400px; margin: 0 0 24px; }
+.accent .lede { color: #0b2a25; }
+
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
+.grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
+.card {
+  background: #161a20;
+  border: 1px solid #262c35;
+  border-radius: 20px;
+  padding: 32px 34px;
+}
+.dark2 .card { background: #1c2129; }
+.card p { font-size: 26px; margin: 0; color: #c9d1dc; }
+.card .k { font-family: 'JetBrains Mono', monospace; font-size: 24px; color: #5cc8b5; margin-bottom: 10px; }
+.accent .card { background: rgba(11, 21, 18, 0.08); border-color: rgba(11, 21, 18, 0.22); }
+.accent .card p { color: #0b2a25; }
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid #262c35;
+  border-radius: 999px;
+  padding: 8px 18px;
+  font-size: 24px;
+  color: #c9d1dc;
+  white-space: nowrap;
+}
+.pill.sig { color: #5cc8b5; border-color: #5cc8b5; }
+.pill.amb { color: #e9a23b; border-color: #e9a23b; }
+.pills { display: flex; flex-wrap: wrap; gap: 12px; }
+
+.num { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 88px; font-weight: 600; line-height: 1; color: #5cc8b5; letter-spacing: -0.02em; }
+.num.amber { color: #e9a23b; }
+.num-l { font-size: 24px; color: #8b94a1; margin-top: 10px; line-height: 1.35; }
+
+table { width: 100%; border-collapse: collapse; font-size: 26px; }
+th { text-align: left; padding: 10px 18px 12px 0; color: #8b94a1; font-weight: 500; font-size: 24px; border-bottom: 1px solid #262c35; }
+td { padding: 15px 18px 15px 0; border-bottom: 1px solid #1c2129; vertical-align: top; color: #c9d1dc; }
+td strong { color: #e6e8eb; }
+tr:last-child td { border-bottom: none; }
+.tag { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 22px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+.tag.done { color: #5cc8b5; }
+.tag.next { color: #e9a23b; }
+.tag.part { color: #c9d1dc; }
+.tag.open { color: #e9a23b; }
+
+.footer {
+  position: absolute;
+  left: 128px;
+  right: 128px;
+  bottom: 64px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 24px;
+  color: #8b94a1;
+}
+.accent .footer { color: #0b4a41; }
+section.has-footer { padding-bottom: 160px; }
+
+.spacer { flex: 1; }
+.stack { display: flex; flex-direction: column; gap: 18px; }
+.row { display: flex; align-items: center; gap: 18px; }
+.big-quote { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 56px; line-height: 1.2; letter-spacing: -0.01em; color: #e6e8eb; max-width: 1500px; }
+
+.rule { height: 1px; background: #262c35; margin: 22px 0; }
+
+.timeline { display: grid; grid-template-columns: 200px 1fr; gap: 10px 28px; font-size: 26px; }
+.timeline .v { font-family: 'JetBrains Mono', monospace; color: #5cc8b5; font-size: 26px; }
+.timeline .what { color: #c9d1dc; }
+.timeline .what b { color: #e6e8eb; font-weight: 600; }
+
+.ring-demo { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+.dot { width: 14px; height: 14px; border-radius: 50%; display: inline-block; }
+
+.state-card { background: #161a20; border: 1px solid #262c35; border-radius: 16px; padding: 22px 22px; }
+.state-card .sname { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 28px; font-weight: 600; margin: 14px 0 6px; }
+.state-card p { font-size: 22px; margin: 0; }
+
+/* ---- standalone viewer ---- */
+html, body { margin: 0; height: 100%; background: #090b0e; color: #e6e8eb; font-family: 'Inter', Arial, sans-serif; overflow: hidden; }
+.viewer { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+.stage { position: relative; width: 1920px; height: 1080px; transform-origin: center center; }
+.stage > section { position: absolute; inset: 0; width: 1920px; height: 1080px; box-sizing: border-box; opacity: 0; pointer-events: none; transition: opacity .25s ease; }
+.stage > section.active { opacity: 1; pointer-events: auto; z-index: 1; }
+.chrome { position: fixed; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 18px; font-size: 13px; color: #8b94a1; background: linear-gradient(to top, rgba(9,11,14,.92), rgba(9,11,14,0)); z-index: 10; }
+.chrome button { background: #161a20; border: 1px solid #262c35; color: #e6e8eb; border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
+.chrome button:hover { border-color: #5cc8b5; color: #5cc8b5; }
+.chrome .mid { display: flex; align-items: center; gap: 10px; }
+.dots { display: flex; gap: 6px; }
+.dots span { width: 8px; height: 8px; border-radius: 50%; background: #262c35; }
+.dots span.on { background: #5cc8b5; }
+.notes { position: fixed; right: 18px; bottom: 56px; width: min(520px, 80vw); max-height: 40vh; overflow: auto; background: #161a20; border: 1px solid #262c35; border-radius: 12px; padding: 14px 16px; font-size: 14px; line-height: 1.5; color: #c9d1dc; z-index: 11; }
+.notes[hidden] { display: none; }
+.notes b { display: block; color: #5cc8b5; font-family: 'Space Grotesk', Arial, sans-serif; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 6px; }
+@media print {
+  html, body { overflow: visible; background: #0f1216; }
+  .viewer { position: static; display: block; }
+  .stage { width: 1920px; height: auto; transform: none !important; }
+  .stage > section { position: relative; opacity: 1 !important; pointer-events: auto; page-break-after: always; break-after: page; }
+  .chrome, .notes { display: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="viewer">
+  <div class="stage" id="stage">
+<section data-slide="1" id="cover" class="has-footer">
+  <p class="eyebrow">Fireworks buildathon · 15–17 Dec 2026</p>
+  <h1>Jarvis</h1>
+  <p class="lede">A voice-first assistant for CodePlans — triage your queue, read a spec section by section, see what changed since you approved it, and record a decision by speaking.</p>
+  <div class="spacer"></div>
+  <div class="pills">
+    <span class="pill sig">v0.8.0 shipped</span>
+    <span class="pill">8 releases</span>
+    <span class="pill">134 JS + 18 Python tests</span>
+    <span class="pill">39/39 routing eval</span>
+    <span class="pill amb">Voice endpoint · new UI</span>
+  </div>
+  <div class="footer"><span>Jarvis — buildathon demo</span><span>1 / 13</span></div>
+  
+</section>
+<section data-slide="2" id="problem" class="has-footer">
+  <p class="eyebrow">Why Jarvis</p>
+  <h2>A review queue is hard to work when your eyes are busy</h2>
+  <div class="grid3">
+    <div class="card">
+      <div class="k">01 · Habit</div>
+      <h3>Open Jarvis in the morning</h3>
+      <p>Hear what needs you, what’s new, and a suggested pass — then clear reviews by voice. The daily loop decides whether this is a product or a demo.</p>
+    </div>
+    <div class="card">
+      <div class="k">02 · Depth</div>
+      <h3>Specs are long and moving</h3>
+      <p>Read a spec section by section and ask “what changed since I approved?” in one call. Two versions behind is a fact worth hearing out loud.</p>
+    </div>
+    <div class="card">
+      <div class="k">03 · Trust</div>
+      <h3>Voice can only do safe things</h3>
+      <p>A review-only key reads, comments and decides on your own reviews. Every decision is pinned to a version and read back before an explicit yes.</p>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <p class="muted small">CodePlans stays the first-class source; other tools plug in through one small work-queue contract.</p>
+  <div class="footer"><span>Jarvis — buildathon demo</span><span>2 / 13</span></div>
+  
+</section>
+<section data-slide="3" id="what" class="has-footer">
+  <p class="eyebrow">What Jarvis is</p>
+  <h2>One assistant, four layers</h2>
+  <div class="grid4">
+    <div class="card">
+      <div class="k">Voice</div>
+      <h3>Pipecat speech</h3>
+      <p>Silero VAD, Moonshine STT, Smart Turn and Kokoro TTS. Curated English voices including British male; speed and voice configurable.</p>
+    </div>
+    <div class="card">
+      <div class="k">Brain</div>
+      <h3>Orchestrator</h3>
+      <p>Deterministic intent router as the prior, plus grounded local inference: clarify, repeat, propose a gated decision, and warmer replies.</p>
+    </div>
+    <div class="card">
+      <div class="k">Hands</div>
+      <h3>CodePlans MCP</h3>
+      <p>The voice toolset endpoint: review queue, spec outline and sections, diff_spec, defer, comments, decide_review and approve_spec.</p>
+    </div>
+    <div class="card">
+      <div class="k">Shell</div>
+      <h3>Desktop + UI</h3>
+      <p>Electron shell wrapping jarvis (dev harness jarvis-mvp), NX pnpm monorepo, boundary lint, 134 JS + 18 Python tests.</p>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <div class="pills">
+    <span class="pill sig">apps/jarvis</span>
+    <span class="pill">apps/jarvis-mvp</span>
+    <span class="pill">apps/desktop</span>
+    <span class="pill">libs/ui</span>
+    <span class="pill">libs/domain</span>
+    <span class="pill">libs/infrastructure</span>
+    <span class="pill">services/voice</span>
+  </div>
+  <div class="footer"><span>Jarvis — buildathon demo</span><span>3 / 13</span></div>
+  
+</section>
+<section data-slide="4" id="releases" class="has-footer dark2">
+  <p class="eyebrow">Shipped · 8 releases</p>
+  <h2>From MVP to voice-ready in three days</h2>
+  <div class="timeline">
+    <div class="v">v0.1.0</div><div class="what"><b>MVP + desktop shell</b> — voice assistant, Pipecat speech stack, Electron wrapper</div>
+    <div class="v">v0.2.0</div><div class="what"><b>Local MLX inference</b> — Qwen2.5 3B route and humanized replies, deterministic fallback</div>
+    <div class="v">v0.3.0</div><div class="what"><b>Monorepo</b> — NX workspace: jarvis, jarvis-mvp, desktop, shared libs, boundary lint</div>
+    <div class="v">v0.4.0</div><div class="what"><b>Account settings &amp; first-run wizard</b> — real CodePlans connection, redacted keys</div>
+    <div class="v">v0.5.0</div><div class="what"><b>Inference providers</b> — bundled MLX + OpenAI-compatible (Ollama, LM Studio, llama.cpp)</div>
+    <div class="v">v0.6.0</div><div class="what"><b>Voice &amp; language settings</b> — Kokoro voices incl. British male, speed, preview</div>
+    <div class="v">v0.7.0</div><div class="what"><b>Grounded conversational routing</b> — clarify, repeat, gated propose_decision, confidence bands</div>
+    <div class="v">v0.8.0</div><div class="what"><b>Voice endpoint &amp; new Jarvis UI</b> — diff_spec, section reads, deferral, state ring, cards, captions</div>
+  </div>
+  <div class="spacer"></div>
+  <p class="muted small">Eight releases recorded in CodePlans with asset version stamps; 9 assets, 8 active specs, 9 code plans, 32 design notes.</p>
+  <div class="footer"><span>Source: CodePlans releases · v0.1.0 → v0.8.0</span><span>4 / 13</span></div>
+  
+</section>
+<section data-slide="5" id="architecture" class="has-footer">
+  <p class="eyebrow">How it’s built</p>
+  <h2>An NX monorepo with strict boundaries</h2>
+  <div class="grid2">
+    <div class="card">
+      <div class="k">apps &amp; services</div>
+      <h3>Two apps, one shell, one speech service</h3>
+      <p><strong>jarvis</strong> — the product app. <strong>jarvis-mvp</strong> — the test harness with demo keys and a demo-user picker. <strong>desktop</strong> — Electron shell, packages jarvis only. <strong>services/voice</strong> — the Pipecat speech service.</p>
+    </div>
+    <div class="card">
+      <div class="k">libs</div>
+      <h3>Shared logic, one direction</h3>
+      <p><strong>ui</strong> — state ring, cards, captions, settings and wizard. <strong>domain</strong> — context, intent router, skills, confirmation gate. <strong>infrastructure</strong> — MCP client, inference providers, config store, HTTP server.</p>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <div class="grid4">
+    <div><div class="num">134</div><div class="num-l">JS tests across 6 NX projects</div></div>
+    <div><div class="num">18</div><div class="num-l">Python inference and voice checks</div></div>
+    <div><div class="num">0</div><div class="num-l">boundary lint violations (66 imports checked)</div></div>
+    <div><div class="num">pnpm</div><div class="num-l">Nx + pnpm workspaces, Node 24 ESM</div></div>
+  </div>
+  <div class="footer"><span>Source: pnpm test · pnpm lint:boundaries</span><span>5 / 13</span></div>
+  
+</section>
+<section data-slide="6" id="voice-endpoint" class="has-footer dark2">
+  <p class="eyebrow">CodePlans side</p>
+  <h2>Wired to the voice toolset endpoint</h2>
+  <div class="row" style="margin-bottom: 26px;">
+    <span class="pill sig mono">/api/mcp/voice/mcp</span>
+    <span class="pill">review-only key scope</span>
+    <span class="pill">voice-tuned server instructions</span>
+    <span class="pill amb">channel: “voice” on decisions</span>
+  </div>
+  <table>
+    <tr><th style="width: 46%;">What you say</th><th>What Jarvis calls</th></tr>
+    <tr><td>“What needs me?” · “Good morning”</td><td><span class="mono">get_my_work</span> — speakable headlines, <span class="mono">since</span> / <span class="mono">checkedAt</span></td></tr>
+    <tr><td>“What changed since I approved it?”</td><td><span class="mono">diff_spec</span> — sections added, changed, removed</td></tr>
+    <tr><td>“Read me the rollout section”</td><td><span class="mono">get_spec_outline</span> → <span class="mono">get_spec_section</span> — text plus open comments</td></tr>
+    <tr><td>“Defer the billing spec until tomorrow”</td><td><span class="mono">defer_review_item</span> — only after the read-back and a spoken yes</td></tr>
+    <tr><td>“Approve the auth spec”</td><td><span class="mono">approve_spec</span> · <span class="mono">decide_review</span> — version-pinned, voice channel</td></tr>
+    <tr><td>“What was Sarah Kim’s reply?”</td><td><span class="mono">list_notifications</span> → <span class="mono">list_comments</span></td></tr>
+  </table>
+  <div class="spacer"></div>
+  <p class="muted small">Legacy <span class="mono">/api/mcp/mcp</span> account URLs are upgraded automatically; the voice endpoint is the default everywhere.</p>
+  <div class="footer"><span>Source: CodePlans branch feat/voice-mcp-readiness (T1–T10)</span><span>6 / 13</span></div>
+  
+</section>
+<section data-slide="7" id="interface" class="has-footer">
+  <p class="eyebrow">The interface</p>
+  <h2>The ring is the state; the card follows the conversation</h2>
+  <div class="grid3" style="gap: 18px;">
+    <div class="state-card"><span class="dot" style="background:#8b94a1;"></span><div class="sname">Idle</div><p>Thin muted ring. Start a session to begin.</p></div>
+    <div class="state-card"><span class="dot" style="background:#5cc8b5;"></span><div class="sname">Listening</div><p>Outward bars in signal teal. Tap the mic or Space to stop.</p></div>
+    <div class="state-card"><span class="dot" style="background:#e6e8eb;"></span><div class="sname">Thinking</div><p>Orbiting arcs while routing on device.</p></div>
+    <div class="state-card"><span class="dot" style="background:#e9a23b;"></span><div class="sname">Tool call</div><p>Segmented amber ring — one segment per MCP call.</p></div>
+    <div class="state-card"><span class="dot" style="background:#5cc8b5;"></span><div class="sname">Speaking</div><p>A smooth wave; captions light up word by word.</p></div>
+    <div class="state-card"><span class="dot" style="background:#e9a23b;"></span><div class="sname">Confirm</div><p>Solid amber band — amber always means something is touching CodePlans.</p></div>
+  </div>
+  <div class="spacer"></div>
+  <div class="pills">
+    <span class="pill">Queue card · clickable rows</span>
+    <span class="pill">Spec &amp; section card</span>
+    <span class="pill">Diff card</span>
+    <span class="pill">Reply card</span>
+    <span class="pill amb">Confirm read-back with Yes / Cancel</span>
+    <span class="pill sig">Up next suggestions</span>
+    <span class="pill">Session rail + tool trace</span>
+  </div>
+  <div class="footer"><span>Source: docs/jarvis-mockup-1.html · libs/ui/public/jarvis.css</span><span>7 / 13</span></div>
+  
+</section>
+<section data-slide="8" id="routing" class="has-footer">
+  <p class="eyebrow">Routing &amp; inference</p>
+  <h2>The deterministic router is the prior; the model refines it</h2>
+  <table>
+    <tr><th style="width: 30%;">Layer</th><th>Rule</th></tr>
+    <tr><td><strong>Deterministic first</strong></td><td>Pattern router maps the utterance; gate-owned intents — confirm, cancel, decide, note, reset, greeting — never reach the model.</td></tr>
+    <tr><td><strong>Grounded route</strong></td><td>The model sees products, active assets, last list, previous intent and the deterministic guess, and may return two alternatives.</td></tr>
+    <tr><td><strong>Confidence bands</strong></td><td>Unknown deterministic → accept from 0.55. Same-intent arg refinement 0.8. Different intent 0.9. Broad intents (<span class="mono">my_work</span>, <span class="mono">needs_you</span>, <span class="mono">panel</span>, <span class="mono">search</span>) never override a specific deterministic match; <span class="mono">read_item</span> ordinals are kept.</td></tr>
+    <tr><td><strong>Gated proposals</strong></td><td><span class="mono">propose_decision</span> resolves the subject, reads it back and waits for a spoken yes. The model never calls tools or records anything.</td></tr>
+    <tr><td><strong>Reply humanization</strong></td><td>2–3 sentences with at most one deterministic suggestion; read-backs, decisions, clarify and repeat stay template-exact.</td></tr>
+    <tr><td><strong>Provider parity</strong></td><td>JS and Python prompts are byte-identical, guarded by a test; bundled MLX and OpenAI-compatible share one policy.</td></tr>
+  </table>
+  <div class="spacer"></div>
+  <p class="muted small">One shared <span class="mono">chooseInferredRoute</span> policy is used by the orchestrator and the eval harness.</p>
+  <div class="footer"><span>Source: libs/infrastructure/inference/policy.mjs · prompts.mjs</span><span>8 / 13</span></div>
+  
+</section>
+<section data-slide="9" id="evidence" class="has-footer dark2">
+  <p class="eyebrow">Evidence</p>
+  <h2>39 of 39 on the routing eval — through the real pipeline</h2>
+  <div class="grid4">
+    <div><div class="num">100%</div><div class="num-l">intent accuracy · 39 / 39</div></div>
+    <div><div class="num">100%</div><div class="num-l">argument accuracy · 39 / 39</div></div>
+    <div><div class="num">1,080<span style="font-size:44px;"> ms</span></div><div class="num-l">median latency on Gemma 4 E2B</div></div>
+    <div><div class="num amber">77.8% → 100%</div><div class="num-l">first run exposed the bugs we fixed</div></div>
+  </div>
+  <div class="rule"></div>
+  <div class="pills">
+    <span class="pill sig">paraphrase 5 / 5</span>
+    <span class="pill sig">queue 10 / 10</span>
+    <span class="pill sig">navigation 7 / 7</span>
+    <span class="pill sig">follow-up 8 / 8</span>
+    <span class="pill sig">decisions 3 / 3</span>
+    <span class="pill sig">spec 4 / 4</span>
+    <span class="pill sig">misc 2 / 2</span>
+  </div>
+  <div class="spacer"></div>
+  <div class="grid3">
+    <div class="card"><div class="k">pnpm eval:routing</div><p>Runs each utterance through the deterministic router, the model route with the deterministic guess in context, and the shared policy.</p></div>
+    <div class="card"><div class="k">stats</div><p>Intent and args accuracy, per-category breakdown, avg / median / p95 latency, first cold call, and a list of misses.</p></div>
+    <div class="card"><div class="k">what it caught</div><p>“the first one” read as the last item, “add a comment” as changes requested, vague asks drifting to generic intents.</p></div>
+  </div>
+  <div class="footer"><span>Source: 17 Dec harness run · bundled MLX · gemma-4-e2b-it-4bit · 6.0 s cold load</span><span>9 / 13</span></div>
+  
+</section>
+<section data-slide="10" id="built" class="has-footer">
+  <p class="eyebrow">How it was built</p>
+  <h2>Built with CodePlans, logged in CodePlans</h2>
+  <div class="grid4">
+    <div><div class="num">11</div><div class="num-l">recorded phases in the journey</div></div>
+    <div><div class="num">48</div><div class="num-l">work items · 47 resolved, 1 open follow-up</div></div>
+    <div><div class="num">8 · 9</div><div class="num-l">specs · code plans (8 completed)</div></div>
+    <div><div class="num">32</div><div class="num-l">design notes on the nine assets</div></div>
+  </div>
+  <div class="rule"></div>
+  <div class="grid3">
+    <div class="card">
+      <div class="k">delivery</div>
+      <h3>15 PRs, 8 releases</h3>
+      <p>Every feature on a branch, merged to main, shipped as a release with asset version stamps. Releases v0.1.0 → v0.8.0.</p>
+    </div>
+    <div class="card">
+      <div class="k">effort</div>
+      <h3>536.6M tokens, 98.8% cached</h3>
+      <p>Across 11 phases, 1,068 tool calls. Token spend and tool calls per phase are recorded on the journey page.</p>
+    </div>
+    <div class="card">
+      <div class="k">traceability</div>
+      <h3>Journey page</h3>
+      <p>A phase-by-phase build log: specs, plans, PRs, releases, design notes and feedback — with the open eval reminder kept visible.</p>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <div class="pills">
+    <span class="pill sig">specs 8 active</span>
+    <span class="pill">plans 9 · 8 completed</span>
+    <span class="pill">assets 9</span>
+    <span class="pill">releases v0.1.0 → v0.8.0</span>
+    <span class="pill amb">open: PyInstaller packaging · demo video · 8 routing refinements</span>
+  </div>
+  <div class="footer"><span>Source: CodePlans fireworks instance · docs/journey.html</span><span>10 / 13</span></div>
+  
+</section>
+<section data-slide="11" id="roadmap" class="has-footer">
+  <p class="eyebrow">Roadmap · goal Sunday 20 December</p>
+  <h2>Where the week stands against the roadmap</h2>
+  <table>
+    <tr><th style="width: 44%;">Workstream</th><th style="width: 16%;">Status</th><th>What’s left</th></tr>
+    <tr><td><strong>1 · CodePlans voice access</strong></td><td><span class="tag done">Done</span></td><td>Voice toolset endpoint, review-only key scope, voice instructions</td></tr>
+    <tr><td><strong>2 · CodePlans voice reads</strong></td><td><span class="tag done">Done</span></td><td>diff_spec, outline and section reads, headlines, since, defer, decision channel</td></tr>
+    <tr><td><strong>3 · Ritual engine</strong></td><td><span class="tag next">Next</span></td><td>Skill-file loader plus spec review, morning triage, release check</td></tr>
+    <tr><td><strong>4 · Lenses</strong></td><td><span class="tag next">Next</span></td><td>Server side done (T10); Jarvis lens loader, attribution, critique</td></tr>
+    <tr><td><strong>5 · Patterns</strong></td><td><span class="tag next">Next</span></td><td>Server side done (T9); 20–30 cards, detect and suggest</td></tr>
+    <tr><td><strong>6 · Work-queue + GitHub adapter</strong></td><td><span class="tag next">Next</span></td><td>Queue contract and pull-request reviews beside CodePlans items</td></tr>
+    <tr><td><strong>7 · Visuals</strong></td><td><span class="tag part">In progress</span></td><td>State ring, cards, captions shipped; lens and pattern badges next</td></tr>
+    <tr><td><strong>8 · Packaging &amp; demo</strong></td><td><span class="tag open">Open</span></td><td>PyInstaller voice bundling (plan active), fresh install, demo video</td></tr>
+  </table>
+  <div class="spacer"></div>
+  <p class="muted small">Stretch: voice drafting — talk through a design and draft the spec and plan for confirmation. Only if workstreams 1–7 are done.</p>
+  <div class="footer"><span>Source: docs/jarvis-roadmap.md · CodePlans workstreams</span><span>11 / 13</span></div>
+  
+</section>
+<section data-slide="12" id="demo" class="has-footer dark2">
+  <p class="eyebrow">Demo flow</p>
+  <h2>A five-minute spoken review session</h2>
+  <div class="grid2">
+    <div class="card">
+      <div class="k">live today</div>
+      <h3>What you can show now</h3>
+      <ul style="margin: 12px 0 0; padding-left: 22px; font-size: 26px; line-height: 1.55; color: #c9d1dc;">
+        <li>“Good morning” — time-aware greeting, then the queue with speakable headlines</li>
+        <li>“Start with the auth spec” — opens the item; “what changed since I approved it?” runs diff_spec</li>
+        <li>“Read me the rollout section” — outline, section text, open comment count</li>
+        <li>“Defer the billing spec until tomorrow” — read-back, then a spoken yes</li>
+        <li>“Approve the auth spec” — version-pinned read-back; nothing records without yes</li>
+        <li>“What was Sarah Kim’s reply?” — notification and full comment text</li>
+      </ul>
+    </div>
+    <div class="card">
+      <div class="k">next on the roadmap</div>
+      <h3>What completes the ritual</h3>
+      <ul style="margin: 12px 0 0; padding-left: 22px; font-size: 26px; line-height: 1.55; color: #c9d1dc;">
+        <li>“Look at it through Kent Beck’s lens” — named lens, source, commit and licence</li>
+        <li>Pattern suggestion — the outbox pattern with a reason, recorded as a decision</li>
+        <li>Section-anchored comment — tagged with voice channel and lens</li>
+        <li>“Activate it too” — the review key refuses cleanly and Jarvis explains why</li>
+        <li>A GitHub pull request in the same queue, reviewed by voice</li>
+        <li>Fresh packaged install with voice bundled; the recorded demo video</li>
+      </ul>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <div class="pills">
+    <span class="pill sig">Run it: pnpm desktop:harness:inference</span>
+    <span class="pill">Product app: pnpm desktop</span>
+    <span class="pill">Eval: pnpm eval:routing</span>
+  </div>
+  <div class="footer"><span>Source: docs/jarvis-roadmap.md · demo beats 1–10</span><span>12 / 13</span></div>
+  
+</section>
+<section data-slide="13" id="close" class="accent has-footer">
+  <p class="eyebrow">The ask</p>
+  <h2 style="font-size: 96px; max-width: 1500px;">A reason to adopt CodePlans</h2>
+  <p class="lede">One recorded session, run start to finish on a local model, with no hand-holding: the queue, a spec read section by section, what changed since your last approval, and a decision recorded by voice.</p>
+  <div class="spacer"></div>
+  <div class="pills">
+    <span class="pill" style="color:#0b1512; border-color:#0b1512;">Try the harness</span>
+    <span class="pill" style="color:#0b1512; border-color:#0b1512;">Feedback on the demo</span>
+    <span class="pill" style="color:#0b1512; border-color:#0b1512;">Next: spec-review ritual · lenses · patterns · packaging · video</span>
+  </div>
+  <div class="footer"><span>Jarvis v0.8.0 · CodePlans Voice Assistant</span><span>13 / 13</span></div>
+  
+</section>
+  </div>
+</div>
+<div class="notes" id="notes" hidden><b>Speaker notes</b><span id="notesText"></span></div>
+<div class="chrome">
+  <span>Jarvis — buildathon demo · 13 slides</span>
+  <div class="mid">
+    <button id="prev" aria-label="Previous slide">← Prev</button>
+    <div class="dots" id="dots" aria-hidden="true"></div>
+    <span id="counter">1 / 13</span>
+    <button id="next" aria-label="Next slide">Next →</button>
+    <button id="toggleNotes" aria-label="Toggle speaker notes">Notes (N)</button>
+  </div>
+  <span>← → navigate · F fullscreen · N notes</span>
+</div>
+<script>
+(() => {
+  const slides = [...document.querySelectorAll('#stage > section')]
+  const notes = ["Open with the one-liner: Jarvis is a voice-activated CodePlans assistant. It connects through the CodePlans voice toolset endpoint, runs locally with bundled MLX inference, and now has the new mockup-based interface. By the end of the week it should run a full spoken review ritual against a voice-ready CodePlans.","Frame the problem in the user's words: the queue matters most, the daily loop is the product. Then say the three design principles that shaped everything: habit before settings, CodePlans as the source, and voice only does safe things.","Walk left to right: the voice stack, the orchestrator that decides what to do, the CodePlans tools it calls, and the desktop shell. Mention the monorepo split: the product app is jarvis, the harness is jarvis-mvp, and both share the same UI, domain and infrastructure libraries.","Don't read every line — point at the arc: MVP, local inference, monorepo restructure, real configuration, provider choice, voice choice, then the routing and voice-endpoint work. Each was a merged PR and a CodePlans release.","Emphasise that the boundary lint is real: apps depend on libs, domain may use infrastructure inference policy, infrastructure imports nothing above it. Both apps share the same UI and domain code, so the harness tests the real thing.","This is the half of the work that lives in CodePlans: the voice toolset endpoint, a review-only key scope that can read, comment and decide on your own reviews but never activate a spec or write elsewhere, and the new read tools. Jarvis calls them by name.","Point at the six states and the one rule: amber means something is touching CodePlans. Then mention the right panel: Up next comes from the orchestrator's own suggestions, and the queue rows are clickable to open an item. The same UI runs in the product app and the harness.","This is the answer to \"the conversation feels wooden\": let inference map what the user said, but keep the deterministic router as the prior and never let the model touch a decision. The 0.8 / 0.9 bands and the generic-intent guard came straight out of the first eval run.","Be honest about the process: the first run scored 77.8% intent and 63% args and exposed real bugs. The fixes were guards and prompt rules, not a bigger model. Then the same 39 cases scored 100%, median about 1.08 seconds on the small Gemma 4 E2B model.","The build itself was tracked in CodePlans: every phase, spec, plan, PR, release and design note. Mention the journey page as the place to dig into any phase, and the one open follow-up work item with the eight refinement ideas.","The roadmap pairs server work with Jarvis features and the server runs a step ahead. Two workstreams are done, one is in progress, four are next, and packaging is the open risk. The cut order if time runs short: GitHub adapter first, then pattern apply, then release-check ritual.","Be explicit about the split: the left column is live today in the harness with demo keys against the local CodePlans voice endpoint; the right column is the next two days of roadmap work. If someone asks to see it live, start a session and run the left column.","Close with the success criterion from the roadmap: one recorded session that opens with the queue, reads a spec section by section, says what changed, critiques through a named lens, suggests a pattern and records a confirmed decision. Then ask for feedback and volunteers to test after Sunday."]
+  const stage = document.getElementById('stage')
+  const counter = document.getElementById('counter')
+  const dots = document.getElementById('dots')
+  const notesEl = document.getElementById('notes')
+  const notesText = document.getElementById('notesText')
+  let i = 0
+  slides.forEach(() => dots.appendChild(document.createElement('span')))
+  function fit() {
+    const s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080)
+    stage.style.transform = 'scale(' + s + ')'
+  }
+  function show(n) {
+    i = Math.max(0, Math.min(slides.length - 1, n))
+    slides.forEach((el, k) => el.classList.toggle('active', k === i))
+    ;[...dots.children].forEach((d, k) => d.classList.toggle('on', k === i))
+    counter.textContent = (i + 1) + ' / ' + slides.length
+    notesText.textContent = notes[i] || ''
+    history.replaceState(null, '', '#slide-' + (i + 1))
+  }
+  document.getElementById('prev').addEventListener('click', () => show(i - 1))
+  document.getElementById('next').addEventListener('click', () => show(i + 1))
+  document.getElementById('toggleNotes').addEventListener('click', () => { notesEl.hidden = !notesEl.hidden })
+  document.addEventListener('keydown', (e) => {
+    if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); show(i + 1) }
+    else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); show(i - 1) }
+    else if (e.key === 'Home') show(0)
+    else if (e.key === 'End') show(slides.length - 1)
+    else if (e.key.toLowerCase() === 'n') notesEl.hidden = !notesEl.hidden
+    else if (e.key.toLowerCase() === 'f') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.() }
+  })
+  window.addEventListener('resize', fit)
+  fit()
+  const fromHash = Number((location.hash.match(/slide-(\d+)/) || [])[1])
+  show(Number.isFinite(fromHash) && fromHash > 0 ? fromHash - 1 : 0)
+})()
+</script>
+</body>
+</html>
