@@ -65,6 +65,7 @@ const els = {
   queue: $('queue'),
   queueHead: $('queueHead'),
   lenses: $('lenses'),
+  rituals: $('rituals'),
   products: $('products'),
   foot: $('foot'),
 }
@@ -332,6 +333,12 @@ function renderCard(card) {
         <div class="prose"><p>${esc(card.body || '')}</p></div>`
       break
     }
+    case 'ritual': {
+      html = `${kind}<h3>${esc(card.title || '')}</h3>
+        <div class="meta">${esc(card.meta || '')}</div>
+        <ul class="outline">${(card.steps || []).map((s, i) => `<li class="${s.status === 'now' ? 'cur' : ''}"><span>${i + 1}. ${esc(s.title)}</span><span class="d${s.status === 'done' ? ' add' : s.status === 'now' ? ' chg' : ''}">${s.status === 'done' ? 'done' : s.status === 'now' ? 'now' : ''}</span></li>`).join('')}</ul>`
+      break
+    }
     case 'confirm': {
       const decisionLabel = String(card.decision || '').replace(/_/g, ' ')
       html = `${kind}<h3>${esc(card.title || '')}</h3>
@@ -456,6 +463,14 @@ const RITUAL_STEPS = [
 
 function renderRitual() {
   if (!els.ritual) return
+  const active = sessionState?.ritual
+  if (active && Array.isArray(active.steps) && active.steps.length) {
+    els.ritual.innerHTML = active.steps.map((step, i) => {
+      const cls = step.status === 'done' ? 'done' : step.status === 'now' ? 'now' : ''
+      return `<li class="${cls}"><span class="n">${step.status === 'done' ? '✓' : i + 1}</span>${esc(step.title)}</li>`
+    }).join('')
+    return
+  }
   let current = 0
   const done = RITUAL_STEPS.map((step, i) => {
     const hit = step.intents.some((x) => seenIntents.has(x))
@@ -475,6 +490,12 @@ function renderChips() {
     els.lenses.innerHTML = lenses.length
       ? lenses.map((l) => `<button data-say="Switch to ${esc(String(l).replace(/_/g, ' '))} view" class="${s.lens === l ? 'on' : ''}">${esc(String(l).replace(/_/g, ' '))}</button>`).join('')
       : '<span class="empty">Available lenses appear after a session starts.</span>'
+  }
+  if (els.rituals) {
+    const rituals = appConfig?.rituals || []
+    els.rituals.innerHTML = rituals.length
+      ? rituals.map((r) => `<button class="item" data-say="Start the ${esc(r.title)} ritual"><span class="t"><span>${esc(r.title)}</span><span class="empty">${esc(r.role || '')}</span></span><span class="w">${esc(r.description || '')} · ${esc(r.steps)} steps</span></button>`).join('')
+      : '<span class="empty">No ritual files loaded.</span>'
   }
   if (els.products) {
     const products = s.products || []

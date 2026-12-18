@@ -58,6 +58,20 @@ pnpm desktop          # desktop app around jarvis (spawns both sidecars itself â
 | `pnpm voice:check --say "What's on my plate?" --expect "My Work"` | Headless speech-stack check |
 | `pnpm eval:routing` | Routing eval over 39 golden utterances through the deterministic + model pipeline; per-category accuracy, latency stats, misses (`-- --min 0.8 --verbose --json`) |
 
+## Rituals
+
+Ritual skill files live in `rituals/*.md` â€” plain markdown with a small front-matter block and numbered steps. Each step has a spoken `say:` prompt, the MCP `tools:` that complete it, and an `exit:` criterion; `allowedTools:` limits what MCP calls the ritual may make while it is running (anything else is refused before it reaches CodePlans). Three ship today: **Spec review** (architect), **Morning triage** (code owner) and **Release check** (eng manager). Add your own file and restart.
+
+```bash
+# in the harness / product app
+"start the spec review ritual"   # begins step 1, shows the ritual in the session rail + card
+"next step"                      # advance manually
+"where are we in the ritual"     # status
+"stop the ritual"
+```
+
+The parser and loader live in `libs/infrastructure/rituals.mjs`; `libs/domain/src/orchestrator.mjs` runs the active ritual, enforces `allowedTools`, advances a step when one of its tools runs, and suggests the current step's prompt in Up next. `JARVIS_RITUALS_DIR` overrides the folder.
+
 ## Tests
 
 ```bash

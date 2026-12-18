@@ -14,6 +14,7 @@ import {
   chooseInferredRoute,
   selectInferredRoute,
 } from '../../infrastructure/inference/policy.mjs'
+import { currentRitualStep, findRitual, ritualAllows, ritualView } from '../../infrastructure/rituals.mjs'
 import * as nav from './skills/navigation.mjs'
 import * as work from './skills/my-work.mjs'
 import * as review from './skills/review.mjs'
@@ -95,13 +96,15 @@ function previewResult(value) {
 }
 
 export class Orchestrator {
-  constructor({ client, user = null, context = null, inference = null } = {}) {
+  constructor({ client, user = null, context = null, inference = null, rituals = [] } = {}) {
     this.client = client
     this.ctx = context || createContext({ user })
     if (user && !this.ctx.user) this.ctx.user = user
     // Optional local inference client (v0.2.0). Advisory only: every result is
     // validated against the deterministic contract and falls back on failure.
     this.inference = inference
+    // Ritual skill files (rituals/*.md), loaded by the server and passed in.
+    this.rituals = Array.isArray(rituals) ? rituals : []
   }
 
   reset() {
@@ -117,6 +120,12 @@ export class Orchestrator {
     const traced = {
       callTool: async (name, args = {}) => {
         const started = Date.now()
+        // A running ritual only permits the MCP calls its skill file lists.
+        if (this.ctx.ritual && !ritualAllows(this.ctx.ritual, name)) {
+          const err = new Error(`"${name}" is not allowed in the ${this.ctx.ritual.title} ritual. Allowed: ${this.ctx.ritual.allowedTools.join(', ')}.`)
+          toolCalls.push({ name, args, ok: false, durationMs: 0, summary: err.message })
+          throw err
+        }
         try {
           const result = await this.client.callTool(name, args)
           toolCalls.push({ name, args, ok: true, durationMs: Date.now() - started, summary: previewResult(result) })
@@ -202,6 +211,28 @@ export class Orchestrator {
       }
     }
 
+    // --- Ritual progress: a step completes when one of its tools ran ---
+    let ritualNotice = ''
+    if (
+      ctx.ritual &&
+      !ctx.ritual.completed &&
+      !['start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual'].includes(intent.intent)
+    ) {
+      const step = currentRitualStep(ctx.ritual)
+      const used = toolCalls.filter((t) => t.ok).map((t) => t.name)
+      if (step && step.tools.some((t) => used.includes(t))) {
+        ctx.ritual.steps[ctx.ritual.stepIndex].status = 'done'
+        ctx.ritual.stepIndex++
+        if (ctx.ritual.stepIndex >= ctx.ritual.steps.length) {
+          ctx.ritual.completed = true
+          ritualNotice = `Ritual complete: ${ctx.ritual.title}.`
+        } else {
+          const next = ctx.ritual.steps[ctx.ritual.stepIndex]
+          ritualNotice = `Next in ${ctx.ritual.title}: step ${ctx.ritual.stepIndex + 1} of ${ctx.ritual.steps.length} — ${next.title}. Say "${next.say}".`
+        }
+      }
+    }
+
     // --- Optional local inference: humanize non-mutating replies ---
     // Confirmation read-backs and decisions always stay template-exact.
     const respondEligible =
@@ -215,7 +246,8 @@ export class Orchestrator {
       intent.intent !== 'unknown' &&
       intent.intent !== 'empty' &&
       intent.intent !== 'repeat' &&
-      intent.intent !== 'clarify'
+      intent.intent !== 'clarify' &&
+      !['start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual'].includes(intent.intent)
     const suggestions = suggestionsFor(intent.intent, ctx, out)
     if (respondEligible) {
       const started = Date.now()
@@ -240,6 +272,7 @@ export class Orchestrator {
       }
     }
     if (inferenceTrace) inferenceTrace.used = Boolean(inferenceTrace.route || inferenceTrace.respond)
+    if (ritualNotice && !out.pending && !out.awaitingNote) out = { ...out, speech: `${out.speech} ${ritualNotice}`.trim() }
 
     const card = out.card || defaultCard(intent, out, ctx)
     ctx.lastIntent = { intent: intent.intent, args: intent.args || {} }
@@ -268,6 +301,14 @@ export class Orchestrator {
     switch (intent.intent) {
       case 'empty':
         return { speech: 'I did not catch that. Try "what needs me" or "switch to Codeplans API".' }
+      case 'start_ritual':
+        return this.#startRitual(args)
+      case 'ritual_next':
+        return this.#advanceRitual()
+      case 'ritual_status':
+        return this.#ritualStatus()
+      case 'stop_ritual':
+        return this.#stopRitual()
       case 'help':
         return {
           speech: 'I can switch products and assets, summarize your My Work, walk your review queue, and record a review decision after you confirm. Try: "what\'s on my plate", "switch to Codeplans API", "open API Gateway", "review queue", "what\'s blocking", "tell me about the first one", "approve it".',
@@ -371,6 +412,89 @@ export class Orchestrator {
         }
       }
     }
+  }
+
+  // ---------- rituals ----------
+
+  #ritualCard(ritual, kindLabel = 'Ritual') {
+    const view = ritualView(ritual)
+    return {
+      type: 'ritual',
+      kindLabel,
+      title: view.title,
+      meta: `${view.role ? view.role + ' · ' : ''}${view.total} steps`,
+      steps: view.steps,
+      completed: view.completed,
+    }
+  }
+
+  #startRitual(args = {}) {
+    const ctx = this.ctx
+    if (!this.rituals.length) {
+      return { speech: 'No ritual files are loaded. Add markdown files to the rituals/ folder and restart.' }
+    }
+    const ritual = findRitual(this.rituals, args.query)
+    if (!ritual) {
+      return { speech: `I don't have a ritual matching that. Available rituals: ${this.rituals.map((r) => r.title).join(', ')}.` }
+    }
+    ctx.ritual = {
+      id: ritual.id,
+      title: ritual.title,
+      role: ritual.role,
+      description: ritual.description,
+      allowedTools: ritual.allowedTools,
+      steps: ritual.steps.map((s) => ({ id: s.id, title: s.title, say: s.say, tools: s.tools, exit: s.exit, status: 'todo' })),
+      stepIndex: 0,
+      completed: false,
+      startedAt: new Date().toISOString(),
+    }
+    const step = ctx.ritual.steps[0]
+    return {
+      speech: `Starting ${ritual.title}${ritual.role ? ` (${ritual.role})` : ''} — ${ctx.ritual.steps.length} steps. Step 1: ${step.title}. Say "${step.say}".`,
+      detail: `Ritual: ${ritual.title}\nAllowed tools: ${ritual.allowedTools.join(', ')}\n${ritual.steps.map((s, i) => `${i + 1}. ${s.title} — "${s.say}"`).join('\n')}`,
+      card: this.#ritualCard(ctx.ritual),
+    }
+  }
+
+  #advanceRitual() {
+    const ctx = this.ctx
+    const r = ctx.ritual
+    if (!r) return { speech: 'No ritual is running. Say "start the spec review ritual" to begin one.' }
+    if (r.completed) {
+      return { speech: `The ${r.title} ritual is already complete. Say "start the morning triage ritual" to run another.`, card: this.#ritualCard(r, 'Ritual complete') }
+    }
+    r.steps[r.stepIndex].status = 'done'
+    r.stepIndex++
+    if (r.stepIndex >= r.steps.length) {
+      r.completed = true
+      return { speech: `Ritual complete: ${r.title}. ${r.steps[r.steps.length - 1].exit || ''}`.trim(), card: this.#ritualCard(r, 'Ritual complete') }
+    }
+    const step = r.steps[r.stepIndex]
+    return {
+      speech: `Step ${r.stepIndex + 1} of ${r.steps.length}: ${step.title}. Say "${step.say}".`,
+      detail: `${r.title} · step ${r.stepIndex + 1}/${r.steps.length}: ${step.title}${step.exit ? `\nExit: ${step.exit}` : ''}`,
+      card: this.#ritualCard(r),
+    }
+  }
+
+  #ritualStatus() {
+    const ctx = this.ctx
+    const r = ctx.ritual
+    if (!r) return { speech: `No ritual is running. Available rituals: ${this.rituals.map((x) => x.title).join(', ') || 'none loaded'}.` }
+    if (r.completed) return { speech: `The ${r.title} ritual is complete.`, card: this.#ritualCard(r, 'Ritual complete') }
+    const step = r.steps[r.stepIndex]
+    return {
+      speech: `You're in ${r.title}, step ${r.stepIndex + 1} of ${r.steps.length}: ${step.title}. Say "${step.say}".`,
+      card: this.#ritualCard(r),
+    }
+  }
+
+  #stopRitual() {
+    const ctx = this.ctx
+    if (!ctx.ritual) return { speech: 'No ritual is running.' }
+    const title = ctx.ritual.title
+    ctx.ritual = null
+    return { speech: `Stopped the ${title} ritual.` }
   }
 
   /**

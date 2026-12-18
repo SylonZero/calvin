@@ -116,12 +116,26 @@ export function parseIntent(text, ctx = {}) {
   if (/^(reset|start over|restart|clear session|reset session|new session|sign out|log out)\b/.test(norm)) {
     return { intent: 'reset', args: {} }
   }
-  if (/^(cancel|never mind|nevermind|forget it|stop)\b/.test(norm)) return { intent: 'cancel', args: {} }
+  if (/^(cancel|never mind|nevermind|forget it|stop)\b/.test(norm) && !/\britual\b/.test(norm)) return { intent: 'cancel', args: {} }
 
   // --- Waiting for a note (changes requested / comment) ---
   if (ctx.awaitingNote) {
     const note = extractNote(raw)
     if (note) return { intent: 'provide_note', args: { note, decision: ctx.awaitingNote.decision } }
+  }
+
+  // --- Rituals ---
+  if (
+    /\b(start|begin|run|launch|do)\b.*\b(ritual|spec review|morning triage|release check)\b/.test(norm) ||
+    /^(spec review|morning triage|release check)( ritual)?$/.test(norm)
+  ) {
+    return { intent: 'start_ritual', args: { query: raw.trim() } }
+  }
+  if (/\b(next step|continue (the )?ritual|advance (the )?ritual|where are we in (the )?ritual|ritual status)\b/.test(norm)) {
+    return { intent: 'ritual_next', args: {} }
+  }
+  if (/\b(stop|exit|end|cancel) (the )?ritual\b/.test(norm)) {
+    return { intent: 'stop_ritual', args: {} }
   }
 
   // --- Lens switching ---

@@ -656,3 +656,68 @@ test('greeting and comment-with-note are deterministic; router context carries t
   assert.equal(routeCtx.deterministic.intent, 'review_section')
   assert.deepEqual(routeCtx.deterministic.args, { section: 'blocking' })
 })
+
+test('rituals: start, enforce allowed tools, advance on step tools, complete and stop', async () => {
+  const { parseRitual } = await import('../../infrastructure/rituals.mjs')
+  const ritual = parseRitual(`---
+id: mini
+title: Mini review
+role: Architect
+description: A tiny ritual for tests
+allowedTools: get_my_work, get_spec, get_review
+---
+## 1. Open the queue
+say: What needs me?
+tools: get_my_work
+## 2. Pick a spec
+say: Tell me about the first one
+tools: get_spec
+## 3. Stop here
+say: next step
+tools: get_review_queue
+`)
+  const calls = []
+  const client = {
+    async callTool(name, args = {}) {
+      calls.push({ name, args })
+      if (name === 'get_my_work') return { lenses: ['architect'], defaultLens: 'architect', needsYou: [{ key: 'review:r1', kind: 'review', verb: 'Review', title: 'API Gateway v2 contract', detail: 'Spec', reason: 'architect', url: '/specs/s1#review' }], inFlight: { taskGroups: [], plans: [], specs: [] }, watching: [], panels: {} }
+      if (name === 'get_review_queue') return { total: 1, next: [{ rank: 1, title: 'API Gateway v2 contract', subjectType: 'spec', subjectId: 's1', version: 2, section: 'blocking', verb: 'Review', canDecide: true, why: [] }], sections: [], suggestedPass: [] }
+      if (name === 'get_spec') return { id: 's1', title: 'API Gateway v2 contract', body: 'Body', version: 2, status: 'in_review', specType: 'api' }
+      if (name === 'get_review') return { current: { id: 'r1', subjectVersion: 2, state: 'open' }, viewer: { canDecide: true } }
+      throw new Error(`Unexpected tool: ${name}`)
+    },
+  }
+  const o = new Orchestrator({ client, user: USER, rituals: [ritual] })
+
+  const start = await o.handle('Start the mini review ritual')
+  assert.equal(start.intent, 'start_ritual')
+  assert.match(start.speech, /^Starting Mini review \(Architect\) — 3 steps\. Step 1: Open the queue\. Say "What needs me\?"\./)
+  assert.equal(start.card.type, 'ritual')
+  assert.equal(start.state.ritual.steps[0].status, 'now')
+
+  const step1 = await o.handle('What needs me?')
+  assert.equal(step1.intent, 'needs_you')
+  assert.match(step1.speech, /Next in Mini review: step 2 of 3 — Pick a spec/)
+  assert.equal(step1.state.ritual.steps[0].status, 'done')
+  assert.equal(step1.state.ritual.steps[1].status, 'now')
+  assert.deepEqual(step1.suggestions.slice(0, 1), ['Tell me about the first one'])
+
+  // A tool outside the ritual's allowed list is refused before it reaches CodePlans.
+  const blocked = await o.handle('Review queue')
+  assert.equal(blocked.intent, 'review_queue')
+  assert.match(blocked.speech, /not allowed in the Mini review ritual/)
+  assert.equal(calls.filter((c) => c.name === 'get_review_queue').length, 0, 'the refused call never reached the client')
+
+  // "next step" advances manually.
+  const next = await o.handle('next step')
+  assert.equal(next.intent, 'ritual_next')
+  assert.match(next.speech, /^Step 3 of 3: Stop here/)
+  const done = await o.handle('next step')
+  assert.match(done.speech, /^Ritual complete: Mini review/)
+  assert.equal(done.state.ritual.completed, true)
+
+  const stop = await o.handle('stop the ritual')
+  assert.equal(stop.intent, 'stop_ritual')
+  assert.match(stop.speech, /^Stopped the Mini review ritual/)
+  assert.equal(stop.state.ritual, null)
+})

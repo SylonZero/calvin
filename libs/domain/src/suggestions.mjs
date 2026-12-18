@@ -15,6 +15,13 @@ export function suggestionsFor(intent, ctx = {}, _out = {}) {
   }
   const focus = ctx.focusReview
   const canDecide = Boolean(focus && (focus.canDecide || focus.canRatify))
+  // A running ritual drives the suggestions: the current step's prompt first.
+  if (ctx.ritual && !ctx.ritual.completed) {
+    const step = ctx.ritual.steps?.[ctx.ritual.stepIndex]
+    if (step?.say) add(step.say)
+    add('next step', 'stop the ritual')
+    return list
+  }
 
   switch (intent) {
     case 'my_work':

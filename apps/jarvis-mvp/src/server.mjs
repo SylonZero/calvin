@@ -28,6 +28,7 @@ const app = createAppServer({
   appName: 'CodePlans Voice Assistant — MVP test harness',
   publicDirs: [path.join(APP_ROOT, 'public'), path.join(REPO_ROOT, 'libs', 'ui', 'public')],
   demoKeysFile: KEYS_FILE,
+  ritualsDir: path.join(REPO_ROOT, 'rituals'),
   Orchestrator,
 })
 
