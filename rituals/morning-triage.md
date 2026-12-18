@@ -7,21 +7,23 @@ allowedTools: get_my_work, get_review_queue, get_review, get_spec, diff_spec, li
 ---
 
 ## 1. What's new
-say: Good morning
+action: needs_you
 tools: get_my_work
-exit: New and changed items have been named with a count per band.
+exit: New and changed items have been named.
 
 ## 2. What's blocking
-say: What's blocking?
+action: blocking
 tools: get_review_queue
 exit: Blocking reviews have been read with their reasons.
 
-## 3. What changed
-say: Tell me about the first one
-tools: get_spec, get_review, diff_spec
-exit: The top item is in focus and its changes are known.
+## 3. Pick an item
+action: queue_top
+prompt: Which one should we look at? Say "the first one", or name it.
+tools: get_spec, get_review
+exit: One item is in focus.
 
 ## 4. Clear or defer
-say: Defer the billing spec until tomorrow
+action: decide
+prompt: Defer it, or move on?
 tools: defer_review_item, snooze_notifications, mark_notifications_done
-exit: An item has been deferred or a notification cleared, after a spoken confirmation.
+exit: An item has been deferred or cleared after a spoken confirmation.

@@ -60,11 +60,12 @@ pnpm desktop          # desktop app around jarvis (spawns both sidecars itself �
 
 ## Rituals
 
-Ritual skill files live in `rituals/*.md` — plain markdown with a small front-matter block and numbered steps. Each step has a spoken `say:` prompt, the MCP `tools:` that complete it, and an `exit:` criterion; `allowedTools:` limits what MCP calls the ritual may make while it is running (anything else is refused before it reaches CodePlans). Three ship today: **Spec review** (architect), **Morning triage** (code owner) and **Release check** (eng manager). Add your own file and restart.
+Ritual skill files live in `rituals/*.md` — plain markdown with a small front-matter block and numbered steps. Each step can name a deterministic `action:` that runs as soon as the step begins, a `prompt:` for a choice, the MCP `tools:` that complete it, and an `exit:` criterion; `allowedTools:` limits what MCP calls the ritual may make while it is running (anything else is refused before it reaches CodePlans). Built-in actions: `queue_top` (top 3 specs with clickable choices), `diff`, `outline` (sections as choices), `discussion`, `decide`, `needs_you`, `blocking`, `panel`. Starting a ritual runs its first action immediately — Spec review opens with the top three unreviewed or in-progress specs, not instructions — and picking one reads the spec (with an inference-written brief and key points when inference is on), runs `diff_spec`, and offers the sections to read. Three ship today: **Spec review** (architect), **Morning triage** (code owner) and **Release check** (eng manager). Add your own file and restart.
 
 ```bash
 # in the harness / product app
-"start the spec review ritual"   # begins step 1, shows the ritual in the session rail + card
+"start the spec review ritual"   # runs step 1 at once: top 3 specs, with choices in the card
+"the second one"                 # pick a choice (or click it); the next steps run automatically
 "next step"                      # advance manually
 "where are we in the ritual"     # status
 "stop the ritual"

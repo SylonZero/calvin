@@ -219,6 +219,14 @@ class InferRouteRequest(BaseModel):
     context: dict = {}
 
 
+class InferSummarizeRequest(BaseModel):
+    title: str
+    version: int | None = None
+    subjectType: str = "spec"
+    reviewState: str | None = None
+    body: str = ""
+
+
 class InferRespondRequest(BaseModel):
     utterance: str
     intent: str
@@ -334,6 +342,23 @@ async def infer_respond(req: InferRespondRequest):
             detail=req.detail,
             state=req.state,
             suggestions=req.suggestions,
+        )
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    return {"ok": True, **result}
+
+@app.post("/infer/summarize")
+async def infer_summarize(req: InferSummarizeRequest):
+    """Optional on-device review brief (summary + key points) for a spec or code plan."""
+    if not inference_runtime.enabled:
+        raise HTTPException(status_code=503, detail="local inference is disabled (set LOCAL_INFERENCE=1)")
+    try:
+        result = await inference_runtime.summarize(
+            title=req.title,
+            version=req.version,
+            subject_type=req.subjectType,
+            review_state=req.reviewState,
+            body=req.body,
         )
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": f"{type(e).__name__}: {e}"}

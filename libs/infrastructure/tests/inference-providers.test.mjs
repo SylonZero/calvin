@@ -212,7 +212,7 @@ test('JS and Python inference prompts are byte-identical', async () => {
   const fs = await import('node:fs')
   const path = await import('node:path')
   const { fileURLToPath } = await import('node:url')
-  const { ROUTE_SYSTEM_PROMPT, RESPOND_SYSTEM_PROMPT } = await import('../inference/prompts.mjs')
+  const { ROUTE_SYSTEM_PROMPT, RESPOND_SYSTEM_PROMPT, SUMMARIZE_SYSTEM_PROMPT } = await import('../inference/prompts.mjs')
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
   const py = fs.readFileSync(path.join(root, 'services', 'voice', 'inference.py'), 'utf8')
   const extract = (name) => {
@@ -222,4 +222,21 @@ test('JS and Python inference prompts are byte-identical', async () => {
   }
   assert.equal(extract('ROUTE_SYSTEM_PROMPT'), ROUTE_SYSTEM_PROMPT)
   assert.equal(extract('RESPOND_SYSTEM_PROMPT'), RESPOND_SYSTEM_PROMPT)
+  assert.equal(extract('SUMMARIZE_SYSTEM_PROMPT'), SUMMARIZE_SYSTEM_PROMPT)
+})
+
+test('summarize: provider parses JSON briefs and policy validates them', async (t) => {
+  const { validateSummary } = await import('../inference/policy.mjs')
+  const { parseSummaryContent } = await import('../inference/openai-compatible.mjs')
+  assert.deepEqual(parseSummaryContent('```json\n{"summary":"A short brief.","points":["One point","Two points"]}\n```'), { summary: 'A short brief.', points: ['One point', 'Two points'] })
+  assert.equal(validateSummary({ summary: 'A short brief.', points: ['One point'] }).ok, true)
+  assert.equal(validateSummary({ summary: '', points: ['One'] }).ok, false)
+  assert.equal(validateSummary({ summary: 'Brief.', points: [] }).ok, false)
+
+  const server = await startFakeOpenAi({ respondContent: '{"summary":"Auth API v2 tightens versioning.","points":["Versioning changed","Rollout is new"]}' })
+  t.after(() => server.close())
+  const provider = new OpenAiCompatibleProvider({ baseUrl: `http://127.0.0.1:${server.address().port}/v1`, model: 'm' })
+  const brief = await provider.summarize({ title: 'Auth API v2', version: 5, subjectType: 'spec', reviewState: 'open', body: '## Versioning...' })
+  assert.equal(brief.summary, 'Auth API v2 tightens versioning.')
+  assert.deepEqual(brief.points, ['Versioning changed', 'Rollout is new'])
 })

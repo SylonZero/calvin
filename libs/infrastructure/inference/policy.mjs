@@ -242,6 +242,19 @@ export function chooseInferredRoute(deterministic, selected) {
   return { accept: false, confidence: selected.confidence, reason: `below override confidence (${selected.confidence.toFixed(2)} < ${required})` }
 }
 
+/** Validate a model summary for a spec/code plan brief. */
+export function validateSummary(data) {
+  if (!data || typeof data !== 'object') return { ok: false, reason: 'no data' }
+  const summary = acceptHumanizedSpeech(data.summary, 420)
+  if (!summary) return { ok: false, reason: 'missing or invalid summary' }
+  const points = (Array.isArray(data.points) ? data.points : [])
+    .map((p) => acceptHumanizedSpeech(p, 160))
+    .filter(Boolean)
+    .slice(0, 3)
+  if (!points.length) return { ok: false, reason: 'missing points' }
+  return { ok: true, summary, points }
+}
+
 /** Accept a humanized reply only if it is clean, short, plain spoken text. */
 export function acceptHumanizedSpeech(text, maxChars = MAX_SPEECH_CHARS) {
   if (typeof text !== 'string') return null

@@ -13,6 +13,7 @@ import {
   buildInferenceContext,
   chooseInferredRoute,
   selectInferredRoute,
+  validateSummary,
 } from '../../infrastructure/inference/policy.mjs'
 import { currentRitualStep, findRitual, ritualAllows, ritualView } from '../../infrastructure/rituals.mjs'
 import * as nav from './skills/navigation.mjs'
@@ -211,8 +212,42 @@ export class Orchestrator {
       }
     }
 
-    // --- Ritual progress: a step completes when one of its tools ran ---
+    // --- Smart review brief on a spec/code plan when inference is available ---
+    let brief = null
+    if (
+      inference &&
+      typeof inference.summarize === 'function' &&
+      ctx.focusReview &&
+      ['read_item', 'read_focus', 'next_item'].includes(intent.intent) &&
+      !out.pending
+    ) {
+      const f = ctx.focusReview
+      const started = Date.now()
+      try {
+        const raw = await inference.summarize({
+          title: f.title,
+          version: f.version,
+          subjectType: f.subjectType,
+          reviewState: f.reviewState || null,
+          body: String(out.detail || out.speech || '').slice(0, 2500),
+        })
+        const checked = validateSummary(raw)
+        if (checked.ok) {
+          brief = checked
+          if (!inferenceTrace) inferenceTrace = { model: inference.model, deterministic: deterministic.intent, route: false, respond: false }
+          inferenceTrace.summarize = true
+          inferenceTrace.summarizeMs = Date.now() - started
+        } else if (inferenceTrace) {
+          inferenceTrace.summarize = false
+        }
+      } catch {
+        /* keep the template speech */
+      }
+    }
+
+    // --- Ritual progress: a step completes when one of its tools ran, then any automatic next step runs ---
     let ritualNotice = ''
+    let ritualCard = null
     if (
       ctx.ritual &&
       !ctx.ritual.completed &&
@@ -222,13 +257,15 @@ export class Orchestrator {
       const used = toolCalls.filter((t) => t.ok).map((t) => t.name)
       if (step && step.tools.some((t) => used.includes(t))) {
         ctx.ritual.steps[ctx.ritual.stepIndex].status = 'done'
+        ctx.ritual.choices = null
         ctx.ritual.stepIndex++
         if (ctx.ritual.stepIndex >= ctx.ritual.steps.length) {
           ctx.ritual.completed = true
           ritualNotice = `Ritual complete: ${ctx.ritual.title}.`
         } else {
-          const next = ctx.ritual.steps[ctx.ritual.stepIndex]
-          ritualNotice = `Next in ${ctx.ritual.title}: step ${ctx.ritual.stepIndex + 1} of ${ctx.ritual.steps.length} — ${next.title}. Say "${next.say}".`
+          const auto = await this.#runRitualActions(traced)
+          ritualNotice = auto.speech
+          ritualCard = auto.card
         }
       }
     }
@@ -272,7 +309,12 @@ export class Orchestrator {
       }
     }
     if (inferenceTrace) inferenceTrace.used = Boolean(inferenceTrace.route || inferenceTrace.respond)
+    if (brief) {
+      out = { ...out, speech: `${out.speech} ${brief.summary} Key points: ${brief.points.join('; ')}.`.trim() }
+      if (out.card) out.card = { ...out.card, brief: brief.summary, keyPoints: brief.points }
+    }
     if (ritualNotice && !out.pending && !out.awaitingNote) out = { ...out, speech: `${out.speech} ${ritualNotice}`.trim() }
+    if (ritualCard) out = { ...out, card: brief ? { ...ritualCard, brief: brief.summary, keyPoints: brief.points } : ritualCard }
 
     const card = out.card || defaultCard(intent, out, ctx)
     ctx.lastIntent = { intent: intent.intent, args: intent.args || {} }
@@ -302,9 +344,9 @@ export class Orchestrator {
       case 'empty':
         return { speech: 'I did not catch that. Try "what needs me" or "switch to Codeplans API".' }
       case 'start_ritual':
-        return this.#startRitual(args)
+        return this.#startRitual(deps, args)
       case 'ritual_next':
-        return this.#advanceRitual()
+        return this.#advanceRitual(deps)
       case 'ritual_status':
         return this.#ritualStatus()
       case 'stop_ritual':
@@ -416,7 +458,7 @@ export class Orchestrator {
 
   // ---------- rituals ----------
 
-  #ritualCard(ritual, kindLabel = 'Ritual') {
+  #ritualCard(ritual, kindLabel = 'Ritual', choices = null) {
     const view = ritualView(ritual)
     return {
       type: 'ritual',
@@ -424,11 +466,12 @@ export class Orchestrator {
       title: view.title,
       meta: `${view.role ? view.role + ' · ' : ''}${view.total} steps`,
       steps: view.steps,
+      choices: choices || null,
       completed: view.completed,
     }
   }
 
-  #startRitual(args = {}) {
+  async #startRitual(deps, args = {}) {
     const ctx = this.ctx
     if (!this.rituals.length) {
       return { speech: 'No ritual files are loaded. Add markdown files to the rituals/ folder and restart.' }
@@ -443,20 +486,135 @@ export class Orchestrator {
       role: ritual.role,
       description: ritual.description,
       allowedTools: ritual.allowedTools,
-      steps: ritual.steps.map((s) => ({ id: s.id, title: s.title, say: s.say, tools: s.tools, exit: s.exit, status: 'todo' })),
+      steps: ritual.steps.map((s) => ({ id: s.id, title: s.title, say: s.say, prompt: s.prompt, action: s.action, panel: s.panel, tools: s.tools, exit: s.exit, status: 'todo', autoRan: false })),
       stepIndex: 0,
       completed: false,
       startedAt: new Date().toISOString(),
     }
-    const step = ctx.ritual.steps[0]
+    // The first step executes straight away — a ritual opens with real work.
+    const auto = await this.#runRitualActions(deps)
+    const head = `Starting ${ritual.title}${ritual.role ? ` (${ritual.role})` : ''}.`
     return {
-      speech: `Starting ${ritual.title}${ritual.role ? ` (${ritual.role})` : ''} — ${ctx.ritual.steps.length} steps. Step 1: ${step.title}. Say "${step.say}".`,
-      detail: `Ritual: ${ritual.title}\nAllowed tools: ${ritual.allowedTools.join(', ')}\n${ritual.steps.map((s, i) => `${i + 1}. ${s.title} — "${s.say}"`).join('\n')}`,
-      card: this.#ritualCard(ctx.ritual),
+      speech: `${head} ${auto.speech}`.trim(),
+      detail: `Ritual: ${ritual.title}\nAllowed tools: ${ritual.allowedTools.join(', ')}\n${ritual.steps.map((s, i) => `${i + 1}. ${s.title}${s.action ? ` [${s.action}]` : ''}`).join('\n')}`,
+      card: auto.card || this.#ritualCard(ctx.ritual),
     }
   }
 
-  #advanceRitual() {
+  /** Run the current step's deterministic action (and cascade through automatic steps). */
+  async #runRitualActions(deps) {
+    const ctx = this.ctx
+    const parts = []
+    let card = null
+    let guard = 0
+    while (ctx.ritual && !ctx.ritual.completed && guard++ < 8) {
+      const step = ctx.ritual.steps[ctx.ritual.stepIndex]
+      if (!step || !step.action || step.autoRan) break
+      step.autoRan = true
+      ctx.ritual.choices = null
+      const res = await this.#runRitualAction(step, deps)
+      if (res.speech) parts.push(res.speech)
+      if (res.card) card = res.card
+      if (res.completeStep) {
+        step.status = 'done'
+        ctx.ritual.stepIndex++
+        if (ctx.ritual.stepIndex >= ctx.ritual.steps.length) {
+          ctx.ritual.completed = true
+          parts.push(`Ritual complete: ${ctx.ritual.title}.`)
+          card = this.#ritualCard(ctx.ritual, 'Ritual complete')
+          break
+        }
+        continue
+      }
+      break
+    }
+    return { speech: parts.filter(Boolean).join(' ').trim(), card }
+  }
+
+  async #runRitualAction(step, deps) {
+    const ctx = this.ctx
+    const fallbackCard = () => this.#ritualCard(ctx.ritual)
+    switch (step.action) {
+      case 'queue_top': {
+        const queue = await deps.callTool('get_review_queue', {})
+        const all = [...(queue.next || []), ...(queue.items || [])]
+        const specs = all.filter((r) => r.subjectType === 'spec')
+        const top = (specs.length ? specs : all).slice(0, 3)
+        if (!top.length) return { speech: 'Your review queue is empty right now.', completeStep: false, card: fallbackCard() }
+        ctx.lastList = { kind: 'ritualChoices', items: top }
+        const ordinals = ['first', 'second', 'third']
+        const choices = top.map((r, i) => ({
+          kind: 'item',
+          label: `${i + 1}. ${r.title}${r.section ? ` — ${String(r.section).replace(/_/g, ' ')}` : ''}`,
+          utterance: `the ${ordinals[i] || i + 1} one`,
+        }))
+        ctx.ritual.choices = choices
+        const speech = `Here are your top ${top.length} spec${top.length === 1 ? '' : 's'}: ${top
+          .map((r, i) => `${i + 1}. ${r.title}${r.verb ? `, ${String(r.verb).toLowerCase()}` : ''}${r.section ? ` (${String(r.section).replace(/_/g, ' ')})` : ''}`)
+          .join('; ')}. ${step.prompt || 'Which one would you like to review?'}`
+        return { speech, completeStep: false, card: this.#ritualCard(ctx.ritual, 'Ritual · pick one', choices) }
+      }
+      case 'diff': {
+        const res = await review.diffSpec(ctx, deps, {})
+        return { speech: res.speech, card: res.card || fallbackCard(), completeStep: true }
+      }
+      case 'outline': {
+        const f = ctx.focusReview
+        if (!f || f.subjectType !== 'spec') return { speech: 'Pick a spec first.', completeStep: false, card: fallbackCard() }
+        let outline
+        try {
+          outline = await deps.callTool('get_spec_outline', { id: f.subjectId })
+        } catch (err) {
+          return { speech: `I couldn't read the outline: ${err?.message || err}`, completeStep: false, card: fallbackCard() }
+        }
+        const sections = outline.sections || []
+        if (!sections.length) return { speech: `${outline.title} has no sections to read.`, completeStep: false, card: fallbackCard() }
+        const top = sections.slice(0, 5)
+        const choices = top.map((s, i) => ({
+          kind: 'section',
+          label: `${i + 1}. ${s.heading}${s.openComments ? ` — ${s.openComments} open comment${s.openComments === 1 ? '' : 's'}` : ''}`,
+          utterance: `Read the ${s.heading} section`,
+        }))
+        ctx.ritual.choices = choices
+        const speech = `${outline.title} has ${sections.length} section${sections.length === 1 ? '' : 's'}: ${top
+          .map((s, i) => `${i + 1}. ${s.heading}${s.openComments ? ` (${s.openComments} open comment${s.openComments === 1 ? '' : 's'})` : ''}`)
+          .join('; ')}. ${step.prompt || 'Which section should I read?'}`
+        return { speech, completeStep: false, card: this.#ritualCard(ctx.ritual, 'Ritual · pick a section', choices) }
+      }
+      case 'discussion': {
+        const res = await review.readReply(ctx, deps, {})
+        return { speech: res.speech, completeStep: true, card: res.card || fallbackCard() }
+      }
+      case 'decide': {
+        const title = ctx.focusReview?.title || 'this item'
+        const speech = `${title}: what would you like to do? ${step.prompt || 'Approve it, request changes, or comment?'}`
+        const choices = [
+          { kind: 'decision', label: 'Approve it', utterance: 'Approve it' },
+          { kind: 'decision', label: 'Request changes', utterance: 'Request changes' },
+          { kind: 'decision', label: 'Comment', utterance: 'Comment on it' },
+          { kind: 'decision', label: 'Defer until tomorrow', utterance: 'Defer it until tomorrow' },
+        ]
+        ctx.ritual.choices = choices
+        return { speech, completeStep: false, card: this.#ritualCard(ctx.ritual, 'Ritual · decide', choices) }
+      }
+      case 'needs_you': {
+        const res = await work.needsYou(ctx, deps)
+        return { speech: res.speech, completeStep: true, card: res.card || fallbackCard() }
+      }
+      case 'blocking': {
+        const res = await review.reviewSection(ctx, deps, { section: 'blocking' })
+        return { speech: res.speech, completeStep: true, card: res.card || fallbackCard() }
+      }
+      case 'panel': {
+        const res = await work.panel(ctx, deps, { panel: step.panel || 'releaseReadiness' })
+        return { speech: res.speech, completeStep: true, card: res.card || fallbackCard() }
+      }
+      default:
+        return { speech: '', completeStep: false, card: null }
+    }
+  }
+
+  async #advanceRitual(deps) {
     const ctx = this.ctx
     const r = ctx.ritual
     if (!r) return { speech: 'No ritual is running. Say "start the spec review ritual" to begin one.' }
@@ -469,11 +627,13 @@ export class Orchestrator {
       r.completed = true
       return { speech: `Ritual complete: ${r.title}. ${r.steps[r.steps.length - 1].exit || ''}`.trim(), card: this.#ritualCard(r, 'Ritual complete') }
     }
+    const auto = await this.#runRitualActions(deps)
     const step = r.steps[r.stepIndex]
+    const lead = auto.speech || `${step.title}. ${step.prompt || step.say || ''}`.trim()
     return {
-      speech: `Step ${r.stepIndex + 1} of ${r.steps.length}: ${step.title}. Say "${step.say}".`,
+      speech: `Step ${r.stepIndex + 1} of ${r.steps.length}. ${lead}`.trim(),
       detail: `${r.title} · step ${r.stepIndex + 1}/${r.steps.length}: ${step.title}${step.exit ? `\nExit: ${step.exit}` : ''}`,
-      card: this.#ritualCard(r),
+      card: auto.card || this.#ritualCard(r),
     }
   }
 
@@ -484,7 +644,7 @@ export class Orchestrator {
     if (r.completed) return { speech: `The ${r.title} ritual is complete.`, card: this.#ritualCard(r, 'Ritual complete') }
     const step = r.steps[r.stepIndex]
     return {
-      speech: `You're in ${r.title}, step ${r.stepIndex + 1} of ${r.steps.length}: ${step.title}. Say "${step.say}".`,
+      speech: `You're in ${r.title}, step ${r.stepIndex + 1} of ${r.steps.length}: ${step.title}. ${step.prompt || ''}`.trim(),
       card: this.#ritualCard(r),
     }
   }

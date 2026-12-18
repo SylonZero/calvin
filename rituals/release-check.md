@@ -7,26 +7,31 @@ allowedTools: get_my_work, get_review_queue, get_review, get_spec, get_code_plan
 ---
 
 ## 1. Release readiness
-say: Release readiness
+action: panel
+panel: releaseReadiness
 tools: get_my_work
 exit: The release readiness panel has been summarised.
 
 ## 2. Plans at risk
-say: Show me the plans at risk
+action: panel
+panel: plansAtRisk
 tools: get_my_work
 exit: At-risk plans have been named with their deadlines.
 
 ## 3. Merged but not shipped
-say: Merged not shipped
+action: panel
+panel: mergedNotShipped
 tools: get_my_work
 exit: Work that is merged but not shipped has been listed.
 
 ## 4. Approvals waiting
-say: Review queue
-tools: get_review_queue
-exit: The reviews waiting on your approval have been read.
+action: queue_top
+prompt: Which approval should we handle first?
+tools: get_review_queue, get_spec, get_code_plan
+exit: One review is in focus.
 
 ## 5. Decide
-say: Approve it
+action: decide
+prompt: Approve it, request changes, or comment?
 tools: approve_spec, decide_review
 exit: One decision is read back, confirmed and recorded.
