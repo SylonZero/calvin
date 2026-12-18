@@ -34,6 +34,10 @@ export const INFERABLE_INTENTS = new Set([
   'diff_spec',
   'read_section',
   'defer_item',
+  'start_ritual',
+  'ritual_next',
+  'ritual_status',
+  'stop_ritual',
 ])
 
 /** Intents the deterministic gate owns; never inferred from the model. */
@@ -144,6 +148,10 @@ export function validateInferredRoute(data, ctx = {}, { minConfidence = DEFAULT_
         }
       }
       args.options = options
+      break
+    }
+    case 'start_ritual': {
+      args.query = typeof raw.query === 'string' && raw.query.trim() ? raw.query.trim().slice(0, MAX_QUERY_CHARS) : null
       break
     }
     case 'diff_spec':

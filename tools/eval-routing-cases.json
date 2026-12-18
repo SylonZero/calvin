@@ -1214,5 +1214,110 @@
         "index": 0
       }
     }
+  },
+  {
+    "utterance": "Start the spec review ritual",
+    "category": "ritual",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "start_ritual"
+    }
+  },
+  {
+    "utterance": "Run morning triage",
+    "category": "ritual",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "start_ritual"
+    }
+  },
+  {
+    "utterance": "Release check",
+    "category": "ritual",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "start_ritual"
+    }
+  },
+  {
+    "utterance": "next step",
+    "category": "ritual",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "ritual_next"
+    }
+  },
+  {
+    "utterance": "stop the ritual",
+    "category": "ritual",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [],
+      "assets": [],
+      "lastList": [],
+      "history": []
+    },
+    "expect": {
+      "intent": "stop_ritual"
+    }
   }
 ]

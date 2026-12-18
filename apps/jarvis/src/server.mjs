@@ -31,6 +31,7 @@ const app = createAppServer({
   publicDirs: [path.join(APP_ROOT, 'public'), path.join(REPO_ROOT, 'libs', 'ui', 'public')],
   demoKeysFile: null,
   settingsFile: process.env.JARVIS_SETTINGS_FILE || null,
+  ritualsDir: path.join(REPO_ROOT, 'rituals'),
   Orchestrator,
 })
 

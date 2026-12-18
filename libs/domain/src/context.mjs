@@ -23,6 +23,7 @@ export function createContext({ user = null } = {}) {
     assetsCache: null, // { productId, assets: [{ name }] } — candidate assets for inference grounding
     lastIntent: null, // { intent, args } of the previous turn
     lastSection: null, // { specId, slug, heading, title } of the section last read
+    ritual: null, // active ritual: { id, title, role, allowedTools, steps, stepIndex, completed, startedAt }
     lastCheckedAt: null, // checkedAt from the last get_my_work / list_notifications (for `since`)
     lastWork: null, // last get_my_work result
     lastReviewSummary: null,
@@ -98,6 +99,9 @@ export function contextSummary(ctx) {
     asset: ctx.activeAsset,
     focus: ctx.focusReview
       ? { title: ctx.focusReview.title, subjectType: ctx.focusReview.subjectType, version: ctx.focusReview.version }
+      : null,
+    ritual: ctx.ritual
+      ? { id: ctx.ritual.id, title: ctx.ritual.title, role: ctx.ritual.role, stepIndex: ctx.ritual.stepIndex, total: ctx.ritual.steps.length, completed: Boolean(ctx.ritual.completed), steps: ctx.ritual.steps.map((s, i) => ({ id: s.id, title: s.title, status: ctx.ritual.completed || i < ctx.ritual.stepIndex ? 'done' : i === ctx.ritual.stepIndex ? 'now' : 'todo' })) }
       : null,
     pendingConfirmation: ctx.pendingConfirmation
       ? {

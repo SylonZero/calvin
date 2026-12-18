@@ -33,6 +33,7 @@ import { SettingsStore } from '../config/settings-store.mjs'
 import { KOKORO_VOICES, SPEED_DEFAULT, SPEED_MAX, SPEED_MIN, SUPPORTED_LANGUAGES, VALID_VOICE_IDS, voiceLabel } from '../config/voice-options.mjs'
 import { normalizeAccountUrl, testAccountConnection } from './account.mjs'
 import { buildGreeting } from './greeting.mjs'
+import { loadRitualsFromDir } from '../rituals.mjs'
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -111,6 +112,7 @@ export function createAppServer({
   env = process.env,
   settingsFile = null,
   settings = null,
+  ritualsDir = null,
   // Domain orchestrator class, injected by the app so infrastructure never imports domain.
   Orchestrator,
 } = {}) {
@@ -119,6 +121,7 @@ export function createAppServer({
   const MCP_URL = env.CODEPLANS_MCP_URL || 'http://localhost:4123/api/mcp/voice/mcp'
   const VOICE_WS_URL = env.VOICE_WS_URL || `ws://localhost:${env.VOICE_PORT || 4180}`
   const ENV_API_KEY = (env.CODEPLANS_API_KEY || '').trim()
+  const RITUALS = loadRitualsFromDir(ritualsDir || env.JARVIS_RITUALS_DIR || null)
   const DEMO_MODE = Boolean(demoKeysFile)
   const keyEntries = DEMO_MODE ? loadKeyEntries(demoKeysFile) : []
   const store = settings || new SettingsStore({ filePath: settingsFile, env })
@@ -189,6 +192,7 @@ export function createAppServer({
         hasKeysFile: keyEntries.length > 0,
         demoMode: DEMO_MODE,
         needsSetup: !DEMO_MODE && !redacted.configured,
+        rituals: RITUALS.map((r) => ({ id: r.id, title: r.title, role: r.role, description: r.description, steps: r.steps.length })),
       })
     }
 
@@ -461,7 +465,7 @@ export function createAppServer({
       }
       const sessionMcpUrl = DEMO_MODE ? MCP_URL : store.account.mcpUrl || MCP_URL
       const client = new CodePlansClient({ url: sessionMcpUrl, apiKey })
-      const orchestrator = new Orchestrator({ client, user, inference: currentInferenceProvider() })
+      const orchestrator = new Orchestrator({ client, user, inference: currentInferenceProvider(), rituals: RITUALS })
       const sessionId = crypto.randomUUID()
       sessions.set(sessionId, { orchestrator, user, apiKey, createdAt: Date.now() })
       // Verify the key works before handing back the session.
@@ -511,5 +515,5 @@ export function createAppServer({
     }
   })
 
-  return { server, sessions, config: { appId, appName, port: PORT, mcpUrl: MCP_URL, voiceUrl: VOICE_WS_URL, demoMode: DEMO_MODE } }
+  return { server, sessions, config: { appId, appName, port: PORT, mcpUrl: MCP_URL, voiceUrl: VOICE_WS_URL, demoMode: DEMO_MODE, rituals: RITUALS } }
 }
