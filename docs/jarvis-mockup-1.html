@@ -1,0 +1,966 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Jarvis — assistant interface</title>
+<style>
+  :root {
+    --bg: #0f1216;
+    --surface: #161a20;
+    --raise: #1c2129;
+    --line: #262c35;
+    --text: #e6e8eb;
+    --muted: #8b94a1;
+    --signal: #5cc8b5;
+    --amber: #e9a23b;
+    --radius: 10px;
+    --mode: var(--muted);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: "Geist", system-ui, sans-serif; font-size: 14px; line-height: 1.5; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .mono { font-family: "Geist Mono", ui-monospace, monospace; }
+
+  /* review strip */
+  .review { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--bg); }
+  .review .lbl { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
+  .pill { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 4px 11px; font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+  .pill:hover { color: var(--text); border-color: #3a424e; }
+  .pill[aria-pressed="true"] { color: var(--bg); background: var(--text); border-color: var(--text); }
+  .pill .sw { width: 7px; height: 7px; border-radius: 50%; }
+  .review .spacer { flex: 1; }
+  .play { background: var(--signal); color: var(--bg); border: 0; border-radius: 999px; padding: 5px 14px; font-weight: 600; font-size: 12px; }
+
+  /* app frame */
+  .app { display: grid; grid-template-columns: 232px minmax(0, 1fr) 300px; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 720px; height: 100vh; max-height: 860px; }
+  header.top { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--surface); min-width: 0; }
+  .brand { font-weight: 600; letter-spacing: -.01em; display: flex; align-items: center; gap: 8px; }
+  .brand .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mode); transition: background .4s; }
+  .crumbs { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; min-width: 0; overflow: hidden; white-space: nowrap; }
+  .crumbs b { color: var(--text); font-weight: 500; }
+  .crumbs .sep { opacity: .5; }
+  .status { margin-left: auto; display: flex; gap: 12px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .status span::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--signal); margin-right: 6px; vertical-align: middle; }
+
+  /* left rail */
+  aside.rail { border-right: 1px solid var(--line); padding: 16px 14px; display: flex; flex-direction: column; gap: 22px; overflow: auto; background: var(--bg); }
+  .h { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; font-weight: 500; }
+  .kv { display: grid; grid-template-columns: 64px 1fr; gap: 4px 8px; font-size: 13px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color .4s; }
+  .kv dd.flash { color: var(--signal); }
+  .lensChip { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: 12px; }
+  ol.ritual { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 2px; }
+  ol.ritual li { display: flex; gap: 10px; align-items: center; padding: 5px 6px; border-radius: 6px; font-size: 13px; color: var(--muted); }
+  ol.ritual li .n { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font-size: 10px; flex: none; }
+  ol.ritual li.done { color: var(--text); }
+  ol.ritual li.done .n { background: var(--line); border-color: var(--line); }
+  ol.ritual li.now { color: var(--text); background: var(--raise); }
+  ol.ritual li.now .n { border-color: var(--mode); color: var(--mode); }
+  .trace { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; }
+  .trace div { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); padding: 3px 0; border-bottom: 1px dashed var(--line); }
+  .trace div b { color: var(--text); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trace div.new b { color: var(--amber); }
+  .empty { color: var(--muted); font-size: 12px; }
+
+  /* stage */
+  main.stage { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+  .scene { flex: 1; display: flex; align-items: center; justify-content: center; gap: 28px; padding: 24px; min-height: 0; transition: justify-content .3s; }
+  .ringWrap { position: relative; flex: none; width: 300px; height: 300px; transition: width .5s, height .5s; }
+  .stage.hasCard .ringWrap { width: 220px; height: 220px; }
+  canvas#ring { width: 100%; height: 100%; display: block; }
+  .ringLabel { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; pointer-events: none; }
+  .ringLabel .m { font-size: 13px; font-weight: 500; color: var(--mode); transition: color .4s; }
+  .ringLabel .s { font-size: 11.5px; color: var(--muted); max-width: 130px; }
+  .pivotTag { position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); white-space: nowrap; font-size: 11.5px; background: var(--raise); border: 1px solid var(--amber); color: var(--amber); padding: 3px 10px; border-radius: 999px; opacity: 0; transition: opacity .25s; }
+  .pivotTag.on { opacity: 1; }
+
+  .card { width: 0; opacity: 0; transform: translateX(24px); transition: opacity .45s, transform .45s, width .45s; overflow: hidden; flex: none; max-height: 100%; }
+  .stage.hasCard .card { width: min(440px, 56%); opacity: 1; transform: none; }
+  .cardIn { width: min(440px, 100%); min-width: 300px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; max-height: 470px; overflow: auto; }
+  .cardIn .kind { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+  .cardIn h3 { margin: 6px 0 2px; font-size: 18px; letter-spacing: -.01em; font-weight: 600; text-wrap: balance; }
+  .cardIn .meta { color: var(--muted); font-size: 12.5px; margin-bottom: 12px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+  .badge { font-size: 11.5px; border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; color: var(--muted); }
+  .badge.sig { color: var(--signal); border-color: color-mix(in srgb, var(--signal) 45%, transparent); }
+  .badge.amb { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, transparent); }
+  .outline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  .outline li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+  .outline li.cur { color: var(--signal); }
+  .outline .d { font-size: 11px; color: var(--muted); }
+  .outline .d.chg { color: var(--amber); }
+  .outline .d.add { color: var(--signal); }
+  .prose p { margin: 0 0 10px; color: var(--muted); font-size: 14px; line-height: 1.6; text-wrap: pretty; }
+  .prose span[data-s] { transition: color .25s, background .25s; border-radius: 3px; }
+  .prose span[data-s].said { color: var(--text); }
+  .prose span[data-s].live { color: var(--text); background: color-mix(in srgb, var(--signal) 18%, transparent); }
+  .prose ins { text-decoration: none; border-bottom: 1px solid var(--signal); }
+  .rows { display: flex; flex-direction: column; }
+  .rows .r { display: grid; grid-template-columns: 82px 1fr auto; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); align-items: baseline; font-size: 13.5px; }
+  .rows .r .why { grid-column: 2 / 4; color: var(--muted); font-size: 12px; margin-top: -4px; }
+  .sec { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+  .sec.blocking { color: var(--amber); }
+  .sec.again { color: var(--signal); }
+  .sec.catch, .sec.req { color: var(--muted); }
+  .points { margin: 10px 0 0; padding-left: 18px; color: var(--muted); }
+  .points li { margin-bottom: 6px; }
+  .points li b { color: var(--text); font-weight: 500; }
+  .readback { display: grid; grid-template-columns: 90px 1fr; gap: 6px 10px; font-size: 14px; margin: 8px 0 16px; }
+  .readback dt { color: var(--muted); }
+  .readback dd { margin: 0; }
+  .gateBtns { display: flex; gap: 8px; }
+  .btn { border-radius: 8px; padding: 7px 14px; border: 1px solid var(--line); background: var(--raise); font-size: 13px; }
+  .btn.pri { background: var(--amber); color: var(--bg); border-color: var(--amber); font-weight: 600; }
+  .recorded { color: var(--signal); font-size: 13px; }
+
+  /* captions */
+  .captions { padding: 0 32px 14px; min-height: 108px; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; }
+  .you { color: var(--muted); font-size: 14px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .you .who { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+  .you .pin { font-size: 11.5px; color: var(--amber); border: 1px solid var(--amber); border-radius: 999px; padding: 0 8px; }
+  .caret { display: inline-block; width: 1px; height: 1em; background: var(--signal); vertical-align: -2px; margin-left: 2px; animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .says { font-size: 19px; line-height: 1.45; letter-spacing: -.005em; text-wrap: pretty; max-width: 860px; }
+  .says .w { color: #4b525c; transition: color .18s; }
+  .says .w.on { color: var(--text); }
+
+  /* dock */
+  .dock { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--surface); }
+  .mic { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--raise); display: grid; place-items: center; flex: none; transition: border-color .3s, background .3s; }
+  .mic svg { width: 18px; height: 18px; }
+  .mic.live { border-color: var(--signal); background: color-mix(in srgb, var(--signal) 14%, var(--raise)); color: var(--signal); }
+  .dock input { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; color: var(--text); font: inherit; }
+  .dock input:focus { outline: 2px solid color-mix(in srgb, var(--signal) 50%, transparent); outline-offset: 0; }
+  .hint { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  kbd { font-family: "Geist Mono", monospace; font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+
+  /* right panel */
+  aside.next { grid-row: 2 / 4; grid-column: 3; border-left: 1px solid var(--line); background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
+  .tabs { display: flex; border-bottom: 1px solid var(--line); }
+  .tabs button { flex: 1; background: none; border: 0; padding: 11px 0; font-size: 12.5px; color: var(--muted); border-bottom: 2px solid transparent; }
+  .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--mode); }
+  .panel { padding: 14px; overflow: auto; display: flex; flex-direction: column; gap: 18px; flex: 1; }
+  .panel[hidden] { display: none; }
+  .sugg { display: flex; flex-direction: column; gap: 6px; }
+  .sugg button { text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13.5px; display: flex; gap: 8px; align-items: center; }
+  .sugg button:hover { border-color: #3a424e; }
+  .sugg button .q { color: var(--muted); }
+  .item { width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; position: relative; }
+  .item:hover { background: var(--surface); border-color: var(--line); }
+  .item .t { font-size: 13.5px; display: flex; justify-content: space-between; gap: 8px; }
+  .item .w { font-size: 12px; color: var(--muted); }
+  .item.active { background: var(--surface); border-color: var(--line); }
+  .item.active::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 2px; background: var(--signal); border-radius: 2px; }
+  .item.queued { border-color: var(--amber); }
+  .item .act { display: none; gap: 6px; margin-top: 6px; }
+  .item.queued .act { display: flex; }
+  .item .act span { font-size: 11.5px; color: var(--amber); }
+  .item .act em { font-style: normal; font-size: 11.5px; text-decoration: underline; color: var(--text); cursor: pointer; }
+  .grp { display: flex; flex-direction: column; gap: 2px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips button { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font-size: 12.5px; }
+  .chips button:hover { border-color: #3a424e; }
+  .chips button.on { border-color: var(--signal); color: var(--signal); }
+  .foot { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); padding: 10px 14px; }
+
+  /* design notes */
+  .notes { border-top: 1px solid var(--line); padding: 22px 16px 30px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
+  .notes h4 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+  .notes p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; text-wrap: pretty; }
+
+  @media (max-width: 1080px) {
+    .app { grid-template-columns: minmax(0, 1fr) 280px; }
+    aside.rail { display: none; }
+    aside.next { grid-column: 2; }
+    .status { display: none; }
+  }
+  @media (max-width: 760px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: auto auto auto auto; height: auto; max-height: none; }
+    aside.next { grid-column: 1; grid-row: auto; border-left: 0; border-top: 1px solid var(--line); max-height: 420px; }
+    main.stage { min-height: 560px; }
+    .scene { flex-direction: column; gap: 14px; padding: 16px; }
+    .ringWrap, .stage.hasCard .ringWrap { width: 180px; height: 180px; }
+    .stage.hasCard .card { width: 100%; transform: none; }
+    .cardIn { min-width: 0; width: 100%; max-height: 300px; }
+    .card { transform: translateY(16px); }
+    .captions { padding: 0 16px 12px; }
+    .says { font-size: 16px; }
+    .hint { display: none; }
+    .notes { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .card, .ringWrap { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="review" role="toolbar" aria-label="Design review controls">
+  <span class="lbl">Preview state</span>
+  <button class="pill" data-mode="idle"><span class="sw" style="background:#8b94a1"></span>Idle</button>
+  <button class="pill" data-mode="listening"><span class="sw" style="background:#5cc8b5"></span>Listening</button>
+  <button class="pill" data-mode="thinking"><span class="sw" style="background:#e6e8eb"></span>Thinking</button>
+  <button class="pill" data-mode="tool"><span class="sw" style="background:#e9a23b"></span>Tool call</button>
+  <button class="pill" data-mode="speaking"><span class="sw" style="background:#5cc8b5"></span>Speaking</button>
+  <button class="pill" data-mode="confirm"><span class="sw" style="background:#e9a23b"></span>Confirm gate</button>
+  <span class="spacer"></span>
+  <button class="play" id="play">Play spec-review ritual</button>
+</div>
+
+<div class="app">
+  <header class="top">
+    <div class="brand"><span class="dot" aria-hidden="true"></span>Jarvis</div>
+    <nav class="crumbs" aria-label="Current context" id="crumbs"></nav>
+    <div class="status">
+      <span>CodePlans · review key</span>
+      <span>Qwen2.5-3B · local</span>
+      <span>Kokoro · Heart 1.0×</span>
+    </div>
+  </header>
+
+  <aside class="rail" aria-label="Session">
+    <section>
+      <h2 class="h">Session</h2>
+      <dl class="kv" id="ctx"></dl>
+    </section>
+    <section>
+      <h2 class="h" id="ritualName">Ritual · Spec review</h2>
+      <ol class="ritual" id="ritual"></ol>
+    </section>
+    <section>
+      <h2 class="h">Tool calls</h2>
+      <div class="trace mono" id="trace"><span class="empty">None yet this session.</span></div>
+    </section>
+  </aside>
+
+  <main class="stage" id="stage">
+    <div class="scene">
+      <div class="ringWrap">
+        <canvas id="ring" aria-hidden="true"></canvas>
+        <div class="ringLabel" role="status" aria-live="polite">
+          <span class="m" id="modeLabel">Ready</span>
+          <span class="s" id="modeSub">Hold space or click the mic</span>
+        </div>
+        <div class="pivotTag" id="pivotTag"></div>
+      </div>
+      <div class="card" id="card" aria-live="polite"><div class="cardIn" id="cardIn"></div></div>
+    </div>
+    <div class="captions">
+      <div class="you" id="you"></div>
+      <div class="says" id="says"></div>
+    </div>
+  </main>
+
+  <div class="dock" style="grid-column: 2;">
+    <button class="mic" id="mic" aria-label="Talk to Jarvis">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+    </button>
+    <label for="utter" class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Type an utterance</label>
+    <input id="utter" placeholder="Or type: “read me the rollout section”" autocomplete="off" />
+    <span class="hint"><kbd>Space</kbd> talk · <kbd>Esc</kbd> barge in</span>
+  </div>
+
+  <aside class="next" aria-label="Up next and switch topic">
+    <div class="tabs" role="tablist">
+      <button role="tab" aria-selected="true" data-tab="next">Up next</button>
+      <button role="tab" aria-selected="false" data-tab="jump">Switch to</button>
+    </div>
+    <div class="panel" id="panelNext" role="tabpanel">
+      <section>
+        <h2 class="h">You could say</h2>
+        <div class="sugg" id="sugg"></div>
+      </section>
+      <section>
+        <h2 class="h">This pass · 4 items</h2>
+        <div class="grp" id="queue"></div>
+      </section>
+    </div>
+    <div class="panel" id="panelJump" role="tabpanel" hidden>
+      <section>
+        <h2 class="h">Look through a lens</h2>
+        <div class="chips" id="lenses"></div>
+      </section>
+      <section>
+        <h2 class="h">Rituals</h2>
+        <div class="grp" id="rituals"></div>
+      </section>
+      <section>
+        <h2 class="h">Products</h2>
+        <div class="chips" id="products"></div>
+      </section>
+    </div>
+    <div class="foot" id="foot">Click an item while Jarvis is talking. It finishes the sentence, then switches.</div>
+  </aside>
+</div>
+
+<section class="notes" aria-label="Design notes">
+  <div>
+    <h4>One signal, six states</h4>
+    <p>The ring is the only animated element. Its shape tells you the state, even with the sound off. Bars point outward when Jarvis is listening and form a smooth wave when it speaks. Thinking shows orbiting arcs. A tool call splits the ring into one segment per MCP call. The confirm gate turns it into a solid amber band. Amber always means something is touching CodePlans.</p>
+  </div>
+  <div>
+    <h4>The card follows the conversation</h4>
+    <p>Whatever Jarvis is reading slides in next to the ring, and the ring shrinks to make room. When Jarvis reads a section aloud, each sentence lights up as it's spoken. Lens and pattern badges carry their source, license and pinned commit, so a critique is never presented as a person speaking.</p>
+  </div>
+  <div>
+    <h4>Switch topics without stopping</h4>
+    <p>If you click a panel item while Jarvis is speaking, the switch is queued and the current sentence finishes. Press Now (or Esc) to interrupt instead. If you click while you're still talking, the item gets pinned to your sentence, so a phrase like “summarize this” applies to what you clicked. Suggested next steps come from the ritual's own skill file.</p>
+  </div>
+</section>
+
+<script>
+(() => {
+  const C = { bg:'#0f1216', line:'#262c35', text:'#e6e8eb', muted:'#8b94a1', signal:'#5cc8b5', amber:'#e9a23b' };
+  const MODES = {
+    idle:      { color: C.muted,  label: 'Ready',      sub: 'Hold space or click the mic' },
+    listening: { color: C.signal, label: 'Listening',  sub: '' },
+    thinking:  { color: C.text,   label: 'Thinking',   sub: 'Routing on device' },
+    tool:      { color: C.amber,  label: 'CodePlans',  sub: '' },
+    speaking:  { color: C.signal, label: 'Speaking',   sub: 'Esc to interrupt' },
+    confirm:   { color: C.amber,  label: 'Say “yes”',  sub: 'or “cancel”' },
+  };
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+  /* ---------- data ---------- */
+  const RITUAL = ['Open the queue', 'Pick a spec', 'What changed', 'Read a section', 'Critique through a lens', 'Suggest a pattern', 'Record the decision'];
+  const SECTION_SENTENCES = [
+    'Session tokens move from opaque IDs to signed, short-lived JWTs with a rotating refresh token.',
+    'On issue, the service writes the session row to Postgres and publishes a session.created event to the bus.',
+    'Rollout happens per region, starting with eu-west, over two weeks.',
+    'Old sessions stay valid until they expire naturally.',
+  ];
+  const QUEUE = [
+    { id:'auth', sec:'again', secLabel:'Look again', title:'Auth Session Model', kind:'Spec · v5', why:'Changed twice since you approved v3', effort:'8 min' },
+    { id:'billing', sec:'blocking', secLabel:'Blocking', title:'Billing Ledger v2', kind:'Spec · v2', why:'Your approval is the last thing holding up activation', effort:'12 min' },
+    { id:'analytics', sec:'catch', secLabel:'Catch up', title:'Analytics Pipeline Overhaul', kind:'Plan · v1', why:'In flight, required, not yet approved', effort:'5 min' },
+    { id:'pr', sec:'req', secLabel:'Requested', title:'PR #482 · search-indexer', kind:'GitHub', why:'Requested by Mike Jones · 3 files', effort:'4 min' },
+  ];
+  const LENSES = [
+    { id:'beck', name:'Kent Beck', src:'KentBeck/BPlusTree3', sha:'a1f3c9e', lic:'MIT' },
+    { id:'osmani', name:'Addy Osmani', src:'addyosmani/agent-skills', sha:'4be0d12', lic:'MIT' },
+    { id:'pocock', name:'Matt Pocock', src:'mattpocock/skills', sha:'9c2e77a', lic:'MIT' },
+    { id:'super', name:'Superpowers', src:'obra/superpowers', sha:'e71b0f3', lic:'MIT' },
+  ];
+  const RITUALS = [
+    { id:'triage', title:'Morning triage', w:'Code owner · what\u2019s new since yesterday' },
+    { id:'spec', title:'Spec review', w:'Architect · section by section, lens, decide' },
+    { id:'release', title:'Release check', w:'Eng manager · what ships, what\u2019s unreviewed' },
+  ];
+  const PRODUCTS = ['Platform', 'API', 'Mobile', 'Voice Assistant'];
+
+  const ctx = { user:'Lisa Wang', lens:'Architect', product:'Platform', asset:'—', focus:'—', critique:'—' };
+
+  /* ---------- cards ---------- */
+  const cards = {
+    queue: () => `
+      <div class="kind"><span>Review queue</span><span>Suggested pass · 29 min</span></div>
+      <h3>Four things need you</h3>
+      <div class="meta">Ranked by what's holding up other people first</div>
+      <div class="rows">${QUEUE.map(q => `
+        <div class="r"><span class="sec ${q.sec}">${q.secLabel}</span><span>${esc(q.title)}</span><span class="badge">${q.effort}</span><span class="why">${esc(q.why)}</span></div>`).join('')}
+      </div>`,
+    spec: () => `
+      <div class="kind"><span>Spec · Auth Service</span><span class="mono">v3 → v5</span></div>
+      <h3>Auth Session Model</h3>
+      <div class="meta">You approved v3 on Dec 2 · two revisions since</div>
+      <ul class="outline">
+        <li><span>1. Problem</span><span class="d">unchanged</span></li>
+        <li><span>2. Token format</span><span class="d chg">changed</span></li>
+        <li><span>3. Refresh &amp; revocation</span><span class="d">unchanged</span></li>
+        <li><span>4. Storage</span><span class="d">unchanged</span></li>
+        <li><span>5. Migration</span><span class="d">unchanged</span></li>
+        <li class="cur"><span>6. Rollout</span><span class="d add">added in v5</span></li>
+      </ul>
+      <div class="badges"><span class="badge amb">diff_spec · 1 call</span><span class="badge">Approval stale</span></div>`,
+    section: (lens) => `
+      <div class="kind"><span>Auth Session Model · v5</span><span>§ 6 of 6</span></div>
+      <h3>6. Rollout</h3>
+      <div class="meta">New in v5 · read aloud, sentence by sentence</div>
+      <div class="prose"><p>${SECTION_SENTENCES.map((s, i) => `<span data-s="${i}">${i === 1 ? s.replace('publishes a session.created event', '<ins>publishes a session.created event</ins>') : s}</span>`).join(' ')}</p></div>
+      ${lens ? lensBadges(lens) : ''}`,
+    lens: (lens) => `
+      <div class="kind"><span>Critique · § 6 Rollout</span><span>Lens</span></div>
+      <h3>Test first: what proves the rollout is safe?</h3>
+      <div class="meta">Applied 3 of the lens's 14 rules to this section</div>
+      <ol class="points">
+        <li><b>No failing test named.</b> Write the test that shows an eu-west session still validating after the switch, before you write the switch itself.</li>
+        <li><b>Too much at once.</b> The token format and the region rollout land together. Split them so each change can be reverted on its own.</li>
+        <li><b>“Expire naturally” is untested.</b> Pin it with a time-travel test at the old TTL boundary.</li>
+      </ol>
+      ${lensBadges(lens)}`,
+    pattern: () => `
+      <div class="kind"><span>Pattern suggestion</span><span>Only a suggestion</span></div>
+      <h3>Transactional outbox</h3>
+      <div class="meta">Detected: § 6 writes to Postgres and publishes to the bus in one step</div>
+      <div class="prose"><p>If the publish fails after the commit, downstream services never hear about the session. Write the event to an outbox table in the same transaction, and let a relay publish it.</p></div>
+      <div class="badges"><span class="badge sig">Card in our words</span><span class="badge">Source · martinfowler.com</span><span class="badge">Integration · 1 of 24</span></div>
+      <div class="gateBtns" style="margin-top:14px"><button class="btn" data-say="Talk me through the outbox">Talk it through</button><button class="btn" data-say="Record that as a design note">Record decision</button><button class="btn" data-say="Skip the pattern">Dismiss</button></div>`,
+    comment: () => `
+      <div class="kind"><span>Comment added</span><span>§ 6 Rollout</span></div>
+      <h3>“We need a feature flag for the regional switch.”</h3>
+      <div class="meta">Anchored to “Rollout happens per region…”</div>
+      <div class="badges"><span class="badge sig">channel · voice</span><span class="badge">lens · Kent Beck</span><span class="badge amb">add_comment · 38 ms</span></div>`,
+    confirm: (done) => `
+      <div class="kind"><span>Decision read-back</span><span>Pinned to version</span></div>
+      <h3>${done ? 'Approval recorded' : 'Approve this spec?'}</h3>
+      <dl class="readback">
+        <dt>Spec</dt><dd>Auth Session Model</dd>
+        <dt>Version</dt><dd class="mono">v5</dd>
+        <dt>Decision</dt><dd>Approve</dd>
+        <dt>As</dt><dd>Lisa Wang · architect</dd>
+        <dt>Channel</dt><dd>Voice · lens Kent Beck</dd>
+      </dl>
+      ${done ? '<div class="recorded">Recorded via voice · 1 of 5 per call</div>' :
+        '<div class="gateBtns"><button class="btn pri" id="yesBtn">Yes, approve</button><button class="btn" id="noBtn">Cancel</button></div>'}`,
+    billing: () => `
+      <div class="kind"><span>Spec · Payments</span><span>Blocking</span></div>
+      <h3>Billing Ledger v2</h3>
+      <div class="meta">Activation is waiting on your approval · requested 3 days ago</div>
+      <ul class="outline">
+        <li><span>1. Double-entry model</span><span class="d">new</span></li>
+        <li><span>2. Idempotent postings</span><span class="d">new</span></li>
+        <li><span>3. Reconciliation</span><span class="d">new</span></li>
+      </ul>
+      <div class="badges"><span class="badge amb">get_spec · 31 ms</span><span class="badge">Never reviewed</span></div>`,
+    analytics: () => `
+      <div class="kind"><span>Code plan · Analytics DB</span><span>Catch up</span></div>
+      <h3>Analytics Pipeline Overhaul</h3>
+      <div class="meta">v1 · 2 of 4 tasks done · in flight, no approval yet</div>
+      <ul class="outline"><li><span>Redis caching layer</span><span class="d chg">open</span></li><li><span>Alerting on lag</span><span class="d chg">open</span></li></ul>`,
+    pr: () => `
+      <div class="kind"><span>GitHub · via adapter</span><span>Requested</span></div>
+      <h3>PR #482 · Debounce index writes</h3>
+      <div class="meta">search-indexer · +84 −21 · 3 files · CI green</div>
+      <div class="badges"><span class="badge">Same queue contract</span><span class="badge amb">github.get_pull · 112 ms</span></div>`,
+    ritual: (r) => `
+      <div class="kind"><span>Ritual</span><span>skill file · rituals/${r.id}.md</span></div>
+      <h3>${esc(r.title)}</h3>
+      <div class="meta">${esc(r.w)}</div>
+      <div class="badges"><span class="badge">Allowed calls: get_review_queue, get_spec, diff_spec</span></div>`,
+  };
+  function lensBadges(l) {
+    return `<div class="badges"><span class="badge sig">Lens · ${esc(l.name)}</span><span class="badge mono">${esc(l.src)}@${l.sha}</span><span class="badge">${l.lic} · notice bundled</span></div>`;
+  }
+
+  /* ---------- script ---------- */
+  const lensBeck = LENSES[0];
+  const BEATS = [
+    { user:'Good morning.', tools:[['get_review_queue','{}',45]], step:0, card:'queue',
+      ctx:{ product:'Platform' },
+      say:'Morning, Lisa. Four things need you. One is blocking: Billing Ledger is waiting on your approval. Two changed since you looked. I\u2019d start with the auth spec, it\u2019s the quickest.',
+      next:['Start with the auth spec', 'What\u2019s blocking?', 'Defer billing until tomorrow'] },
+    { user:'Start with the auth spec.', tools:[['get_spec','{id:"auth-session"}',28],['diff_spec','{since:"v3"}',61]], step:2, card:'spec', active:'auth',
+      ctx:{ asset:'Auth Service', focus:'Auth Session Model v5' },
+      say:'Auth Session Model is two versions past your approval. The token format changed, and there\u2019s a new rollout section.',
+      next:['Read me the rollout section', 'What changed in the token format?', 'Who wrote v5?'] },
+    { user:'Read me the rollout section.', tools:[['get_spec_section','{section:6}',22]], step:3, card:'section', readSection:true,
+      say:SECTION_SENTENCES.join(' '),
+      next:['Look at it through Kent Beck\u2019s lens', 'Repeat the second sentence', 'Comment on this section'] },
+    { user:'Look at it through Kent Beck\u2019s lens.', tools:[['load_lens','{id:"beck"}',9]], step:4, card:'lens', lens:lensBeck,
+      ctx:{ critique:'Kent Beck' },
+      say:'Through Kent Beck\u2019s lens: there\u2019s no failing test that proves the rollout is safe. The token change and the regional switch land together, so neither can be reverted alone. That\u2019s from his augmented coding rules, pinned at a1f3c9e.',
+      next:['Comment: we need a feature flag', 'Split it into two changes', 'Use a different lens'] },
+    { user:null, tools:[['detect_patterns','{section:6}',14]], step:5, card:'pattern',
+      say:'One more thing. This section writes to Postgres and publishes an event in the same step. A transactional outbox would stop lost events. Want me to talk it through?',
+      next:['Talk me through the outbox', 'Skip the pattern', 'Approve the auth spec'] },
+    { user:'Comment on the rollout section: we need a feature flag.', tools:[['add_comment','{anchor:"Rollout happens…"}',38]], step:5, card:'comment',
+      say:'Added, anchored to the rollout section and tagged with Kent Beck\u2019s lens.',
+      next:['Approve the auth spec', 'Request changes instead', 'Next item'] },
+    { user:'Approve the auth spec.', tools:[['prepare_decision','{decision:"approved"}',12]], step:6, card:'confirm', confirm:true,
+      say:'To confirm: approve Auth Session Model, version five, as Lisa Wang. Say yes to record it.',
+      after:{ user:'Yes.', tools:[['record_decision','{version:5,channel:"voice"}',47]],
+        say:'Approved and pinned to version five. Next up is Billing Ledger, the blocking one.',
+        next:['Open Billing Ledger', 'Defer billing until tomorrow', 'That\u2019s enough for today'] } },
+  ];
+
+  const TOPIC_BEATS = {
+    auth: () => BEATS[1],
+    billing: () => ({ tools:[['get_spec','{id:"billing-ledger-v2"}',31]], step:1, card:'billing', active:'billing',
+      ctx:{ product:'Payments', asset:'Ledger Service', focus:'Billing Ledger v2' },
+      say:'Switching to Billing Ledger v2. It\u2019s blocking: Payments can\u2019t activate it until you decide. Three new sections, double-entry first.',
+      next:['Read me the first section', 'Who requested this?', 'Defer until tomorrow'] }),
+    analytics: () => ({ tools:[['get_code_plan','{id:"d3644ced"}',30],['get_review','{subjectType:"code_plan"}',21]], step:1, card:'analytics', active:'analytics',
+      ctx:{ product:'Platform', asset:'Analytics DB', focus:'Analytics Pipeline v1' },
+      say:'Analytics Pipeline Overhaul is already in flight. Two tasks are done. Redis caching and lag alerts are still open, and nobody has approved it yet.',
+      next:['Approve it retroactively', 'What\u2019s left?', 'Back to the auth spec'] }),
+    pr: () => ({ tools:[['github.get_pull','{number:482}',112]], step:1, card:'pr', active:'pr',
+      ctx:{ product:'Platform', asset:'Search', focus:'PR #482' },
+      say:'Pull request 482 on search-indexer, from Mike. It debounces index writes across three files, and CI is green.',
+      next:['Read me the diff summary', 'Approve the PR', 'Back to the queue'] }),
+  };
+
+  /* ---------- state ---------- */
+  const S = { mode:'idle', run:0, playing:false, beat:-1, pivot:null, pin:null, voice:0, tools:[], toolIdx:0, toolProg:0, lastBeat:null, preview:false };
+
+  /* ---------- render helpers ---------- */
+  function setMode(m, sub) {
+    S.mode = m;
+    const cfg = MODES[m];
+    document.documentElement.style.setProperty('--mode', cfg.color);
+    $('modeLabel').textContent = cfg.label;
+    $('modeSub').textContent = sub ?? cfg.sub;
+    $('mic').classList.toggle('live', m === 'listening');
+    document.querySelectorAll('.review .pill').forEach(p => p.setAttribute('aria-pressed', String(p.dataset.mode === m && S.preview)));
+    updateFoot();
+  }
+  function renderCtx(flash = []) {
+    const rows = [['User', ctx.user], ['Role', ctx.lens], ['Product', ctx.product], ['Asset', ctx.asset], ['Focus', ctx.focus], ['Lens', ctx.critique]];
+    $('ctx').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd class="${flash.includes(k.toLowerCase()) ? 'flash' : ''}" title="${esc(v)}">${esc(v)}</dd>`).join('');
+    const parts = [ctx.product, ctx.asset, ctx.focus].filter(v => v && v !== '—');
+    $('crumbs').innerHTML = parts.map((p, i) => i === parts.length - 1 ? `<b>${esc(p)}</b>` : `<span>${esc(p)}</span><span class="sep">/</span>`).join('');
+    setTimeout(() => document.querySelectorAll('#ctx dd.flash').forEach(d => d.classList.remove('flash')), 1400);
+  }
+  function applyCtx(patch) {
+    if (!patch) return;
+    const flashed = [];
+    for (const [k, v] of Object.entries(patch)) { ctx[k] = v; flashed.push(k === 'critique' ? 'lens' : k); }
+    renderCtx(flashed);
+  }
+  function renderRitual(step) {
+    $('ritual').innerHTML = RITUAL.map((r, i) => `<li class="${i < step ? 'done' : i === step ? 'now' : ''}"><span class="n">${i < step ? '✓' : i + 1}</span>${r}</li>`).join('');
+  }
+  const traceLog = [];
+  function trace(name, ms) {
+    traceLog.unshift({ name, ms });
+    $('trace').innerHTML = traceLog.slice(0, 7).map((t, i) => `<div class="${i === 0 ? 'new' : ''}"><b>${esc(t.name)}</b><span>${t.ms} ms</span></div>`).join('');
+  }
+  function showCard(html) {
+    if (!html) { $('stage').classList.remove('hasCard'); return; }
+    $('cardIn').innerHTML = html;
+    $('cardIn').scrollTop = 0;
+    $('stage').classList.add('hasCard');
+  }
+  function cardFor(beat, done) {
+    if (!beat.card) return '';
+    if (beat.card === 'confirm') return cards.confirm(done);
+    if (beat.card === 'ritual') return cards.ritual(beat.ritual);
+    return cards[beat.card](beat.lens);
+  }
+  function renderSugg(list) {
+    $('sugg').innerHTML = (list || []).map(s => `<button data-say="${esc(s)}"><span class="q" aria-hidden="true">→</span>${esc(s)}</button>`).join('') || '<span class="empty">Start talking to get suggestions.</span>';
+  }
+  function renderQueue() {
+    $('queue').innerHTML = QUEUE.map(q => {
+      const cls = [S.lastBeat && S.lastBeat.active === q.id ? 'active' : '', S.pivot && S.pivot.id === q.id ? 'queued' : ''].join(' ');
+      return `<button class="item ${cls}" data-topic="${q.id}">
+        <span class="t"><span>${esc(q.title)}</span><span class="sec ${q.sec}">${q.secLabel}</span></span>
+        <span class="w">${esc(q.kind)} · ${esc(q.why)}</span>
+        <span class="act"><span>Next, after this sentence</span><em data-now="1">Now</em><em data-cancel="1">Cancel</em></span>
+      </button>`;
+    }).join('');
+  }
+  function renderJump() {
+    $('lenses').innerHTML = LENSES.map(l => `<button data-lens="${l.id}" class="${ctx.critique === l.name ? 'on' : ''}">${esc(l.name)}</button>`).join('');
+    $('rituals').innerHTML = RITUALS.map(r => `<button class="item ${r.id === 'spec' ? 'active' : ''}" data-ritual="${r.id}"><span class="t"><span>${esc(r.title)}</span></span><span class="w">${esc(r.w)}</span></button>`).join('');
+    $('products').innerHTML = PRODUCTS.map(p => `<button data-product="${esc(p)}" class="${ctx.product === p ? 'on' : ''}">${esc(p)}</button>`).join('');
+  }
+  function updateFoot() {
+    const f = $('foot');
+    if (S.mode === 'listening') f.textContent = 'Click an item while you talk and it gets attached to what you\u2019re saying.';
+    else if (S.mode === 'speaking') f.textContent = 'Jarvis will finish this sentence, then switch. Press Now to interrupt.';
+    else f.textContent = 'Click an item while Jarvis is talking. It finishes the sentence, then switches.';
+  }
+  function setPivotTag(text) {
+    $('pivotTag').textContent = text || '';
+    $('pivotTag').classList.toggle('on', !!text);
+  }
+
+  /* ---------- engine ---------- */
+  const CANCEL = Symbol('cancel');
+  const sleep = (ms, tok) => new Promise((res, rej) => setTimeout(() => tok !== S.run ? rej(CANCEL) : res(), ms));
+  function cancelRun() { S.run++; }
+
+  async function listen(text, tok) {
+    setMode('listening', '');
+    const you = $('you');
+    $('says').innerHTML = '';
+    let out = '';
+    const draw = () => { you.innerHTML = `<span class="who">You</span><span>${esc(out)}<span class="caret"></span></span>${S.pin ? `<span class="pin">about: ${esc(S.pin.title)}</span>` : ''}`; };
+    draw();
+    await sleep(350, tok);
+    for (const ch of text) {
+      out += ch;
+      S.voice = /\s/.test(ch) ? 0.25 : 0.55 + Math.random() * 0.45;
+      draw();
+      await sleep(42 + Math.random() * 30, tok);
+    }
+    S.voice = 0;
+    await sleep(380, tok);
+    you.innerHTML = `<span class="who">You</span><span>${esc(text)}</span>${S.pin ? `<span class="pin">about: ${esc(S.pin.title)}</span>` : ''}`;
+  }
+
+  async function callTools(tools, tok) {
+    S.tools = tools; S.toolIdx = 0;
+    for (let i = 0; i < tools.length; i++) {
+      S.toolIdx = i;
+      const [name, , ms] = tools[i];
+      setMode('tool', `${name} · ${i + 1}/${tools.length}`);
+      const dur = 420 + ms * 4;
+      const t0 = performance.now();
+      while (performance.now() - t0 < dur) {
+        S.toolProg = (performance.now() - t0) / dur;
+        await sleep(30, tok);
+      }
+      S.toolProg = 1;
+      trace(name, ms);
+    }
+    S.toolIdx = tools.length;
+    await sleep(160, tok);
+  }
+
+  async function speak(text, tok, opts = {}) {
+    setMode('speaking');
+    const sentences = text.match(/[^.!?]+[.!?]+["”]?\s*/g) || [text];
+    const says = $('says');
+    let wid = 0;
+    says.innerHTML = sentences.map((s, si) => s.trim().split(/\s+/).map(w => `<span class="w" data-w="${wid++}" data-si="${si}">${esc(w)}</span>`).join(' ')).join(' ');
+    let k = 0;
+    for (let si = 0; si < sentences.length; si++) {
+      if (opts.readSection) {
+        document.querySelectorAll('#cardIn [data-s]').forEach(el => {
+          const i = +el.dataset.s;
+          el.classList.toggle('live', i === si);
+          el.classList.toggle('said', i < si);
+        });
+      }
+      const words = sentences[si].trim().split(/\s+/);
+      for (const w of words) {
+        const el = says.querySelector(`[data-w="${k++}"]`);
+        el && el.classList.add('on');
+        S.voice = 0.55 + Math.random() * 0.45;
+        await sleep(150 + w.length * 24, tok);
+        S.voice = 0.2;
+      }
+      await sleep(240, tok);
+      if (S.pivot && si < sentences.length - 1) return 'pivot';
+    }
+    if (opts.readSection) document.querySelectorAll('#cardIn [data-s]').forEach(el => { el.classList.remove('live'); el.classList.add('said'); });
+    S.voice = 0;
+    return 'done';
+  }
+
+  let gateResolve = null;
+  async function runBeat(beat, tok) {
+    if (beat.user) await listen(beat.user, tok);
+    else if (!beat._fromPivot) { $('you').innerHTML = beat.active ? `<span class="who">From panel</span><span>${esc(QUEUE.find(q => q.id === beat.active)?.title || '')}</span>` : '<span class="who">Jarvis noticed</span>'; }
+
+    // a topic clicked while the user was speaking re-targets the utterance
+    if (S.pin) {
+      const item = S.pin; S.pin = null;
+      const b = TOPIC_BEATS[item.id]();
+      return runBeat({ ...b, user: null }, tok);
+    }
+
+    setMode('thinking');
+    await sleep(650, tok);
+    await callTools(beat.tools || [], tok);
+    S.lastBeat = beat;
+    applyCtx(beat.ctx);
+    if (beat.step != null) renderRitual(beat.step);
+    showCard(cardFor(beat));
+    renderQueue(); renderJump();
+    renderSugg(beat.next);
+
+    const r = await speak(beat.say, tok, { readSection: beat.readSection });
+    if (r === 'pivot') return doPivot(tok);
+
+    if (beat.confirm) {
+      setMode('confirm');
+      bindGate();
+      const ans = await new Promise((res) => {
+        gateResolve = res;
+        if (S.playing) setTimeout(() => tok === S.run && res('yes'), 2200);
+      });
+      gateResolve = null;
+      if (ans === 'no') {
+        showCard('');
+        await speak('Cancelled. Nothing was recorded.', tok);
+        setMode('idle'); return;
+      }
+      const a = beat.after;
+      await listen(a.user, tok);
+      setMode('thinking'); await sleep(300, tok);
+      await callTools(a.tools, tok);
+      showCard(cards.confirm(true));
+      renderRitual(7);
+      renderSugg(a.next);
+      await speak(a.say, tok);
+    }
+    setMode('idle');
+    if (S.pivot) return doPivot(tok);
+  }
+
+  async function doPivot(tok) {
+    const item = S.pivot; S.pivot = null;
+    setPivotTag('');
+    renderQueue();
+    $('you').innerHTML = `<span class="who">Switched from panel</span><span>${esc(item.title)}</span>`;
+    const b = TOPIC_BEATS[item.id]();
+    return runBeat({ ...b, user: null, _fromPivot: true }, tok);
+  }
+
+  function bindGate() {
+    const y = $('yesBtn'), n = $('noBtn');
+    y && (y.onclick = () => gateResolve && gateResolve('yes'));
+    n && (n.onclick = () => gateResolve && gateResolve('no'));
+  }
+
+  async function play() {
+    cancelRun();
+    const tok = S.run;
+    S.preview = false; S.playing = true;
+    $('play').textContent = 'Pause';
+    resetSession();
+    try {
+      for (let i = 0; i < BEATS.length; i++) {
+        S.beat = i;
+        await runBeat(BEATS[i], tok);
+        await sleep(1100, tok);
+      }
+    } catch (e) { if (e !== CANCEL) console.error(e); }
+    if (tok === S.run) { S.playing = false; $('play').textContent = 'Replay ritual'; }
+  }
+
+  async function single(beat) {
+    cancelRun();
+    const tok = S.run;
+    S.preview = false; S.playing = false;
+    $('play').textContent = 'Play spec-review ritual';
+    try { await runBeat(beat, tok); } catch (e) { if (e !== CANCEL) console.error(e); }
+  }
+
+  function resetSession() {
+    Object.assign(ctx, { product:'Platform', asset:'—', focus:'—', critique:'—' });
+    traceLog.length = 0; $('trace').innerHTML = '<span class="empty">None yet this session.</span>';
+    S.lastBeat = null; S.pivot = null; S.pin = null; setPivotTag('');
+    renderCtx(); renderRitual(0); renderQueue(); renderJump(); renderSugg([]);
+    showCard(''); $('you').innerHTML = ''; $('says').innerHTML = '';
+  }
+
+  function route(text) {
+    const t = text.toLowerCase();
+    const find = (pred) => BEATS.find(pred);
+    if (/morning|queue|what needs me|plate/.test(t)) return BEATS[0];
+    if (/auth/.test(t) && /approve/.test(t)) return BEATS[6];
+    if (/auth|start with/.test(t)) return BEATS[1];
+    if (/rollout|read me|section/.test(t)) return BEATS[2];
+    if (/lens|beck/.test(t)) return BEATS[3];
+    if (/outbox|pattern/.test(t)) return { ...BEATS[4], user: text, tools:[['get_pattern','{id:"outbox"}',8]], say:'The outbox in one breath: write the event row in the same transaction as the session, then a relay publishes it and marks it sent. You get at-least-once delivery, so consumers need to be idempotent.', next:['Record that as a design note','Skip the pattern','Approve the auth spec'] };
+    if (/comment|flag/.test(t)) return BEATS[5];
+    if (/approve/.test(t)) return BEATS[6];
+    if (/billing|block/.test(t)) return { ...TOPIC_BEATS.billing(), user: text };
+    if (/analytics|pipeline/.test(t)) return { ...TOPIC_BEATS.analytics(), user: text };
+    if (/pr|pull|github/.test(t)) return { ...TOPIC_BEATS.pr(), user: text };
+    if (/activate/.test(t)) return { user: text, tools:[['activate_spec','{}',6]], card:null, say:'I can\u2019t do that by voice. Activation happens in the CodePlans app. This key can only review.', next:['Approve the auth spec','Next item'] };
+    if (/skip|dismiss/.test(t)) return { user: text, tools:[], card:null, say:'Skipped. I won\u2019t suggest it again for this spec.', next:['Approve the auth spec','Next item'] };
+    if (/record|design note/.test(t)) return { user: text, tools:[['add_design_note','{pattern:"outbox"}',41]], card:'comment', say:'Recorded as a design note on Auth Service: outbox pattern, proposed, linked to its source.', next:['Approve the auth spec','Next item'] };
+    return { user: text, tools:[['search','{query:"' + text.slice(0, 18) + '"}',33]], card:null, say:'I\u2019m not sure which one you mean. The auth spec, or Billing Ledger?', next:['The auth spec','Billing Ledger'] };
+  }
+
+  function sayText(text) {
+    if (S.mode === 'confirm' && gateResolve) {
+      if (/^(yes|yeah|yep|confirm)/i.test(text)) return gateResolve('yes');
+      if (/^(no|cancel|stop)/i.test(text)) return gateResolve('no');
+    }
+    const beat = route(text);
+    single({ ...beat, user: text });
+  }
+
+  function chooseTopic(id, now) {
+    const item = QUEUE.find(q => q.id === id);
+    if (!item) return;
+    if (S.mode === 'listening') { S.pin = item; return; }
+    if (S.mode === 'speaking' && !now) {
+      S.pivot = item; setPivotTag(`Next: ${item.title}`); renderQueue(); return;
+    }
+    S.pivot = null; setPivotTag('');
+    single({ ...TOPIC_BEATS[id](), user: null });
+  }
+
+  function previewMode(m) {
+    cancelRun();
+    S.playing = false; S.preview = true;
+    $('play').textContent = 'Play spec-review ritual';
+    setMode(m);
+    const samples = {
+      idle: ['', '', null],
+      listening: ['Look at the rollout section through Kent Beck\u2019s', '', null],
+      thinking: ['Look at the rollout section through Kent Beck\u2019s lens.', '', null],
+      tool: ['Start with the auth spec.', '', cards.spec()],
+      speaking: ['Read me the rollout section.', SECTION_SENTENCES[1], cards.section()],
+      confirm: ['Approve the auth spec.', 'To confirm: approve Auth Session Model, version five, as Lisa Wang. Say yes to record it.', cards.confirm(false)],
+    }[m];
+    $('you').innerHTML = samples[0] ? `<span class="who">You</span><span>${esc(samples[0])}${m === 'listening' ? '<span class="caret"></span>' : ''}</span>` : '';
+    $('says').innerHTML = samples[1] ? samples[1].split(' ').map((w, i, a) => `<span class="w ${i < a.length * 0.6 ? 'on' : ''}">${esc(w)}</span>`).join(' ') : '';
+    showCard(samples[2]);
+    if (m === 'speaking') { const el = document.querySelector('#cardIn [data-s="1"]'); el && el.classList.add('live'); document.querySelector('#cardIn [data-s="0"]')?.classList.add('said'); }
+    if (m === 'tool') { S.tools = [['get_spec','',28],['diff_spec','',61],['get_review','',21]]; $('modeSub').textContent = 'diff_spec · 2/3'; }
+    if (m === 'confirm') { bindGate(); }
+    setMode(m, m === 'tool' ? 'diff_spec · 2/3' : undefined);
+    document.querySelectorAll('.review .pill').forEach(p => p.setAttribute('aria-pressed', String(p.dataset.mode === m)));
+  }
+
+  /* ---------- ring ---------- */
+  const cv = $('ring'), g = cv.getContext('2d');
+  const N = 128;
+  const cur = new Float32Array(N);
+  let col = [139, 148, 161];
+  const hex = (h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  function size() {
+    const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
+    if (cv.width !== Math.round(r.width * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+    return { w: cv.width, h: cv.height, d };
+  }
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function frame(ts) {
+    const t = reduce ? 0 : ts / 1000;
+    const { w, h, d } = size();
+    const cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.3;
+    const m = S.mode;
+    if (S.preview && (m === 'listening' || m === 'speaking')) S.voice = 0.45 + 0.4 * Math.abs(Math.sin(t * 5.3) * Math.sin(t * 2.1 + 1));
+    const tc = hex(MODES[m].color);
+    col = col.map((c, i) => c + (tc[i] - c) * 0.08);
+    const rgb = (a) => `rgba(${col[0] | 0},${col[1] | 0},${col[2] | 0},${a})`;
+    g.clearRect(0, 0, w, h);
+
+    for (let i = 0; i < N; i++) {
+      let L;
+      const p = i / N * Math.PI * 2;
+      if (m === 'idle') L = 2 + 2.2 * (0.5 + 0.5 * Math.sin(t * 1.1 + p * 3));
+      else if (m === 'listening') {
+        const n = Math.abs(Math.sin(i * 0.37 + t * 7) * 0.5 + Math.sin(i * 0.11 - t * 4.3) * 0.35 + Math.sin(i * 0.9 + t * 11) * 0.15);
+        L = 3 + S.voice * (6 + 30 * n);
+      } else if (m === 'speaking') {
+        const s = 0.5 + 0.5 * Math.sin(p * 4 + t * 3.2) * Math.cos(p * 2 - t * 1.7);
+        L = 3 + S.voice * (8 + 24 * s);
+      } else if (m === 'confirm') L = 0;
+      else L = 1;
+      cur[i] += (L - cur[i]) * 0.2;
+    }
+
+    // bars
+    g.lineCap = 'round';
+    g.lineWidth = 2.2 * d;
+    for (let i = 0; i < N; i++) {
+      if (cur[i] < 0.6) continue;
+      const a = i / N * Math.PI * 2 - Math.PI / 2;
+      const r0 = R + 4 * d, r1 = r0 + cur[i] * d;
+      g.strokeStyle = rgb(m === 'idle' ? 0.45 : 0.9);
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      g.stroke();
+    }
+
+    // base ring
+    g.lineWidth = 1 * d;
+    g.strokeStyle = 'rgba(38,44,53,1)';
+    g.beginPath(); g.arc(cx, cy, R - 2 * d, 0, Math.PI * 2); g.stroke();
+
+    if (m === 'thinking') {
+      [[1.7, 0.9, R - 2 * d, 0.95], [-1.1, 0.5, R - 10 * d, 0.55], [2.6, 0.35, R - 18 * d, 0.35]].forEach(([sp, len, rr, al]) => {
+        const a0 = t * sp;
+        g.strokeStyle = rgb(al); g.lineWidth = 2.5 * d;
+        g.beginPath(); g.arc(cx, cy, rr, a0, a0 + len); g.stroke();
+      });
+    }
+    if (m === 'tool') {
+      const k = Math.max(S.tools.length, 1), gap = 0.12, seg = Math.PI * 2 / k;
+      const done = S.preview ? 1 : S.toolIdx, prog = S.preview ? (t * 0.5) % 1 : S.toolProg;
+      for (let i = 0; i < k; i++) {
+        const a0 = -Math.PI / 2 + i * seg + gap / 2, a1 = a0 + seg - gap;
+        g.lineWidth = 4 * d;
+        g.strokeStyle = 'rgba(38,44,53,1)';
+        g.beginPath(); g.arc(cx, cy, R - 2 * d, a0, a1); g.stroke();
+        if (i < done || i === done) {
+          const f = i < done ? 1 : prog;
+          g.strokeStyle = rgb(i < done ? 0.95 : 0.8);
+          g.beginPath(); g.arc(cx, cy, R - 2 * d, a0, a0 + (a1 - a0) * f); g.stroke();
+        }
+      }
+    }
+    if (m === 'confirm') {
+      const pulse = 4 + 2 * Math.sin(t * 2.4);
+      g.lineWidth = pulse * d; g.strokeStyle = rgb(0.95);
+      g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.stroke();
+      g.lineWidth = 1 * d; g.strokeStyle = rgb(0.3);
+      g.beginPath(); g.arc(cx, cy, R + 14 * d + 4 * d * Math.sin(t * 2.4), 0, Math.PI * 2); g.stroke();
+    }
+    if (m === 'listening' || m === 'speaking') {
+      g.lineWidth = 1.5 * d; g.strokeStyle = rgb(0.6);
+      g.beginPath(); g.arc(cx, cy, R - 2 * d, 0, Math.PI * 2); g.stroke();
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  /* ---------- events ---------- */
+  $('play').onclick = () => {
+    if (S.playing) { cancelRun(); S.playing = false; $('play').textContent = 'Resume ritual'; setMode('idle'); return; }
+    play();
+  };
+  document.querySelectorAll('.review .pill').forEach(p => p.onclick = () => previewMode(p.dataset.mode));
+  $('mic').onclick = () => {
+    const next = BEATS[Math.min(S.beat + 1, BEATS.length - 1)];
+    S.beat = Math.min(S.beat + 1, BEATS.length - 1);
+    single(next);
+  };
+  $('utter').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) return;
+    const v = e.target.value.trim();
+    if (!v) return;
+    e.target.value = '';
+    sayText(v);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT') return;
+    if (e.code === 'Space') { e.preventDefault(); $('mic').click(); }
+    if (e.key === 'Escape' && S.mode === 'speaking') {
+      if (S.pivot) { const id = S.pivot.id; chooseTopic(id, true); }
+      else { cancelRun(); S.voice = 0; setMode('idle', 'Interrupted'); }
+    }
+  });
+  document.addEventListener('click', (e) => {
+    const say = e.target.closest('[data-say]');
+    if (say) return sayText(say.dataset.say);
+    const now = e.target.closest('[data-now]');
+    if (now) { e.stopPropagation(); return chooseTopic(now.closest('[data-topic]').dataset.topic, true); }
+    const cancel = e.target.closest('[data-cancel]');
+    if (cancel) { S.pivot = null; setPivotTag(''); renderQueue(); return; }
+    const topic = e.target.closest('[data-topic]');
+    if (topic) return chooseTopic(topic.dataset.topic, false);
+    const lens = e.target.closest('[data-lens]');
+    if (lens) {
+      const l = LENSES.find(x => x.id === lens.dataset.lens);
+      return single({ user: `Look at it through ${l.name}\u2019s lens.`, tools:[['load_lens', `{id:"${l.id}"}`, 9]], step:4, card:'lens', lens:l, ctx:{ critique:l.name },
+        say:`Through ${l.name}\u2019s lens, pinned at ${l.sha}: the rollout has no stated way to verify it worked, and two changes ship together. I\u2019d split them.`, next:['Comment: we need a feature flag','Use a different lens','Approve the auth spec'] });
+    }
+    const rit = e.target.closest('[data-ritual]');
+    if (rit) {
+      const r = RITUALS.find(x => x.id === rit.dataset.ritual);
+      return single({ user: `Let\u2019s do ${r.title.toLowerCase()}.`, tools:[['load_ritual', `{id:"${r.id}"}`, 5]], card:'ritual', ritual:r,
+        say:`Starting ${r.title.toLowerCase()}. ${r.w.split('·')[1].trim()}.`, next:['Good morning','Start with the auth spec'] });
+    }
+    const prod = e.target.closest('[data-product]');
+    if (prod) {
+      const p = prod.dataset.product;
+      return single({ user: `Switch to ${p}.`, tools:[['get_product', `{slug:"${p.toLowerCase().replace(/\s/g,'-')}"}`, 34]], card:null, ctx:{ product:p, asset:'—', focus:'—' },
+        say:`Switched to ${p}. You have one review here and nothing blocking.`, next:['What needs me?','Back to the auth spec'] });
+    }
+    const tab = e.target.closest('[data-tab]');
+    if (tab) {
+      document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b === tab)));
+      $('panelNext').hidden = tab.dataset.tab !== 'next';
+      $('panelJump').hidden = tab.dataset.tab !== 'jump';
+    }
+  });
+
+  resetSession();
+  setMode('idle');
+})();
+</script>
+</body>
+</html>
