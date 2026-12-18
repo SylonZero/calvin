@@ -334,8 +334,10 @@ function renderCard(card) {
       break
     }
     case 'ritual': {
+      const choices = card.choices || []
       html = `${kind}<h3>${esc(card.title || '')}</h3>
         <div class="meta">${esc(card.meta || '')}</div>
+        ${choices.length ? `<div class="sugg" style="margin-bottom:12px">${choices.map((c) => `<button data-say="${esc(c.utterance || c.label)}"><span class="q">›</span>${esc(c.label || c.utterance)}</button>`).join('')}</div>` : ''}
         <ul class="outline">${(card.steps || []).map((s, i) => `<li class="${s.status === 'now' ? 'cur' : ''}"><span>${i + 1}. ${esc(s.title)}</span><span class="d${s.status === 'done' ? ' add' : s.status === 'now' ? ' chg' : ''}">${s.status === 'done' ? 'done' : s.status === 'now' ? 'now' : ''}</span></li>`).join('')}</ul>`
       break
     }
@@ -357,6 +359,9 @@ function renderCard(card) {
         ${card.meta ? `<div class="meta">${esc(card.meta)}</div>` : ''}
         ${card.body ? `<div class="prose"><p>${esc(card.body)}</p></div>` : ''}`
     }
+  }
+  if (Array.isArray(card.keyPoints) && card.keyPoints.length) {
+    html += `<div class="meta" style="margin-top:12px">Key points</div><ol class="outline">${card.keyPoints.map((p) => `<li><span>${esc(p)}</span></li>`).join('')}</ol>`
   }
   els.cardIn.innerHTML = html
   els.stage?.classList.add('hasCard')

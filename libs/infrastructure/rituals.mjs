@@ -13,14 +13,18 @@
  *   allowedTools: get_my_work, get_review_queue, get_spec, diff_spec, ...
  *   ---
  *
- *   ## 1. Open the queue
- *   say: What needs me?
- *   tools: get_my_work, get_review_queue
- *   exit: You have said what is waiting and proposed a first item.
+ *   ## 1. Pick a spec
+ *   action: queue_top
+ *   prompt: Which spec would you like to review?
+ *   tools: get_review_queue, get_spec
+ *   exit: One spec from the top three is in focus.
  *
  * The parser is intentionally tiny (no YAML dependency) so users can write
  * their own file. Tools listed in `allowedTools` are the only MCP calls the
  * ritual permits while it is running; a step's `tools` decide when it is done.
+ * `action:` runs a built-in deterministic step (queue_top, diff, outline,
+ * decide, needs_you, blocking, panel) so the ritual opens with real work
+ * instead of reading instructions aloud.
  */
 
 import fs from 'node:fs'
@@ -81,9 +85,12 @@ export function parseRitual(text, { fileName = '' } = {}) {
       if (m) fields[m[1].toLowerCase()] = m[2].trim()
     }
     steps.push({
+      panel: fields.panel || '',
       id: fields.id || slugify(heading),
       title: heading,
-      say: fields.say || '',
+      say: fields.say || fields.prompt || '',
+      prompt: fields.prompt || fields.say || '',
+      action: fields.action || '',
       tools: splitList(fields.tools),
       exit: fields.exit || '',
     })

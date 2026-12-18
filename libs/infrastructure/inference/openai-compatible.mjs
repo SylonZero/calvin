@@ -12,7 +12,7 @@
  * validated by the orchestrator's policy (policy.mjs).
  */
 
-import { RESPOND_SYSTEM_PROMPT, ROUTE_SYSTEM_PROMPT, respondUserMessage, routeUserMessage } from './prompts.mjs'
+import { RESPOND_SYSTEM_PROMPT, ROUTE_SYSTEM_PROMPT, SUMMARIZE_SYSTEM_PROMPT, respondUserMessage, routeUserMessage } from './prompts.mjs'
 
 export const OPENAI_COMPATIBLE_PRESETS = {
   ollama: { label: 'Ollama', baseUrl: 'http://localhost:11434/v1', description: 'Ollama local models (OpenAI-compatible API).' },
@@ -66,6 +66,22 @@ export function parseRouteContent(content) {
     confidence: Number.isFinite(confidence) ? Math.max(0, Math.min(1, confidence)) : 0,
     reason: typeof obj.reason === 'string' ? obj.reason.trim() : '',
     ...(alternatives.length ? { alternatives } : {}),
+  }
+}
+
+/** Extract { summary, points } from a model reply that should be a JSON object. */
+export function parseSummaryContent(content) {
+  const text = String(content || '')
+    .replace(/```(?:json)?/gi, '')
+    .replace(/```/g, '')
+    .trim()
+  const start = text.indexOf('{')
+  const end = text.lastIndexOf('}')
+  if (start < 0 || end <= start) throw new Error('no JSON object in summary reply')
+  const obj = JSON.parse(text.slice(start, end + 1))
+  return {
+    summary: typeof obj.summary === 'string' ? obj.summary.trim() : '',
+    points: Array.isArray(obj.points) ? obj.points.map((p) => String(p).trim()).filter(Boolean).slice(0, 3) : [],
   }
 }
 
@@ -160,5 +176,11 @@ export class OpenAiCompatibleProvider {
   async respond({ utterance, intent, templateSpeech, detail = '', state = {}, suggestions = [] }) {
     const content = await this.#chat(RESPOND_SYSTEM_PROMPT, respondUserMessage({ utterance, intent, templateSpeech, detail, state, suggestions }), 220)
     return { speech: cleanReply(content) }
+  }
+
+  async summarize({ title, version = null, subjectType = 'spec', reviewState = null, body = '' }) {
+    const user = JSON.stringify({ title, version, subjectType, reviewState, body: String(body || '').slice(0, 2500) })
+    const content = await this.#chat(SUMMARIZE_SYSTEM_PROMPT, user, 260)
+    return parseSummaryContent(content)
   }
 }

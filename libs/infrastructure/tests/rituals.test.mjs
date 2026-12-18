@@ -30,7 +30,7 @@ exit: Diff read.
   assert.equal(r.role, 'Architect')
   assert.deepEqual(r.allowedTools, ['get_my_work', 'get_spec', 'diff_spec'])
   assert.equal(r.steps.length, 2)
-  assert.deepEqual(r.steps[0], { id: 'open-the-queue', title: 'Open the queue', say: 'What needs me?', tools: ['get_my_work'], exit: 'Queue open.' })
+  assert.deepEqual(r.steps[0], { panel: '', id: 'open-the-queue', title: 'Open the queue', say: 'What needs me?', prompt: 'What needs me?', action: '', tools: ['get_my_work'], exit: 'Queue open.' })
   assert.equal(r.steps[1].tools[0], 'diff_spec')
 })
 
@@ -43,8 +43,9 @@ test('parseRituals skips malformed files and loadRitualsFromDir loads the three 
   assert.deepEqual(rituals.map((r) => r.id).sort(), ['morning-triage', 'release-check', 'spec-review'])
   for (const r of rituals) {
     assert.ok(r.steps.length >= 4, `${r.id} has steps`)
+    assert.equal(r.steps[0].action.length > 0, true, `${r.id} opens with a deterministic action`)
     assert.ok(r.allowedTools.length > 0, `${r.id} lists allowed tools`)
-    assert.ok(r.steps.every((s) => s.say && s.tools.length), `${r.id} steps have say + tools`)
+    assert.ok(r.steps.every((s) => (s.say || s.action) && s.tools.length), `${r.id} steps have a prompt or action plus tools`)
   }
   assert.equal(findRitual(rituals, 'start the spec review ritual').id, 'spec-review')
   assert.equal(findRitual(rituals, 'run morning triage').id, 'morning-triage')

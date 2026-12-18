@@ -46,6 +46,7 @@ Allowed intents and args:
 - "unknown": {} — anything you cannot map confidently
 
 Rules:
+- When the user names a product or asset loosely ("the auth thing", "the billing one"), put the exact matching name from context.assets or context.products in "query" — never the loose words.
 - The deterministic router's guess in context.deterministic is a strong prior. When it is not "unknown", choose that same intent and use your answer to refine its arguments; only pick a different intent when the utterance clearly means something else. Broad intents ("my_work", "needs_you", "panel", "search") must never replace a specific deterministic intent such as "in_flight", "watching", "review_queue" or "review_section".
 - Distinguish the close ones carefully: "in_flight" is only plans and tasks in progress; "watching" is only items the user follows; "my_work" is the whole queue overview; "needs_you" walks what needs attention; "review_queue" is the whole review queue, while "panel" with reviewQueue is the lens panel.
 - "the first one" is read_item index 0; "the last one" after a list is read_item index -1.
@@ -85,6 +86,14 @@ Rules:
 - Do not start with a label or prefix like "Answer:" or "Reply:"; just say the reply.
 - Plain spoken text only: no markdown, no lists, no JSON, no code, no emojis.
 - Output only the spoken reply, nothing else.`
+
+export const SUMMARIZE_SYSTEM_PROMPT = `You are the spoken voice of a CodePlans assistant giving a quick review brief on a spec or code plan.
+
+Given the item's title, version, review state and body excerpt, return ONLY a JSON object with keys "summary" and "points". No markdown, no code fences.
+
+- "summary": 2 to 3 plain spoken sentences saying what the item is and why it matters for review. Warm, direct, at most 60 words.
+- "points": an array of 2 to 3 short key points that need attention, each at most 20 words, grounded only in the text or review state provided (for example a changed section, a risky dependency, an open question, a missing test).
+- Never invent facts, numbers or names that are not in the input. If the text is thin, keep the points general and honest.`
 
 export function routeUserMessage(utterance, context) {
   return `Context: ${JSON.stringify(context || {}, null, 0)}\nUtterance: ${utterance}\nReturn the JSON object now.`

@@ -18,7 +18,13 @@ export function suggestionsFor(intent, ctx = {}, _out = {}) {
   // A running ritual drives the suggestions: the current step's prompt first.
   if (ctx.ritual && !ctx.ritual.completed) {
     const step = ctx.ritual.steps?.[ctx.ritual.stepIndex]
-    if (step?.say) add(step.say)
+    const choices = ctx.ritual.choices || []
+    if (choices.length) {
+      for (const c of choices.slice(0, 3)) add(c.utterance)
+      add('stop the ritual')
+      return list
+    }
+    if (step?.prompt || step?.say) add(step.prompt || step.say)
     add('next step', 'stop the ritual')
     return list
   }

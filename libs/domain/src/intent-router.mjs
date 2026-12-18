@@ -124,6 +124,25 @@ export function parseIntent(text, ctx = {}) {
     if (note) return { intent: 'provide_note', args: { note, decision: ctx.awaitingNote.decision } }
   }
 
+  // --- Ritual choices: "start with the first one", "let's do the auth one" ---
+  const itemChoices = (ctx.ritual?.choices || []).filter((c) => !c.kind || c.kind === 'item')
+  if (itemChoices.length) {
+    const pickVerb = /^(start with|let's start with|lets start with|let's do|lets do|go with|pick|choose|open|take|do|work on)\b/.test(norm)
+    const ord = matchOrdinal(norm)
+    if (ord !== null && ord >= 0 && ord < itemChoices.length && (pickVerb || /^(?:the\s+)?(?:first|second|third|1st|2nd|3rd)(?:\s+one)?$/.test(norm))) {
+      return { intent: 'read_item', args: { index: ord } }
+    }
+    const stop = new Set(['start', 'with', 'lets', 'the', 'one', 'review', 'spec', 'plan', 'open', 'pick', 'choose', 'first', 'second', 'third', 'number', 'what', 'about', 'tell', 'read', 'show', 'this', 'that', 'please', 'approve', 'request', 'changes', 'comment', 'defer', 'yes', 'no', 'cancel'])
+    const tokens = norm.split(' ').filter((w) => w.length > 2 && !stop.has(w))
+    if (tokens.length) {
+      const idx = itemChoices.findIndex((c) => {
+        const t = String(c.label || c.utterance || '').toLowerCase()
+        return tokens.every((w) => t.includes(w))
+      })
+      if (idx >= 0) return { intent: 'read_item', args: { index: idx } }
+    }
+  }
+
   // --- Rituals ---
   if (
     /\b(start|begin|run|launch|do)\b.*\b(ritual|spec review|morning triage|release check)\b/.test(norm) ||

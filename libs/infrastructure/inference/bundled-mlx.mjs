@@ -88,6 +88,10 @@ export class BundledMlxProvider {
   async respond({ utterance, intent, templateSpeech, detail = '', state = {}, suggestions = [] }) {
     return this.#post('/infer/respond', { utterance, intent, templateSpeech, detail, state, suggestions })
   }
+
+  async summarize({ title, version = null, subjectType = 'spec', reviewState = null, body = '' }) {
+    return this.#post('/infer/summarize', { title, version, subjectType, reviewState, body: String(body || '').slice(0, 2500) })
+  }
 }
 
 /** Backwards-compatible alias (v0.2.0 name). */

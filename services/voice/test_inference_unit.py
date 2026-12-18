@@ -164,3 +164,21 @@ class Gemma4ChannelTests(unittest.TestCase):
         import inference
 
         self.assertIn("mlx-community/gemma-4-e2b-it-4bit", inference.CURATED_MODELS)
+
+
+class SummarizeTests(unittest.TestCase):
+    def test_parse_summary_json(self):
+        from inference import parse_summary_json
+
+        r = parse_summary_json('```json\n{"summary":"A short brief.","points":["One","Two","Three","Four"]}\n```')
+        self.assertEqual(r["summary"], "A short brief.")
+        self.assertEqual(r["points"], ["One", "Two", "Three"])
+        for raw in ["", "no json", '{"summary":"x"}', '{"points":["x"]}']:
+            with self.assertRaises(ValueError):
+                parse_summary_json(raw)
+
+    def test_summarize_prompt_present(self):
+        import inference
+
+        self.assertIn("points", inference.SUMMARIZE_SYSTEM_PROMPT)
+        self.assertIn("summary", inference.SUMMARIZE_SYSTEM_PROMPT)

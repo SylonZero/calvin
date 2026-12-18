@@ -480,6 +480,11 @@ export async function readSection(ctx, { callTool }, { query = null } = {}) {
   let match = null
   const num = wanted.match(/\b(?:section|part|chapter|number)\s*(\d{1,2})\b/i) || wanted.match(/^(\d{1,2})$/)
   if (num) match = sections[Number(num[1]) - 1] || null
+  if (!match) {
+    const words = { first: 0, second: 1, third: 2, fourth: 3, fifth: 4, '1st': 0, '2nd': 1, '3rd': 2, '4th': 3, '5th': 4 }
+    const m = wanted.match(/\b(first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th)\s+(?:section|part|chapter)\b/i) || wanted.match(/\b(?:section|part|chapter)\s+(first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th)\b/i)
+    if (m) match = sections[words[m[1].toLowerCase()]] || null
+  }
   if (!match && wanted) {
     const tokens = contentTokens(wanted)
     let best = null

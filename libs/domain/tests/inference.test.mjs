@@ -54,8 +54,8 @@ function makeMcpClient() {
 }
 
 /** Fake inference client: scriptable route/respond with call tracking. */
-function makeInference({ routeResult, respondResult, routeError, respondError } = {}) {
-  const calls = { route: [], respond: [] }
+function makeInference({ routeResult, respondResult, routeError, respondError, summarizeResult, summarizeError } = {}) {
+  const calls = { route: [], respond: [], summarize: [] }
   return {
     calls,
     model: 'test-model',
@@ -69,6 +69,15 @@ function makeInference({ routeResult, respondResult, routeError, respondError } 
       if (respondError) throw respondError
       return typeof respondResult === 'function' ? respondResult(req) : respondResult
     },
+    ...(summarizeResult || summarizeError
+      ? {
+          async summarize(req) {
+            calls.summarize.push(req)
+            if (summarizeError) throw summarizeError
+            return typeof summarizeResult === 'function' ? summarizeResult(req) : summarizeResult
+          },
+        }
+      : {}),
   }
 }
 
@@ -657,67 +666,96 @@ test('greeting and comment-with-note are deterministic; router context carries t
   assert.deepEqual(routeCtx.deterministic.args, { section: 'blocking' })
 })
 
-test('rituals: start, enforce allowed tools, advance on step tools, complete and stop', async () => {
+test('rituals: start runs the first action, choices flow naturally, tools are guarded, decisions complete the ritual', async () => {
   const { parseRitual } = await import('../../infrastructure/rituals.mjs')
   const ritual = parseRitual(`---
 id: mini
 title: Mini review
 role: Architect
 description: A tiny ritual for tests
-allowedTools: get_my_work, get_spec, get_review
+allowedTools: get_review_queue, get_spec, get_review, diff_spec, approve_spec, decide_review
 ---
-## 1. Open the queue
-say: What needs me?
-tools: get_my_work
-## 2. Pick a spec
-say: Tell me about the first one
-tools: get_spec
-## 3. Stop here
-say: next step
-tools: get_review_queue
+## 1. Pick a spec
+action: queue_top
+prompt: Which one would you like to review?
+tools: get_review_queue, get_spec, get_review
+## 2. See what changed
+action: diff
+tools: diff_spec
+## 3. Decide
+action: decide
+prompt: Approve it, request changes, or comment?
+tools: approve_spec, decide_review
 `)
   const calls = []
   const client = {
     async callTool(name, args = {}) {
       calls.push({ name, args })
-      if (name === 'get_my_work') return { lenses: ['architect'], defaultLens: 'architect', needsYou: [{ key: 'review:r1', kind: 'review', verb: 'Review', title: 'API Gateway v2 contract', detail: 'Spec', reason: 'architect', url: '/specs/s1#review' }], inFlight: { taskGroups: [], plans: [], specs: [] }, watching: [], panels: {} }
-      if (name === 'get_review_queue') return { total: 1, next: [{ rank: 1, title: 'API Gateway v2 contract', subjectType: 'spec', subjectId: 's1', version: 2, section: 'blocking', verb: 'Review', canDecide: true, why: [] }], sections: [], suggestedPass: [] }
-      if (name === 'get_spec') return { id: 's1', title: 'API Gateway v2 contract', body: 'Body', version: 2, status: 'in_review', specType: 'api' }
-      if (name === 'get_review') return { current: { id: 'r1', subjectVersion: 2, state: 'open' }, viewer: { canDecide: true } }
+      if (name === 'get_review_queue') return { total: 2, next: [{ rank: 1, title: 'Auth API v2', subjectType: 'spec', subjectId: 's1', version: 5, section: 'look_again', verb: 'Look again', reviewId: 'r1', canDecide: true, why: ['changed'] }, { rank: 2, title: 'Billing spec', subjectType: 'spec', subjectId: 's2', version: 2, section: 'blocking', verb: 'Review', reviewId: 'r2', canDecide: true, why: [] }], sections: [], suggestedPass: [] }
+      if (name === 'get_spec') return { id: args.id, title: args.id === 's1' ? 'Auth API v2' : 'Billing spec', body: '## Rollout\n\nSessions roll out per region.', version: 5, status: 'in_review', specType: 'api' }
+      if (name === 'get_review') return { current: { id: 'r1', subjectVersion: 5, state: 'open' }, viewer: { canDecide: true } }
+      if (name === 'diff_spec') return { specId: 's1', title: 'Auth API v2', fromVersion: 3, toVersion: 5, currentVersion: 5, sections: [{ slug: 'rollout', heading: 'Rollout', change: 'added', linesAdded: 4, linesRemoved: 0 }], hunks: [], truncated: false }
+      if (name === 'decide_review') return { state: args.decision }
       throw new Error(`Unexpected tool: ${name}`)
     },
   }
   const o = new Orchestrator({ client, user: USER, rituals: [ritual] })
 
+  // Starting runs step 1's deterministic action straight away: top 3 specs + choices.
   const start = await o.handle('Start the mini review ritual')
   assert.equal(start.intent, 'start_ritual')
-  assert.match(start.speech, /^Starting Mini review \(Architect\) — 3 steps\. Step 1: Open the queue\. Say "What needs me\?"\./)
+  assert.match(start.speech, /^Starting Mini review \(Architect\)\. Here are your top 2 specs: 1\. Auth API v2, look again \(look again\); 2\. Billing spec, review \(blocking\)\. Which one would you like to review\?/)
   assert.equal(start.card.type, 'ritual')
+  assert.deepEqual(start.card.choices.map((c) => c.utterance), ['the first one', 'the second one'])
   assert.equal(start.state.ritual.steps[0].status, 'now')
+  assert.deepEqual(start.suggestions.slice(0, 2), ['the first one', 'the second one'])
 
-  const step1 = await o.handle('What needs me?')
-  assert.equal(step1.intent, 'needs_you')
-  assert.match(step1.speech, /Next in Mini review: step 2 of 3 — Pick a spec/)
-  assert.equal(step1.state.ritual.steps[0].status, 'done')
-  assert.equal(step1.state.ritual.steps[1].status, 'now')
-  assert.deepEqual(step1.suggestions.slice(0, 1), ['Tell me about the first one'])
-
-  // A tool outside the ritual's allowed list is refused before it reaches CodePlans.
-  const blocked = await o.handle('Review queue')
-  assert.equal(blocked.intent, 'review_queue')
+  // A tool outside allowedTools is refused before it reaches CodePlans.
+  const blocked = await o.handle("What's on my plate?")
   assert.match(blocked.speech, /not allowed in the Mini review ritual/)
-  assert.equal(calls.filter((c) => c.name === 'get_review_queue').length, 0, 'the refused call never reached the client')
+  assert.equal(calls.some((c) => c.name === 'get_my_work'), false)
 
-  // "next step" advances manually.
-  const next = await o.handle('next step')
-  assert.equal(next.intent, 'ritual_next')
-  assert.match(next.speech, /^Step 3 of 3: Stop here/)
-  const done = await o.handle('next step')
-  assert.match(done.speech, /^Ritual complete: Mini review/)
-  assert.equal(done.state.ritual.completed, true)
+  // Picking a choice reads the spec, then the diff and the decide prompt run automatically.
+  const pick = await o.handle('Start with the first one')
+  assert.equal(pick.intent, 'read_item')
+  assert.match(pick.speech, /Auth API v2, a spec at version 5/)
+  assert.match(pick.speech, /Auth API v2 changed from version 3 to version 5/)
+  assert.match(pick.speech, /what would you like to do\? Approve it, request changes, or comment\?/)
+  assert.equal(pick.state.ritual.steps[0].status, 'done')
+  assert.equal(pick.state.ritual.steps[1].status, 'done')
+  assert.equal(pick.state.ritual.steps[2].status, 'now')
+  assert.deepEqual(pick.card.choices.map((c) => c.utterance).slice(0, 2), ['Approve it', 'Request changes'])
+
+  // Approving goes through the read-back; the spoken yes records it and completes the ritual.
+  const approve = await o.handle('Approve it')
+  assert.equal(approve.intent, 'decide')
+  assert.equal(approve.pending, true)
+  assert.match(approve.speech, /^Confirm: Approve "Auth API v2"/)
+  const yes = await o.handle('Yes')
+  assert.match(yes.speech, /^Recorded\./)
+  assert.match(yes.speech, /Ritual complete: Mini review\./)
+  assert.equal(yes.state.ritual.completed, true)
 
   const stop = await o.handle('stop the ritual')
   assert.equal(stop.intent, 'stop_ritual')
-  assert.match(stop.speech, /^Stopped the Mini review ritual/)
   assert.equal(stop.state.ritual, null)
+})
+
+test('a smart review brief is added when inference summarize is available', async () => {
+  const mcp = makeMcpClient()
+  const inference = makeInference({
+    routeResult: { intent: 'unknown', args: {}, confidence: 0.2 },
+    respondResult: null,
+    summarizeResult: { summary: 'This spec moves every route under /v2 and keeps /v1 for a year.', points: ['Rollout is new in this version', 'Rate limits are stated per key'] },
+  })
+  const o = new Orchestrator({ client: mcp, user: USER, inference })
+  await o.handle('Review queue')
+  const res = await o.handle('Tell me about the first one')
+  assert.equal(res.intent, 'read_item')
+  assert.match(res.speech, /This spec moves every route under \/v2/)
+  assert.match(res.speech, /Key points: Rollout is new in this version; Rate limits are stated per key\./)
+  assert.deepEqual(res.card.keyPoints, ['Rollout is new in this version', 'Rate limits are stated per key'])
+  assert.equal(res.inference.summarize, true)
+  assert.equal(inference.calls.summarize.length, 1)
+  assert.equal(inference.calls.summarize[0].title, 'API Gateway v2 contract')
 })
