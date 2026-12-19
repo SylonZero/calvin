@@ -6,14 +6,15 @@ Calvin (named after Susan Calvin, Asimov's robopsychologist) is a desktop assist
 
 ## Where it stands
 
-The repo (renaming to [SylonZero/calvin](https://github.com/SylonZero/calvin); the owner renames on GitHub) is at **v0.9.0**:
+The repo ([SylonZero/calvin](https://github.com/SylonZero/calvin)) is at **v0.10.0**:
 
 - **v0.8.0** — wired to the CodePlans voice endpoint, new mockup UI, rituals engine (action-driven, inference review brief).
 - **PR #18** — local inference baseline moved to **Gemma 4 12B** (`mlx-community/gemma-4-12B-it-OptiQ-4bit`), default timeout 12 s → 20 s; routing eval 51/51.
 - **PR #19** — **pending offers**: a reply's closing yes/no question is deterministic and stored as the intent + args a "yes" runs; offers never mutate; bare yes/no asks a clarifying question; repeat guard; 51/51 eval.
 - **v0.9.0 (plan 1)** — **rename to Calvin**: workspace, packages (`@calvin/*`), desktop identity, UI copy, docs and links; one-time import of the old desktop `config.json`. No behaviour change.
+- **v0.10.0 (plan 2)** — **one conversation engine, three ways in**: modality-neutral turn contract and `/api/turn`, engine-owned session state, paste-safe typed composer, card/suggestion clicks as card turns, speech service as a voice modality adapter, spoken-form and card toggles.
 
-The design round for the Calvin round is in CodePlans (product **Calvin**): 9 specs (v2, review decisions recorded) and 10 code plans with tasks, target assets and dependency edges. Plan 1 is delivered; plans 2–10 are next.
+The design round for the Calvin round is in CodePlans (product **Calvin**): 9 specs (v2, review decisions recorded) and 10 code plans with tasks, target assets and dependency edges. Plans 1 and 2 are delivered; plans 3–10 are next.
 
 ## Who it is for now
 
@@ -37,7 +38,7 @@ Each plan is its own branch, PR, tests + eval, design notes, release and journey
 | # | Plan | Type | Depends on | Release |
 | --- | --- | --- | --- | --- |
 | 1 | Rename to Calvin — **done (PR #20)** | refactor | — | v0.9.0 |
-| 2 | One conversation engine: three ways in | feature | 1 | v0.10.0 |
+| 2 | One conversation engine: three ways in — **done (PR #21)** | feature | 1 | v0.10.0 |
 | 3 | Calvin's own database and secrets | feature | 1, 2 | v0.11.0 |
 | 4 | Connector model + CodePlans registry connector | refactor | 2, 3 | v0.12.0 |
 | 5 | Model providers: Claude, OpenAI, model-led tier | feature | 2, 4 | v0.13.0 |
