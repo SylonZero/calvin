@@ -37,6 +37,7 @@ import { normalizeAccountUrl, testAccountConnection } from './account.mjs'
 import { buildGreeting } from './greeting.mjs'
 import { loadRitualsFromDir } from '../rituals.mjs'
 import { openDatabase, importLegacyConfig, recordDecision, startRitualRun, updateRitualRun } from '../db/index.mjs'
+import { ConnectorRegistry, createCodePlansRegistryConnector } from '../connectors/index.mjs'
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -496,7 +497,8 @@ export function createAppServer({
       }
       const sessionMcpUrl = DEMO_MODE ? MCP_URL : store.account.mcpUrl || MCP_URL
       const client = new CodePlansClient({ url: sessionMcpUrl, apiKey })
-      const orchestrator = new Orchestrator({ client, user, inference: currentInferenceProvider(), rituals: RITUALS, audit })
+      const connectors = new ConnectorRegistry({ connectors: [createCodePlansRegistryConnector({ client, url: sessionMcpUrl })] })
+      const orchestrator = new Orchestrator({ client, user, inference: currentInferenceProvider(), rituals: RITUALS, audit, connectors })
       const sessionId = crypto.randomUUID()
       sessions.set(sessionId, { orchestrator, user, apiKey, createdAt: Date.now() })
       // Verify the key works before handing back the session.

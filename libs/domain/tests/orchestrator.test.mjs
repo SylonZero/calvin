@@ -571,3 +571,28 @@ tools: get_review_queue, get_spec, get_review
   assert.equal(events[0].modality, 'voice')
   assert.ok(events.some((e) => e.type === 'update' && e.id === 'run-1' && e.modality === 'voice'))
 })
+
+// ---------- connector framework ----------
+
+test('with a connector registry every tool call goes through the curated toolset', async () => {
+  const { ConnectorRegistry, createCodePlansRegistryConnector } = await import('../../infrastructure/connectors/index.mjs')
+  const base = makeClient()
+  const registry = new ConnectorRegistry({ connectors: [createCodePlansRegistryConnector({ client: base })] })
+  const o = new Orchestrator({ client: base, user: USER, connectors: registry })
+  const res = await o.handle("What's on my plate?")
+  assert.equal(res.intent, 'my_work')
+  assert.deepEqual(res.actions.map((a) => a.name), ['get_my_work'])
+
+  // A tool outside the curated toolset (or forbidden) is refused before the client.
+  const callsBefore = base.calls.length
+  const refused = await (async () => {
+    try {
+      await registry.resolve('registry').callTool('delete_spec', {})
+      return null
+    } catch (err) {
+      return err
+    }
+  })()
+  assert.match(refused.message, /not in the codeplans registry toolset/)
+  assert.equal(base.calls.length, callsBefore)
+})
