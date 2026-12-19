@@ -6,7 +6,7 @@ Calvin (named after Susan Calvin, Asimov's robopsychologist) is a desktop assist
 
 ## Where it stands
 
-The repo ([SylonZero/calvin](https://github.com/SylonZero/calvin)) is at **v1.0.0** — all ten Calvin plans are built and shipped:
+The repo ([SylonZero/calvin](https://github.com/SylonZero/calvin)) is at **v1.1.0** — all ten Calvin plans are built and shipped, and BYOK inference is integrated end to end:
 
 - **v0.8.0** — wired to the CodePlans voice endpoint, new mockup UI, rituals engine (action-driven, inference review brief).
 - **PR #18** — local inference baseline moved to **Gemma 4 12B** (`mlx-community/gemma-4-12B-it-OptiQ-4bit`), default timeout 12 s → 20 s; routing eval 51/51.
@@ -21,6 +21,7 @@ The repo ([SylonZero/calvin](https://github.com/SylonZero/calvin)) is at **v1.0.
 - **v0.16.0 (plan 8)** — **registry writes and the gate**: author-scoped create/update tools over `/api/mcp/mcp`, explicit-yes gate, audit.
 - **v0.17.0 (plan 9)** — **beginner wizard and local CodePlans runtime**: pinned tarball download/cache/SHA-256 verify, lifecycle, wizard steps, harness detection, project registry.
 - **v1.0.0 (plan 10)** — **beginner rituals, lenses and patterns**: five new rituals, lens and pattern cards, done-when walkthrough E2E by typing and by voice.
+- **v1.1.0** — **BYOK integration**: model-led turns share the engine post-processing (rituals, offers, audit, repeat guard), cloud providers default to their own model and are always model-led, keys move into the OS keychain at save time, the real Claude Code CLI runner is wired for hand-off, and `/api/turn` streams acknowledgement lines (token-level reply streaming still open).
 
 The design round lives in CodePlans (product **Calvin**): 9 specs (v2, review decisions recorded) and 10 code plans — all ten are now completed and shipped as v0.9.0 through v1.0.0.
 
@@ -90,7 +91,8 @@ Each plan is its own branch, PR, tests + eval, design notes, release and journey
 - **Pin the CodePlans v0.7.16 standalone tarball** URL and SHA-256 in `CODE_PLANS_RELEASE` and wire the bootstrap handler (account/key/first product) for the local runtime; until then the wizard's local path returns a clear "not configured" message.
 - **CodePlans `author` scope** in `lib/mcp/tool-scopes.ts` (work item `d1180bfe`) — create/update only, enforced server-side; plan 8 already uses the write tools on `/api/mcp/mcp`.
 - **PyInstaller voice bundling** (work item `b5b5c4c0`, plan 7888b900) so the packaged app has voice out of the box.
-- **Run the deferred evals**: routing eval on Gemma 4 12B; model-led eval live against Claude/OpenAI (`pnpm eval:model-led --record`) to confirm the ~30B tier threshold.
+- **Model-led eval live run**: `pnpm eval:model-led --live` / `--record` against Claude or OpenAI (needs a key) to confirm the ~30B tier threshold; the routing eval on Gemma 4 12B already passes 51/51.
+- **Token-level reply streaming** for model-led turns (acknowledgement streaming is in place).
 - **Packaged-app check**: build the unsigned .app with the new native modules and migrations, then run the clean-machine wizard E2E.
 - Open follow-up work item `3d690168` (8 refinements) remains for review.
 
