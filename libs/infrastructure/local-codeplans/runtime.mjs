@@ -134,12 +134,27 @@ export class LocalCodePlansRuntime {
     return { baseUrl: this.baseUrl, port: this.port, reused: false }
   }
 
-  /** Create the local account, mint a key and create the first product (via injected bootstrap). */
+  /**
+   * Create the local account, mint TWO keys and create the first product (via
+   * the injected bootstrap handler): a review-scoped key for the voice endpoint
+   * (reads + review decisions) and an author-scoped key for writes on
+   * /api/mcp/mcp. The bootstrap handler returns { reviewApiKey, authorApiKey,
+   * productId } (apiKey/writeApiKey are accepted as aliases).
+   */
   async bootstrapInstance({ projectName, email = 'local@calvin.local' } = {}) {
     if (!this.baseUrl) throw new Error('Start the local CodePlans runtime first')
     if (!this.bootstrap) throw new Error('No bootstrap handler is configured')
-    const result = await this.bootstrap({ baseUrl: this.baseUrl, dataDir: this.dataDir, projectName, email })
-    return { baseUrl: this.baseUrl, mcpUrl: `${this.baseUrl}/api/mcp/voice/mcp`, writeMcpUrl: `${this.baseUrl}/api/mcp/mcp`, ...result }
+    const result = (await this.bootstrap({ baseUrl: this.baseUrl, dataDir: this.dataDir, projectName, email })) || {}
+    const reviewApiKey = result.reviewApiKey || result.apiKey || null
+    const authorApiKey = result.authorApiKey || result.writeApiKey || null
+    return {
+      baseUrl: this.baseUrl,
+      mcpUrl: `${this.baseUrl}/api/mcp/voice/mcp`,
+      writeMcpUrl: `${this.baseUrl}/api/mcp/mcp`,
+      ...result,
+      reviewApiKey,
+      authorApiKey,
+    }
   }
 
   /** Stop the runtime. Data (dataDir) is kept; binaries stay until uninstall. */

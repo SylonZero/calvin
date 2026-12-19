@@ -98,9 +98,9 @@ test('write tools appear only with an author-scoped write client and never inclu
   await assert.rejects(() => reviewOnly.callTool('create_spec', {}), /not in the codeplans registry toolset/)
 
   const author = createCodePlansRegistryConnector({ client, writeClient, writeUrl: 'http://localhost:4123/api/mcp/mcp' })
-  for (const cap of ['write-spec', 'write-plan', 'write-task', 'write-design-note']) assert.equal(author.hasCapability(cap), true, cap)
+  for (const cap of ['write-spec', 'write-plan', 'write-task', 'write-work-item', 'write-design-note']) assert.equal(author.hasCapability(cap), true, cap)
   const writeNames = author.tools.filter((t) => t.mode === 'write').map((t) => t.name)
-  for (const w of ['create_spec', 'update_spec', 'create_code_plan', 'create_task', 'record_design_note']) assert.ok(writeNames.includes(w), w)
+  for (const w of ['create_spec', 'update_spec', 'create_code_plan', 'create_task', 'update_task_status', 'update_work_item_status', 'record_design_note']) assert.ok(writeNames.includes(w), w)
   for (const bad of ['delete_spec', 'archive_asset', 'activate_spec', 'complete_plan', 'ship_release', 'update_code_plan']) {
     assert.equal(author.tools.some((t) => t.name === bad), false, bad)
   }

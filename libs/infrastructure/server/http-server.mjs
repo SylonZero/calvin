@@ -200,11 +200,16 @@ export function createAppServer({
   }
   async function resolvedAccount() {
     const account = store.account
-    if (!account.apiKey && account.apiKeyRef) {
+    const out = { ...account }
+    if (!out.apiKey && out.apiKeyRef) {
       const value = await keychainGet('codeplans.apiKey')
-      if (value) return { ...account, apiKey: value }
+      if (value) out.apiKey = value
     }
-    return account
+    if (!out.writeApiKey && out.writeApiKeyRef) {
+      const value = await keychainGet('codeplans.writeApiKey')
+      if (value) out.writeApiKey = value
+    }
+    return out
   }
   /** Build the configured inference provider from the settings store (env fallback). */
   async function currentInferenceProvider(overrides = null) {
@@ -332,7 +337,7 @@ export function createAppServer({
 
     if (req.method === 'POST' && url.pathname === '/api/settings/account/test') {
       const body = await readBody(req)
-      const stored = store.account
+      const stored = await resolvedAccount()
       const apiKey = String(body.apiKey || '').trim() || stored.apiKey
       const result = await testAccountConnection({
         url: body.url ?? stored.url ?? stored.mcpUrl,
@@ -347,7 +352,7 @@ export function createAppServer({
       const body = await readBody(req)
       const norm = normalizeAccountUrl(body.url)
       if (!norm.ok) return sendJson(res, 400, { ok: false, error: { code: norm.code, message: norm.message } })
-      const stored = store.account
+      const stored = await resolvedAccount()
       const apiKey = String(body.apiKey || '').trim() || stored.apiKey
       if (!apiKey) return sendJson(res, 400, { ok: false, error: { code: 'missing_key', message: 'Enter a CodePlans API key (cpk_…).' } })
       if (!apiKey.startsWith('cpk_')) {
@@ -355,12 +360,28 @@ export function createAppServer({
       }
       const name = String(body.name ?? stored.name ?? '').trim()
       const email = String(body.email ?? stored.email ?? '').trim()
-      // Move the key into the OS keychain at save time when the desktop shell
-      // exposes it; config.json then only keeps a reference.
+      // Move the review key into the OS keychain at save time when the desktop
+      // shell exposes it; config.json then only keeps a reference.
       const toKeychain = await keychainPut('codeplans.apiKey', apiKey)
       const accountPatch = toKeychain
         ? { url: norm.url, mcpUrl: norm.mcpUrl, apiKey: '', apiKeyRef: 'secret:codeplans.apiKey', name, email }
         : { url: norm.url, mcpUrl: norm.mcpUrl, apiKey, apiKeyRef: null, name, email }
+      // The author-scoped write key (optional here; writes stay off without it).
+      const writeInput = typeof body.writeApiKey === 'string' ? body.writeApiKey.trim() : ''
+      if (writeInput) {
+        if (!writeInput.startsWith('cpk_')) return sendJson(res, 400, { ok: false, error: { code: 'invalid_key_format', message: 'CodePlans API keys start with cpk_.' } })
+        const writeToKeychain = await keychainPut('codeplans.writeApiKey', writeInput)
+        Object.assign(
+          accountPatch,
+          writeToKeychain
+            ? { writeApiKey: '', writeApiKeyRef: 'secret:codeplans.writeApiKey' }
+            : { writeApiKey: writeInput, writeApiKeyRef: null },
+        )
+      } else if (body.clearWriteApiKey === true) {
+        Object.assign(accountPatch, { writeApiKey: '', writeApiKeyRef: null })
+      } else {
+        Object.assign(accountPatch, { writeApiKey: stored.writeApiKey || '', writeApiKeyRef: stored.writeApiKeyRef || null })
+      }
       store.updateAccount(accountPatch)
       // Best-effort reachability check + identity resolution; the account is saved either way.
       const test = await testAccountConnection({ url: norm.url, apiKey, name, email })
@@ -635,9 +656,10 @@ export function createAppServer({
       const harnessRunner = createClaudeRunner({ apiKey: anthropicKey || null })
       const harnessAdapter = createTranscriptAdapter({ runner: harnessRunner })
       const harnessConnector = createClaudeCodeHarnessConnector({ adapter: harnessAdapter, cwd: env.CALVIN_PROJECT_CWD || process.cwd() })
-      // Writes use /api/mcp/mcp with a key that can create/update (the CodePlans
-      // author scope); the voice endpoint stays review-only.
-      const writeKey = (env.CODEPLANS_WRITE_API_KEY || '').trim()
+      // Writes use /api/mcp/mcp with an author-scoped key (CODEPLANS_WRITE_API_KEY
+      // or the write key saved in Settings); the voice endpoint stays review-only.
+      const accountForWrite = await resolvedAccount()
+      const writeKey = ((env.CODEPLANS_WRITE_API_KEY || '').trim() || accountForWrite.writeApiKey || '').trim()
       const writeUrl = env.CODEPLANS_WRITE_MCP_URL || sessionMcpUrl.replace(/\/api\/mcp\/voice\/mcp$/, '/api/mcp/mcp')
       const writeClient = writeKey ? new CodePlansClient({ url: writeUrl, apiKey: writeKey }) : null
       const connectorList = [createCodePlansRegistryConnector({ client, writeClient, url: sessionMcpUrl, writeUrl }), harnessConnector]

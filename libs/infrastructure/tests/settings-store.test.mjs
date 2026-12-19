@@ -18,7 +18,7 @@ function tmpFile() {
 }
 
 test('normalizeAccount trims fields and fills defaults', () => {
-  assert.deepEqual(normalizeAccount(null), { url: '', mcpUrl: '', apiKey: '', apiKeyRef: null, name: '', email: '' })
+  assert.deepEqual(normalizeAccount(null), { url: '', mcpUrl: '', apiKey: '', apiKeyRef: null, writeApiKey: '', writeApiKeyRef: null, name: '', email: '' })
   const a = normalizeAccount({ url: ' https://cp.example.com ', apiKey: ' cpk_x ', name: ' Alex ', email: ' a@b.c ' })
   assert.equal(a.url, 'https://cp.example.com')
   assert.equal(a.apiKey, 'cpk_x')
