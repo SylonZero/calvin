@@ -114,7 +114,7 @@ function previewResult(value) {
 }
 
 export class Orchestrator {
-  constructor({ client, user = null, context = null, inference = null, rituals = [] } = {}) {
+  constructor({ client, user = null, context = null, inference = null, rituals = [], audit = null } = {}) {
     this.client = client
     this.ctx = context || createContext({ user })
     if (user && !this.ctx.user) this.ctx.user = user
@@ -123,6 +123,26 @@ export class Orchestrator {
     this.inference = inference
     // Ritual skill files (rituals/*.md), loaded by the server and passed in.
     this.rituals = Array.isArray(rituals) ? rituals : []
+    // Optional audit sink (the Local Database): confirmed decisions and ritual
+    // runs with their modality and timestamp. Failures never break a turn.
+    this.audit = audit
+  }
+
+  #auditDecision(entry) {
+    try {
+      this.audit?.decision?.(entry)
+    } catch {
+      /* audit must never break a turn */
+    }
+  }
+
+  #auditRitual(method, entry) {
+    try {
+      const fn = this.audit?.[method]
+      return fn ? fn(entry) : null
+    } catch {
+      return null
+    }
   }
 
   reset() {
@@ -248,6 +268,11 @@ export class Orchestrator {
       !ctx.awaitingNote &&
       !REPEAT_GUARD_EXEMPT.has(intent.intent)
 
+    // Capture the pending decision and ritual run before dispatch mutates them,
+    // so confirmed decisions and ritual runs can be logged with the modality.
+    const pendingBefore = ctx.pendingConfirmation ? { ...ctx.pendingConfirmation } : null
+    const ritualRunBefore = ctx.ritual?.runId || null
+
     let out
     if (repeated) {
       out = { speech: "That's the same as what I just read out." }
@@ -260,6 +285,32 @@ export class Orchestrator {
           speech: `Sorry, I hit an error${failed ? ` calling ${failed.name}` : ''}: ${err?.message || err}`,
         }
       }
+    }
+
+    // --- Audit: confirmed decisions and ritual runs (modality + timestamp) ---
+    if (pendingBefore && !ctx.pendingConfirmation && intent.intent === 'confirm' && !/^(Cancelled|There is nothing|That confirmation expired)/.test(String(out.speech || ''))) {
+      this.#auditDecision({
+        kind: pendingBefore.kind || 'review_decision',
+        summary: out.speech,
+        targetRef: pendingBefore.title || null,
+        modality: turnModality,
+        readback: pendingBefore.readback || null,
+        confirmedAt: new Date().toISOString(),
+      })
+    }
+    if (ctx.ritual && !ctx.ritual.runId) {
+      const runId = this.#auditRitual('ritualStart', { ritualId: ctx.ritual.id, title: ctx.ritual.title, modality: turnModality })
+      if (runId) ctx.ritual.runId = runId
+    }
+    if (ctx.ritual && ctx.ritual.runId) {
+      this.#auditRitual('ritualUpdate', {
+        id: ctx.ritual.runId,
+        stepIndex: ctx.ritual.stepIndex,
+        status: ctx.ritual.completed ? 'completed' : 'running',
+        modality: turnModality,
+      })
+    } else if (ritualRunBefore && !ctx.ritual) {
+      this.#auditRitual('ritualUpdate', { id: ritualRunBefore, status: 'stopped', modality: turnModality })
     }
 
     // --- Smart review brief on a spec/code plan when inference is available ---

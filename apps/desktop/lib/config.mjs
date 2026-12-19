@@ -93,6 +93,19 @@ export function ensureConfigFile(dir) {
   return file
 }
 
+/** Write config.json (mode 0600). Used after secrets move to the keychain. */
+export function writeConfig(dir, config) {
+  fs.mkdirSync(dir, { recursive: true })
+  const file = configFile(dir)
+  fs.writeFileSync(file, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 })
+  try {
+    fs.chmodSync(file, 0o600)
+  } catch {
+    /* best effort */
+  }
+  return file
+}
+
 /** Read config.json (if present) merged over the defaults. */
 export function loadConfig(dir) {
   let raw = {}
@@ -177,6 +190,9 @@ export function buildSidecarSpecs({
   configFile = null,
   env = process.env,
   existsSync = fs.existsSync,
+  // Secrets resolved from the OS keychain (never written to config.json or the DB).
+  secrets = {},
+  dbPath = null,
 }) {
   const baseEnv = { ...env }
   delete baseEnv.ELECTRON_RUN_AS_NODE
@@ -190,7 +206,7 @@ export function buildSidecarSpecs({
     : path.resolve(appRoot, '..', devApp, 'src', 'server.mjs')
 
   const account = config.account || DEFAULT_ACCOUNT
-  const accountKey = account.apiKey || config.apiKey || ''
+  const accountKey = secrets.codeplansApiKey || account.apiKey || config.apiKey || ''
   const accountMcpUrl = account.mcpUrl || config.mcpUrl
   const orchestratorEnv = {
     ...baseEnv,
@@ -201,6 +217,7 @@ export function buildSidecarSpecs({
     VOICE_HTTP_URL: `http://127.0.0.1:${config.voicePort}`,
   }
   if (configFile) orchestratorEnv.CALVIN_SETTINGS_FILE = configFile
+  if (dbPath) orchestratorEnv.CALVIN_DB_PATH = dbPath
   if (accountKey) {
     orchestratorEnv.CODEPLANS_API_KEY = accountKey
     const name = account.name || config.userName
@@ -222,6 +239,7 @@ export function buildSidecarSpecs({
       orchestratorEnv.CALVIN_INFERENCE_OVERRIDE = '1'
     }
     orchestratorEnv.INFERENCE_PROVIDER = provider
+    if (secrets.inferenceApiKey) orchestratorEnv.INFERENCE_API_KEY = secrets.inferenceApiKey
     if (inference.preset) orchestratorEnv.INFERENCE_PRESET = String(inference.preset)
     orchestratorEnv.INFERENCE_MODEL = String(inference.model || DEFAULT_INFERENCE.model)
     if (inference.baseUrl) orchestratorEnv.INFERENCE_BASE_URL = String(inference.baseUrl)

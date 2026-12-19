@@ -20,6 +20,7 @@
  *   CODEPLANS_API_KEY     single API key session (calvin / desktop)
  *   VOICE_WS_URL          default ws://localhost:4180
  *   INFERENCE_ENABLED / INFERENCE_URL / INFERENCE_MODEL / INFERENCE_TIMEOUT_MS
+ *   CALVIN_DB_PATH        SQLite file for Calvin's own database (unset = no database)
  */
 
 import http from 'node:http'
@@ -35,6 +36,7 @@ import { KOKORO_VOICES, SPEED_DEFAULT, SPEED_MAX, SPEED_MIN, SUPPORTED_LANGUAGES
 import { normalizeAccountUrl, testAccountConnection } from './account.mjs'
 import { buildGreeting } from './greeting.mjs'
 import { loadRitualsFromDir } from '../rituals.mjs'
+import { openDatabase, importLegacyConfig, recordDecision, startRitualRun, updateRitualRun } from '../db/index.mjs'
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -128,10 +130,24 @@ export function createAppServer({
   settingsFile = null,
   settings = null,
   ritualsDir = null,
+  db = null,
+  dbPath = null,
   // Domain orchestrator class, injected by the app so infrastructure never imports domain.
   Orchestrator,
 } = {}) {
   if (typeof Orchestrator !== 'function') throw new Error('createAppServer requires an Orchestrator class')
+  // Calvin's own database: opened and migrated by the orchestrator process when
+  // a path is configured (CALVIN_DB_PATH); tests pass an in-memory db.
+  const database = db || (dbPath || env.CALVIN_DB_PATH ? openDatabase({ file: dbPath || env.CALVIN_DB_PATH }) : null)
+  // One-time import of an existing desktop config.json (original kept, keys re-entered).
+  const legacyImport = database && settingsFile ? importLegacyConfig({ legacyFile: settingsFile, db: database.db }) : null
+  const audit = database
+    ? {
+        decision: (entry) => recordDecision(database.db, entry),
+        ritualStart: (entry) => startRitualRun(database.db, { ritualId: entry.ritualId, title: entry.title, modality: entry.modality })?.id || null,
+        ritualUpdate: (entry) => updateRitualRun(database.db, entry.id, { stepIndex: entry.stepIndex, status: entry.status, modality: entry.modality }),
+      }
+    : null
   const PORT = Number(env.PORT || 4177)
   const MCP_URL = env.CODEPLANS_MCP_URL || 'http://localhost:4123/api/mcp/voice/mcp'
   const VOICE_WS_URL = env.VOICE_WS_URL || `ws://localhost:${env.VOICE_PORT || 4180}`
@@ -480,7 +496,7 @@ export function createAppServer({
       }
       const sessionMcpUrl = DEMO_MODE ? MCP_URL : store.account.mcpUrl || MCP_URL
       const client = new CodePlansClient({ url: sessionMcpUrl, apiKey })
-      const orchestrator = new Orchestrator({ client, user, inference: currentInferenceProvider(), rituals: RITUALS })
+      const orchestrator = new Orchestrator({ client, user, inference: currentInferenceProvider(), rituals: RITUALS, audit })
       const sessionId = crypto.randomUUID()
       sessions.set(sessionId, { orchestrator, user, apiKey, createdAt: Date.now() })
       // Verify the key works before handing back the session.
@@ -536,5 +552,5 @@ export function createAppServer({
     }
   })
 
-  return { server, sessions, config: { appId, appName, port: PORT, mcpUrl: MCP_URL, voiceUrl: VOICE_WS_URL, demoMode: DEMO_MODE, rituals: RITUALS } }
+  return { server, sessions, db: database, legacyImport, config: { appId, appName, port: PORT, mcpUrl: MCP_URL, voiceUrl: VOICE_WS_URL, demoMode: DEMO_MODE, rituals: RITUALS, db: Boolean(database) } }
 }
