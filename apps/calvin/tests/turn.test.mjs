@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import { createAppServer } from '../../../libs/infrastructure/server/http-server.mjs'
 import { Orchestrator } from '../../../libs/domain/src/orchestrator.mjs'
+import { openDatabase, listDecisions } from '../../../libs/infrastructure/db/index.mjs'
 
 function startFakeMcp() {
   const server = http.createServer((req, res) => {
@@ -27,6 +28,16 @@ function startFakeMcp() {
             }),
           }],
         }
+      } else if (msg.method === 'tools/call' && msg.params.name === 'get_review_queue') {
+        const row = { rank: 1, title: 'API Gateway v2 contract', subjectType: 'spec', subjectId: 's1', version: 2, section: 'blocking', verb: 'Review', canDecide: true, canRatify: true, why: ['architect'] }
+        const payload = msg.params.arguments?.section ? { items: [row], total: 1 } : { total: 1, totals: { spec: 1, code_plan: 0 }, sections: [{ section: 'blocking', label: 'Blocking', count: 1, top: row.title }], suggestedPass: [{ section: 'blocking', count: 1 }], next: [row] }
+        result = { content: [{ type: 'text', text: JSON.stringify(payload) }] }
+      } else if (msg.method === 'tools/call' && msg.params.name === 'get_spec') {
+        result = { content: [{ type: 'text', text: JSON.stringify({ id: 's1', title: 'API Gateway v2 contract', body: '## Versioning\n\nAll routes move under /v2.', version: 2, status: 'in_review', specType: 'api', productName: 'Codeplans API' }) }] }
+      } else if (msg.method === 'tools/call' && msg.params.name === 'get_review') {
+        result = { content: [{ type: 'text', text: JSON.stringify({ current: { id: 'r1', subjectVersion: 2, state: 'open' }, viewer: { canDecide: true, canRatify: true } }) }] }
+      } else if (msg.method === 'tools/call' && msg.params.name === 'decide_review') {
+        result = { content: [{ type: 'text', text: JSON.stringify({ state: msg.params.arguments?.decision, decision: msg.params.arguments?.decision }) }] }
       } else result = { content: [{ type: 'text', text: '[]' }] }
       res.writeHead(200, { 'Content-Type': 'text/event-stream' })
       res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result })}\n\n`)
@@ -44,15 +55,16 @@ async function jsonReq(url, method, body) {
   return { status: res.status, data: await res.json() }
 }
 
-async function startApp(t) {
+async function startApp(t, { db = null, settingsFile = null } = {}) {
   const mcp = await startFakeMcp()
   const app = createAppServer({
     appId: 'calvin',
     appName: 'Calvin',
     publicDirs: [],
     demoKeysFile: null,
-    settingsFile: null,
+    settingsFile,
     settings: null,
+    db,
     env: { CODEPLANS_MCP_URL: `http://127.0.0.1:${mcp.address().port}/api/mcp/voice/mcp`, CODEPLANS_API_KEY: 'cpk_test' },
     Orchestrator,
   })
@@ -142,4 +154,34 @@ test('session state exposes the pending offer and ritual state to the UI', async
   assert.equal(reset.status, 200)
   assert.equal(reset.data.state.pendingOffer, null)
   assert.equal(reset.data.state.ritual, null)
+})
+
+
+test('the database logs confirmed decisions with modality and imports a legacy config once', async (t) => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-http-db-'))
+  const settingsFile = path.join(dir, 'config.json')
+  fs.writeFileSync(settingsFile, JSON.stringify({ account: { url: 'http://localhost:4123', apiKey: 'cpk_SECRET' }, voice: { voice: 'af_heart', speed: 1 } }))
+  const db = openDatabase()
+  const { base, app } = await startApp(t, { db, settingsFile })
+  assert.equal(app.legacyImport.imported, true)
+  assert.equal(app.legacyImport.skippedSecrets.includes('account.apiKey'), true)
+  t.after(() => db.close())
+
+  const sessionId = await startSession(base)
+  await jsonReq(`${base}/api/turn`, 'POST', { sessionId, modality: 'text', text: 'Review queue' })
+  await jsonReq(`${base}/api/turn`, 'POST', { sessionId, modality: 'card', text: 'Tell me about the first one', actionId: 'suggest:0' })
+  const approve = await jsonReq(`${base}/api/turn`, 'POST', { sessionId, modality: 'text', text: 'Approve it' })
+  assert.equal(approve.data.pending, true)
+  const yes = await jsonReq(`${base}/api/turn`, 'POST', { sessionId, modality: 'card', text: 'Yes', actionId: 'confirm' })
+  assert.equal(yes.data.intent, 'confirm')
+  assert.match(yes.data.spoken, /^Recorded\./)
+
+  const logged = listDecisions(db.db)
+  assert.equal(logged.length, 1)
+  assert.equal(logged[0].modality, 'card')
+  assert.equal(logged[0].targetRef, 'API Gateway v2 contract')
+  assert.ok(logged[0].confirmedAt)
 })

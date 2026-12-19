@@ -12,11 +12,12 @@
  *                  and exit 0 / 1 (used for automated verification).
  */
 
-import { app, BrowserWindow, Menu, dialog, session, shell } from 'electron'
+import { app, BrowserWindow, Menu, dialog, safeStorage, session, shell } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildSidecarSpecs, configFile, ensureConfigFile, harnessInferenceModel, loadConfig, logsDir, migrateLegacyConfig } from './lib/config.mjs'
+import { buildSidecarSpecs, configFile, ensureConfigFile, harnessInferenceModel, loadConfig, logsDir, migrateLegacyConfig, writeConfig } from './lib/config.mjs'
+import { SecretStore, migratePlaintextSecrets } from './lib/secrets.mjs'
 import { SidecarManager, waitForHttp } from './lib/sidecars.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -50,7 +51,25 @@ async function bootstrap() {
     log('imported config.json from the previous app folder')
   }
   ensureConfigFile(dir)
-  const config = loadConfig(dir)
+  let config = loadConfig(dir)
+  // Secrets live in the OS keychain (Electron safeStorage), never in config.json
+  // or the database: migrate any plaintext keys once, then read them back.
+  const secrets = new SecretStore({
+    dir: path.join(dir, 'secrets'),
+    encrypt: (s) => safeStorage.encryptString(s),
+    decrypt: (b) => safeStorage.decryptString(b),
+    isAvailable: () => safeStorage.isEncryptionAvailable(),
+  })
+  const migrated = migratePlaintextSecrets(config, secrets)
+  if (migrated.moved.length) {
+    config = migrated.config
+    writeConfig(dir, config)
+    log('moved API keys into the OS keychain:', migrated.moved.join(', '))
+  }
+  const secretValues = {
+    codeplansApiKey: secrets.get('codeplans.apiKey') || '',
+    inferenceApiKey: secrets.get('inference.apiKey') || '',
+  }
   // Start with local inference on without editing config.json:
   //   electron . --inference   (or CODEPLANS_DESKTOP_INFERENCE=1)
   const inferenceFlag =
@@ -88,6 +107,8 @@ async function bootstrap() {
     execPath: process.execPath,
     config,
     configFile: configFile(dir),
+    secrets: secretValues,
+    dbPath: path.join(dir, 'calvin.db'),
   })
   const baseUrl = specs.urls.orchestrator
   const origin = new URL(baseUrl).origin

@@ -71,6 +71,26 @@
           "!**/.venv/**",
           "!**/__pycache__/**"
         ]
+      },
+      {
+        "from": "../../node_modules/drizzle-orm",
+        "to": "app/node_modules/drizzle-orm",
+        "filter": [
+          "**/*",
+          "!**/src/**",
+          "!**/deps/**",
+          "!**/binding.gyp"
+        ]
+      },
+      {
+        "from": "../../node_modules/better-sqlite3",
+        "to": "app/node_modules/better-sqlite3",
+        "filter": [
+          "**/*",
+          "!**/src/**",
+          "!**/deps/**",
+          "!**/binding.gyp"
+        ]
       }
     ],
     "mac": {

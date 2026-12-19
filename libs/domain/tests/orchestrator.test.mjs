@@ -478,3 +478,96 @@ test('a short unknown utterance still gets the helpful fallback', async () => {
   assert.equal(res.intent, 'unknown')
   assert.match(res.spoken, /I didn't understand "frobnicate the widget"/)
 })
+
+// ---------- audit: confirmed decisions and ritual runs ----------
+
+test('confirmed decisions are audited with their modality and target; cancelled ones are not', async () => {
+  const events = []
+  const audit = {
+    decision: (e) => events.push(e),
+    ritualStart: () => 'run-1',
+    ritualUpdate: (e) => events.push({ ritual: e }),
+  }
+  const o = new Orchestrator({ client: makeClient(), user: USER, audit })
+  await walkToRead(o)
+  await o.handle('Approve it')
+  const res = await o.handle('Yes', { modality: 'card', actionId: 'confirm' })
+  assert.equal(res.intent, 'confirm')
+  const decision = events.find((e) => e.kind)
+  assert.ok(decision, 'a decision event was recorded')
+  assert.equal(decision.kind, 'review_decision')
+  assert.equal(decision.targetRef, 'API Gateway v2 contract')
+  assert.equal(decision.modality, 'card')
+  assert.ok(decision.confirmedAt)
+  assert.match(decision.summary, /^Recorded\./)
+
+  // A cancelled decision is not logged.
+  const o2 = new Orchestrator({ client: makeClient(), user: USER, audit })
+  await walkToRead(o2)
+  await o2.handle('Approve it')
+  const before = events.filter((e) => e.kind).length
+  await o2.handle('No')
+  assert.equal(events.filter((e) => e.kind).length, before)
+})
+
+test('a failing audit sink never breaks a turn', async () => {
+  const o = new Orchestrator({
+    client: makeClient(),
+    user: USER,
+    audit: {
+      decision: () => {
+        throw new Error('disk full')
+      },
+      ritualStart: () => {
+        throw new Error('disk full')
+      },
+      ritualUpdate: () => {
+        throw new Error('disk full')
+      },
+    },
+  })
+  await walkToRead(o)
+  await o.handle('Approve it')
+  const res = await o.handle('Yes')
+  assert.equal(res.intent, 'confirm')
+  assert.match(res.speech, /^Recorded\./)
+})
+
+test('ritual runs are audited on start, progress and completion', async () => {
+  const { parseRitual } = await import('../../infrastructure/rituals.mjs')
+  const ritual = parseRitual(`---
+id: mini
+title: Mini review
+role: Architect
+description: tiny
+allowedTools: get_review_queue, get_spec, get_review
+---
+## 1. Pick a spec
+action: queue_top
+prompt: Which one?
+tools: get_review_queue, get_spec, get_review
+`)
+  const events = []
+  let n = 0
+  const audit = {
+    decision: () => {},
+    ritualStart: (e) => {
+      events.push({ type: 'start', ...e })
+      return `run-${++n}`
+    },
+    ritualUpdate: (e) => events.push({ type: 'update', ...e }),
+  }
+  const client = {
+    async callTool(name) {
+      if (name === 'get_review_queue') return { total: 1, next: [{ rank: 1, title: 'Auth API v2', subjectType: 'spec', subjectId: 's1', version: 5, section: 'look_again', verb: 'Look again', why: [] }], sections: [] }
+      if (name === 'get_spec') return { id: 's1', title: 'Auth API v2', body: '## Rollout\n\nx', version: 5, status: 'in_review', specType: 'api' }
+      if (name === 'get_review') return { current: { id: 'r1', subjectVersion: 5, state: 'open' }, viewer: { canDecide: true } }
+      return {}
+    },
+  }
+  const o = new Orchestrator({ client, user: USER, rituals: [ritual], audit })
+  await o.handle('Start the mini review ritual', { modality: 'voice' })
+  assert.equal(events[0].type, 'start')
+  assert.equal(events[0].modality, 'voice')
+  assert.ok(events.some((e) => e.type === 'update' && e.id === 'run-1' && e.modality === 'voice'))
+})

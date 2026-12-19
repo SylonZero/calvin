@@ -324,3 +324,56 @@ test('migrateLegacyConfig copies an old config.json once and leaves the original
   assert.equal(fs.existsSync(configFile(otherDir)), false)
   ensureConfigFile(newDir)
 })
+
+test('SecretStore encrypts to the user-data folder and migratePlaintextSecrets moves keys out of config', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { SecretStore, migratePlaintextSecrets, secretRef, isSecretRef } = await import('../lib/secrets.mjs')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-secrets-test-'))
+  // Fake keychain cipher: reversible XOR so the stored file is not the plaintext.
+  const encrypt = (s) => Buffer.from(Buffer.from(s, 'utf8').map((b) => b ^ 0x5a))
+  const decrypt = (b) => Buffer.from(b.map((x) => x ^ 0x5a)).toString('utf8')
+  const store = new SecretStore({ dir: path.join(dir, 'secrets'), encrypt, decrypt, isAvailable: () => true })
+  assert.equal(store.available(), true)
+  const ref = store.set('codeplans.apiKey', 'cpk_secret_value')
+  assert.equal(ref, secretRef('codeplans.apiKey'))
+  assert.equal(isSecretRef(ref), true)
+  assert.equal(store.get('codeplans.apiKey'), 'cpk_secret_value')
+  const raw = fs.readFileSync(store.file('codeplans.apiKey'))
+  assert.equal(raw.toString('utf8').includes('cpk_secret_value'), false, 'stored ciphertext is not plaintext')
+  assert.deepEqual(store.names(), ['codeplans.apiKey'])
+
+  const config = { account: { url: 'http://localhost:4123', apiKey: 'cpk_plain' }, inference: { enabled: true, apiKey: 'sk-plain' } }
+  const res = migratePlaintextSecrets(config, store)
+  assert.deepEqual(res.moved.sort(), ['codeplans.apiKey', 'inference.apiKey'])
+  assert.equal(res.config.account.apiKey, undefined)
+  assert.equal(res.config.account.apiKeyRef, 'secret:codeplans.apiKey')
+  assert.equal(res.config.inference.apiKey, undefined)
+  assert.equal(res.config.inference.apiKeyRef, 'secret:inference.apiKey')
+  assert.equal(store.get('inference.apiKey'), 'sk-plain')
+
+  // Unavailable keychain: plaintext is left untouched rather than lost.
+  const locked = new SecretStore({ dir: path.join(dir, 'secrets-locked'), encrypt, decrypt, isAvailable: () => false })
+  const kept = migratePlaintextSecrets({ account: { apiKey: 'cpk_stays' } }, locked)
+  assert.equal(kept.config.account.apiKey, 'cpk_stays')
+  assert.deepEqual(kept.moved, [])
+})
+
+test('buildSidecarSpecs passes keychain secrets and the database path to the orchestrator', async () => {
+  const { buildSidecarSpecs } = await import('../lib/config.mjs')
+  const base = { nodePort: 4177, voicePort: 4180, account: { url: 'http://localhost:4123', mcpUrl: 'http://localhost:4123/api/mcp/voice/mcp', name: 'Alex', email: 'a@b.c' }, inference: { enabled: false, provider: 'bundled-mlx' } }
+  const specs = buildSidecarSpecs({
+    appRoot: '/repo/apps/desktop',
+    execPath: '/e',
+    config: base,
+    configFile: '/user/config.json',
+    env: {},
+    existsSync: () => false,
+    secrets: { codeplansApiKey: 'cpk_from_keychain', inferenceApiKey: '' },
+    dbPath: '/user/calvin.db',
+  })
+  assert.equal(specs.orchestrator.env.CODEPLANS_API_KEY, 'cpk_from_keychain')
+  assert.equal(specs.orchestrator.env.CALVIN_DB_PATH, '/user/calvin.db')
+  assert.equal(specs.orchestrator.env.CALVIN_SETTINGS_FILE, '/user/config.json')
+})

@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.28.1",
-  "description": "Calvin — voice-activated CodePlans assistant. NX monorepo: apps/calvin (product app), apps/calvin-harness (MVP test harness), apps/desktop (Electron shell for calvin), libs/ui, libs/domain, libs/infrastructure, services/voice.",
+  "description": "Calvin \u2014 voice-activated CodePlans assistant. NX monorepo: apps/calvin (product app), apps/calvin-harness (MVP test harness), apps/desktop (Electron shell for calvin), libs/ui, libs/domain, libs/infrastructure, services/voice.",
   "scripts": {
     "setup": "pnpm run setup:voice && pnpm run setup:desktop",
     "setup:voice": "bash tools/setup-voice.sh",
@@ -31,9 +31,15 @@
     "demo": "node tools/run-demo.mjs",
     "demo:dry": "node tools/run-demo.mjs --dry",
     "voice:check": "services/voice/.venv/bin/python services/voice/test_voice_e2e.py",
-    "eval:routing": "node tools/eval-routing.mjs"
+    "eval:routing": "node tools/eval-routing.mjs",
+    "db:generate": "drizzle-kit generate"
   },
   "devDependencies": {
+    "drizzle-kit": "^0.31.11",
     "nx": "^24.1.1"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "drizzle-orm": "^0.45.4"
   }
 }
