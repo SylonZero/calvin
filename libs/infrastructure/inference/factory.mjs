@@ -10,6 +10,7 @@
 import { DEFAULT_INFERENCE } from '../config/settings-store.mjs'
 import { BundledMlxProvider } from './bundled-mlx.mjs'
 import { OpenAiCompatibleProvider, providerLabel, resolveBaseUrl } from './openai-compatible.mjs'
+import { AnthropicProvider, OpenAiProvider, defaultTierFor, localityFor } from './cloud.mjs'
 
 export function bundledMlxUrl({ env = {}, voicePort = 4180 } = {}) {
   if (env.INFERENCE_URL) return String(env.INFERENCE_URL).replace(/\/$/, '')
@@ -25,6 +26,15 @@ export function createInferenceProvider(config = {}, { env = {}, voicePort = 418
   const cfg = { ...DEFAULT_INFERENCE, ...config }
   if (cfg.enabled !== true) return null
   const timeoutMs = Number(cfg.timeoutMs) > 0 ? Number(cfg.timeoutMs) : DEFAULT_INFERENCE.timeoutMs
+
+  if (cfg.provider === 'anthropic') {
+    if (!cfg.apiKey) return null
+    return new AnthropicProvider({ apiKey: cfg.apiKey, model: cfg.model || 'claude-sonnet-5-5', timeoutMs })
+  }
+  if (cfg.provider === 'openai') {
+    if (!cfg.apiKey) return null
+    return new OpenAiProvider({ apiKey: cfg.apiKey, model: cfg.model || 'gpt-5.2', timeoutMs })
+  }
 
   if (cfg.provider === 'openai-compatible') {
     const baseUrl = resolveBaseUrl({ preset: cfg.preset, baseUrl: cfg.baseUrl })
@@ -57,5 +67,10 @@ export function describeInference(config = {}) {
     baseUrl,
     timeoutMs: cfg.timeoutMs,
     label: providerLabel({ provider: cfg.provider, preset: cfg.preset }),
+    // Where the model runs and how much it leads: cloud providers are model-led
+    // and send project content off the machine; local models stay routed under ~30B.
+    locality: localityFor({ provider: cfg.provider }),
+    defaultTier: defaultTierFor({ provider: cfg.provider, model: cfg.model }),
+    tier: cfg.tier || defaultTierFor({ provider: cfg.provider, model: cfg.model }),
   }
 }

@@ -30,6 +30,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { CodePlansClient } from '../mcp-client.mjs'
 import { createInferenceProvider, describeInference } from '../inference/factory.mjs'
+import { defaultTierFor } from '../inference/cloud.mjs'
 import { acceptHumanizedSpeech, validateInferredRoute } from '../inference/policy.mjs'
 import { SettingsStore } from '../config/settings-store.mjs'
 import { KOKORO_VOICES, SPEED_DEFAULT, SPEED_MAX, SPEED_MIN, SUPPORTED_LANGUAGES, VALID_VOICE_IDS, voiceLabel } from '../config/voice-options.mjs'
@@ -284,7 +285,7 @@ export function createAppServer({
 
     if (req.method === 'PUT' && url.pathname === '/api/settings/inference') {
       const body = await readBody(req)
-      const provider = body.provider === 'openai-compatible' ? 'openai-compatible' : 'bundled-mlx'
+      const provider = ['openai-compatible', 'anthropic', 'openai'].includes(body.provider) ? body.provider : 'bundled-mlx'
       const presetRaw = typeof body.preset === 'string' ? body.preset.trim().toLowerCase() : ''
       const preset = provider === 'openai-compatible' && ['ollama', 'lmstudio', 'llamacpp', 'custom'].includes(presetRaw) ? presetRaw : null
       if (provider === 'openai-compatible' && !preset) {
@@ -302,14 +303,22 @@ export function createAppServer({
         baseUrl,
         apiKey: typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : null,
         timeoutMs: body.timeoutMs === undefined ? undefined : Number(body.timeoutMs),
+        // null = default tier for the provider/model; 'routed' | 'model-led' overrides it.
+        tier: body.tier === undefined ? undefined : body.tier === 'routed' || body.tier === 'model-led' ? body.tier : null,
       }
       // Keep the stored model when the client did not send one.
       if (patch.model === undefined) delete patch.model
       if (patch.timeoutMs === undefined || !Number.isFinite(patch.timeoutMs)) delete patch.timeoutMs
+      if (patch.tier === undefined) delete patch.tier
       store.updateInference(patch)
       // Apply immediately to existing sessions.
       const providerInstance = currentInferenceProvider()
-      for (const session of sessions.values()) session.orchestrator.inference = providerInstance
+      const inf = store.inference
+      const tier = inf.tier || defaultTierFor({ provider: inf.provider, model: inf.model })
+      for (const session of sessions.values()) {
+        session.orchestrator.inference = providerInstance
+        session.orchestrator.tier = tier
+      }
       return sendJson(res, 200, { ok: true, settings: store.redacted(), inference: describeInference(store.inference) })
     }
 
@@ -434,6 +443,12 @@ export function createAppServer({
       const sampleContext = { user: null, lens: 'developer', lenses: ['developer', 'code_owner', 'architect', 'eng_manager'], product: null, asset: null, focusReview: null, lastList: [], pendingConfirmation: false }
       const template = 'You have 2 items that need you and 1 plan in flight.'
       try {
+        // Cloud providers (model-led) do not expose the routed route/respond API:
+        // the sample test is a one-shot tool-less chat call.
+        if (typeof provider.chatWithTools === 'function' && typeof provider.route !== 'function') {
+          const res = await provider.chatWithTools({ messages: [{ role: 'user', content: sampleUtterance }], tools: [], maxTokens: 120 })
+          return sendJson(res, 200, { ok: true, model: provider.model, route: { ok: true, intent: 'model-led', confidence: 1, reason: 'model-led provider' }, speech: res.content || '', humanized: true })
+        }
         const route = await provider.route({ utterance: sampleUtterance, context: sampleContext })
         const checked = validateInferredRoute(route, { lenses: sampleContext.lenses })
         let speech = template
@@ -498,7 +513,9 @@ export function createAppServer({
       const sessionMcpUrl = DEMO_MODE ? MCP_URL : store.account.mcpUrl || MCP_URL
       const client = new CodePlansClient({ url: sessionMcpUrl, apiKey })
       const connectors = new ConnectorRegistry({ connectors: [createCodePlansRegistryConnector({ client, url: sessionMcpUrl })] })
-      const orchestrator = new Orchestrator({ client, user, inference: currentInferenceProvider(), rituals: RITUALS, audit, connectors })
+      const inf = store.inference
+      const tier = inf.tier || defaultTierFor({ provider: inf.provider, model: inf.model })
+      const orchestrator = new Orchestrator({ client, user, inference: currentInferenceProvider(), rituals: RITUALS, audit, connectors, tier })
       const sessionId = crypto.randomUUID()
       sessions.set(sessionId, { orchestrator, user, apiKey, createdAt: Date.now() })
       // Verify the key works before handing back the session.

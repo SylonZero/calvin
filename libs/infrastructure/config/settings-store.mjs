@@ -24,6 +24,7 @@ export const DEFAULT_INFERENCE = {
   baseUrl: null,
   apiKey: null,
   timeoutMs: 20000,
+  tier: null, // null = default tier for the provider/model (routed or model-led)
 }
 export const DEFAULT_VOICE = { voice: DEFAULT_KOKORO_VOICE, speed: 1.0, language: 'en' }
 export const DEFAULT_MCP_URL = 'http://localhost:4123/api/mcp/voice/mcp'
@@ -45,7 +46,7 @@ export function normalizeAccount(raw = {}) {
 
 export function normalizeInference(raw = {}) {
   const r = raw && typeof raw === 'object' ? raw : {}
-  const provider = r.provider === 'openai-compatible' ? 'openai-compatible' : 'bundled-mlx'
+  const provider = ['openai-compatible', 'anthropic', 'openai'].includes(r.provider) ? r.provider : 'bundled-mlx'
   const presetRaw = typeof r.preset === 'string' ? r.preset.trim().toLowerCase() : ''
   const preset = provider === 'openai-compatible' && ['ollama', 'lmstudio', 'llamacpp', 'custom'].includes(presetRaw) ? presetRaw : null
   const timeoutMs = Number(r.timeoutMs)
@@ -57,6 +58,7 @@ export function normalizeInference(raw = {}) {
     baseUrl: typeof r.baseUrl === 'string' && r.baseUrl.trim() ? r.baseUrl.trim().replace(/\/$/, '') : null,
     apiKey: typeof r.apiKey === 'string' && r.apiKey.trim() ? r.apiKey.trim() : null,
     timeoutMs: Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : DEFAULT_INFERENCE.timeoutMs,
+    tier: r.tier === 'routed' || r.tier === 'model-led' ? r.tier : null,
   }
 }
 
@@ -139,7 +141,9 @@ export class SettingsStore {
       preset: env.INFERENCE_PRESET,
       model: env.INFERENCE_MODEL || undefined,
       baseUrl: env.INFERENCE_BASE_URL || null,
+      apiKey: env.ANTHROPIC_API_KEY || env.OPENAI_API_KEY || env.INFERENCE_API_KEY || undefined,
       timeoutMs: env.INFERENCE_TIMEOUT_MS ? Number(env.INFERENCE_TIMEOUT_MS) : undefined,
+      tier: env.CALVIN_TIER || undefined,
     })
     // Stored inference wins (the settings file is the source of truth); an
     // explicit session override (desktop --inference) or a missing block uses env.

@@ -29,6 +29,8 @@ export function resolveBaseUrl({ preset = null, baseUrl = null } = {}) {
 }
 
 export function providerLabel({ provider = 'bundled-mlx', preset = null } = {}) {
+  if (provider === 'anthropic') return 'Claude (Anthropic)'
+  if (provider === 'openai') return 'OpenAI'
   if (provider !== 'openai-compatible') return 'Bundled MLX'
   return OPENAI_COMPATIBLE_PRESETS[preset]?.label || 'OpenAI-compatible'
 }

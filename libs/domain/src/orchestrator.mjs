@@ -4,9 +4,10 @@
  * call made along the way.
  */
 
-import { createContext, contextSummary, clearOffer, clearPending, createPendingOffer, setLens, setActiveProduct, setActiveAsset } from './context.mjs'
+import { createContext, contextSummary, clearOffer, clearPending, createPendingOffer, pendingIsExpired, setLens, setActiveProduct, setActiveAsset } from './context.mjs'
 import { parseIntent } from './intent-router.mjs'
 import { offersFor, suggestionsFor } from './suggestions.mjs'
+import { runModelLedTurn, describeProposal } from './model-led.mjs'
 import {
   NEVER_INFERRED,
   acceptHumanizedSpeech,
@@ -114,7 +115,7 @@ function previewResult(value) {
 }
 
 export class Orchestrator {
-  constructor({ client, user = null, context = null, inference = null, rituals = [], audit = null, connectors = null } = {}) {
+  constructor({ client, user = null, context = null, inference = null, rituals = [], audit = null, connectors = null, tier = 'routed' } = {}) {
     this.client = client
     this.ctx = context || createContext({ user })
     if (user && !this.ctx.user) this.ctx.user = user
@@ -129,6 +130,10 @@ export class Orchestrator {
     // Optional ConnectorRegistry: when present, every tool call goes through the
     // resolved connector's curated toolset and capability checks.
     this.connectors = connectors
+    // Conversation tier: 'routed' (deterministic router leads) or 'model-led'
+    // (the model runs a tool-calling loop over curated toolsets). Both emit the
+    // same turn contract and share the confirmation gate.
+    this.tier = tier === 'model-led' ? 'model-led' : 'routed'
   }
 
   #auditDecision(entry) {
@@ -206,6 +211,21 @@ export class Orchestrator {
     // A "yes" answered a pending offer: the router already resolved it to the
     // offered intent + args, and the offer is consumed.
     const viaOffer = Boolean(deterministic.viaOffer)
+
+    // --- Model-led tier: the model runs a tool-calling loop over the curated
+    // toolsets. Gate-owned turns (confirm/cancel/affirm/decline/reset/help/...)
+    // stay deterministic so the read-back gate is identical in both tiers.
+    const MODEL_LED_DELEGATED = new Set(['confirm', 'cancel', 'affirm', 'decline', 'decline_offer', 'reset', 'help', 'greeting', 'repeat', 'empty', 'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual'])
+    if (
+      this.tier === 'model-led' &&
+      this.connectors &&
+      typeof this.inference?.chatWithTools === 'function' &&
+      !MODEL_LED_DELEGATED.has(deterministic.intent) &&
+      !ctx.pendingConfirmation &&
+      !ctx.awaitingNote
+    ) {
+      return this.#modelLedHandle(utterance, { modality: turnModality, actionId: turnActionId, toolCalls, traced, deterministic })
+    }
 
     // A new, unrelated command discards a pending confirmation so an old
     // read-back can never be confirmed by an unrelated "yes" later.
@@ -485,6 +505,101 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * Model-led tier turn: tool-calling loop over the curated connector toolsets.
+   * Read tools run freely; write tools become proposals behind the same
+   * read-back and explicit-yes gate as the routed tier.
+   */
+  async #modelLedHandle(utterance, { modality, actionId, toolCalls, traced, deterministic }) {
+    const ctx = this.ctx
+    const tools = []
+    for (const kind of ['registry', 'code_host', 'harness']) {
+      for (const t of this.connectors.tools(kind, { projectId: ctx.projectId || null })) tools.push(t)
+    }
+    const history = (ctx.history || [])
+      .slice(-7, -1)
+      .map((h) => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: String(h.text || '').slice(0, 500) }))
+    let ack = null
+    let result
+    let error = null
+    try {
+      result = await runModelLedTurn({
+        provider: this.inference,
+        tools,
+        messages: [...history, { role: 'user', content: utterance }],
+        callTool: (name, args) => traced.callTool(name, args),
+        onAck: (text) => {
+          ack = text
+        },
+      })
+    } catch (err) {
+      error = err
+      result = { reply: '', actions: [], proposals: [] }
+    }
+    const actions = [
+      ...toolCalls.map((t) => ({ type: 'tool', name: t.name, ok: t.ok, durationMs: t.durationMs })),
+      ...result.proposals.map((p) => ({ type: 'proposal', name: p.tool, ok: true })),
+    ]
+    let speech = result.reply || (error ? `Sorry, the model failed: ${error?.message || error}` : "I'm not sure how to help with that yet.")
+    let card = null
+    let pending = false
+    if (result.proposals.length) {
+      const proposal = result.proposals[0]
+      const readback = describeProposal(proposal)
+      ctx.pendingConfirmation = {
+        kind: 'write_proposal',
+        proposal,
+        title: proposal.args?.title || proposal.args?.name || proposal.tool,
+        readback,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 120_000,
+      }
+      speech = `${readback} Say yes to confirm, or no to cancel.`
+      card = { type: 'confirm', kindLabel: 'Write read-back', title: proposal.tool, meta: 'proposal', decision: 'write', body: readback }
+      pending = true
+    }
+    ctx.lastIntent = { intent: 'model_led', args: {} }
+    ctx.history.push({ role: 'assistant', text: speech, modality, at: new Date().toISOString() })
+    const inferenceTrace = { model: this.inference?.model || null, tier: 'model-led', used: true, ack: ack || undefined, ...(error ? { error: error?.message || String(error) } : {}) }
+    const turn = {
+      utterance,
+      modality,
+      actionId: actionId || undefined,
+      intent: 'model_led',
+      reply: speech,
+      spoken: speech,
+      speech,
+      templateSpeech: null,
+      detail: speech,
+      card: card || { type: 'generic', kindLabel: 'Model-led', title: ctx.focusReview?.title || ctx.activeAsset?.name || ctx.activeProduct?.name || 'Calvin', meta: this.inference?.model || '', body: speech },
+      suggestions: suggestionsFor('my_work', ctx, {}),
+      offers: [],
+      actions,
+      toolCalls,
+      state: contextSummary(ctx),
+      pending,
+      inference: inferenceTrace,
+    }
+    return turn
+  }
+
+  /** Confirm a model-led write proposal: execute it now (and only now). */
+  async #confirmWriteProposal(deps) {
+    const ctx = this.ctx
+    const pending = ctx.pendingConfirmation
+    ctx.pendingConfirmation = null
+    if (!pending || pendingIsExpired(pending)) return { speech: 'That confirmation expired. Ask me again and I will read it back.' }
+    const proposal = pending.proposal
+    try {
+      await deps.callTool(proposal.tool, proposal.args || {})
+    } catch (err) {
+      return { speech: `Sorry, I couldn't complete that: ${err?.message || err}` }
+    }
+    const done = `Done. ${pending.readback}`
+    this.#auditDecision({ kind: 'registry_write', summary: done, targetRef: pending.title || proposal.tool, modality: this.ctx.history.filter((h) => h.role === 'user').at(-1)?.modality || 'text', readback: pending.readback, confirmedAt: new Date().toISOString() })
+    return { speech: done }
+  }
+
   async #dispatch(intent, deps, utterance) {
     const ctx = this.ctx
     const { callTool } = deps
@@ -519,6 +634,7 @@ export class Orchestrator {
         this.reset()
         return { speech: 'Started a fresh session. Nothing is active — say "what\'s on my plate" or "switch to" a product.' }
       case 'confirm':
+        if (ctx.pendingConfirmation?.kind === 'write_proposal') return this.#confirmWriteProposal(deps)
         return review.confirmPending(ctx, deps)
       case 'cancel':
         return review.cancelPending(ctx)
