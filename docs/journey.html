@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CodePlans voice assistant journey</title>
-<meta name="claude:search" content="A vertical timeline documenting the build of the CodePlans Voice Assistant: the design round, the MVP build, the Pipecat speech stack, the Electron desktop shell, local MLX inference, the design round for the NX monorepo and product expansion, the iteration-5 build that shipped the monorepo, account settings, inference providers and voice settings as releases v0.3.0–v0.6.0, the pnpm migration, desktop test-harness mode and grounded conversational inference routing that shipped v0.7.0, and the voice-endpoint wiring with the new mockup-based Jarvis UI that shipped v0.8.0, with token spend, tool calls, work items and commits for each phase. Read top to bottom. Build log, project journey, timeline.">
+<meta name="claude:search" content="A vertical timeline documenting the build of the CodePlans Voice Assistant: the design round, the MVP build, the Pipecat speech stack, the Electron desktop shell, local MLX inference, the design round for the NX monorepo and product expansion, the iteration-5 build that shipped the monorepo, account settings, inference providers and voice settings as releases v0.3.0–v0.6.0, the pnpm migration, desktop test-harness mode and grounded conversational inference routing that shipped v0.7.0, and the voice-endpoint wiring with the new mockup-based Jarvis UI that shipped v0.8.0, and the Calvin design round with the Gemma 4 12B baseline and the pending-offer fix, with token spend, tool calls, work items and commits for each phase. Read top to bottom. Build log, project journey, timeline.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -314,13 +314,13 @@
   <header class="hero">
     <p class="eyebrow">Build log · fireworks buildathon · 15–16 Dec 2026</p>
     <h1>CodePlans Voice Assistant, phase by phase</h1>
-    <p class="lede">From a design conversation to a merged Electron desktop app with optional on-device MLX inference, then the design round and the fast iteration-5 build that turned the single package into an NX monorepo with a real product app (<em>jarvis</em>), a test harness (<em>jarvis-mvp</em>) and shared UI, domain and infrastructure libraries — shipping account settings, pluggable local inference providers and voice settings as releases <strong>v0.3.0</strong> through <strong>v0.6.0</strong> — then a pnpm migration, a dev-only test-harness mode for the desktop shell, and grounded conversational inference routing shipped as <strong>v0.7.0</strong> after user feedback that the conversation felt wooden, then Jarvis wired to the CodePlans voice toolset endpoint with the new mockup UI shipped as <strong>v0.8.0</strong>: eleven phases of work recorded as CodePlans work items, tracked with per-phase token spend and tool calls, and shipped to GitHub as we went.</p>
-    <div class="kpis" role="list" aria-label="Totals across the ten phases">
-      <div class="kpi" role="listitem"><span class="v">11</span><span class="l">phases logged</span></div>
-      <div class="kpi" role="listitem"><span class="v">48</span><span class="l">CodePlans work items</span></div>
-      <div class="kpi" role="listitem"><span class="v">1,068</span><span class="l">tool calls</span></div>
-      <div class="kpi" role="listitem"><span class="v">536.6M</span><span class="l">tokens total (98.8% cache reads)</span></div>
-      <div class="kpi" role="listitem"><span class="v">134</span><span class="l">tests passing at the end (+18 Python)</span></div>
+    <p class="lede">From a design conversation to a merged Electron desktop app with optional on-device MLX inference, then the design round and the fast iteration-5 build that turned the single package into an NX monorepo with a real product app (<em>jarvis</em>), a test harness (<em>jarvis-mvp</em>) and shared UI, domain and infrastructure libraries — shipping account settings, pluggable local inference providers and voice settings as releases <strong>v0.3.0</strong> through <strong>v0.6.0</strong> — then a pnpm migration, a dev-only test-harness mode for the desktop shell, and grounded conversational inference routing shipped as <strong>v0.7.0</strong> after user feedback that the conversation felt wooden, then Jarvis wired to the CodePlans voice toolset endpoint with the new mockup UI shipped as <strong>v0.8.0</strong>, then the local baseline moved to <strong>Gemma 4 12B</strong>, the pending-offer fix that stopped a “yes” from re-running the last reply, and the design round that renames and reshapes the product as <strong>Calvin</strong>: twelve phases of work recorded as CodePlans work items, tracked with per-phase token spend and tool calls, and shipped to GitHub as we went.</p>
+    <div class="kpis" role="list" aria-label="Totals across the twelve phases">
+      <div class="kpi" role="listitem"><span class="v">12</span><span class="l">phases logged</span></div>
+      <div class="kpi" role="listitem"><span class="v">85</span><span class="l">CodePlans work items</span></div>
+      <div class="kpi" role="listitem"><span class="v">1,590</span><span class="l">tool calls</span></div>
+      <div class="kpi" role="listitem"><span class="v">826.6M</span><span class="l">tokens total (98.5% cache reads)</span></div>
+      <div class="kpi" role="listitem"><span class="v">163</span><span class="l">tests passing at the end (+20 Python)</span></div>
       <div class="kpi" role="listitem"><span class="v">8</span><span class="l">releases shipped: v0.1.0 → v0.8.0</span></div>
     </div>
     <nav class="jump" aria-label="Jump to a phase">
@@ -335,6 +335,7 @@
       <a href="#iter5">9 · Iteration 5</a>
       <a href="#routing">10 · Grounded routing</a>
       <a href="#voiceui">11 · Voice endpoint &amp; UI</a>
+      <a href="#calvin">12 · Calvin design round</a>
     </nav>
   </header>
 
@@ -349,13 +350,13 @@
       <span><i class="swatch output"></i> output</span>
     </div>
     <div class="bars">
-      <!-- max total = 147.05M (iteration 5) -->
+      <!-- max total = 290.04M (phase 12) -->
       <div class="bar-row">
         <div class="name">1 · Design &amp; decisions<small>19:26–19:46</small></div>
         <div class="bar-track" title="7.63M total">
-          <span class="seg fresh" style="width:0.12%"></span>
-          <span class="seg output" style="width:0.05%"></span>
-          <span class="seg cache" style="width:5.02%"></span>
+          <span class="seg fresh" style="width:0.06%"></span>
+          <span class="seg output" style="width:0.03%"></span>
+          <span class="seg cache" style="width:2.54%"></span>
         </div>
         <div class="val">7.63M</div>
         <div class="bar-sub">fresh 179.2K · output 76.8K · cache read 7.38M</div>
@@ -363,9 +364,9 @@
       <div class="bar-row">
         <div class="name">2 · Iteration 1 — MVP build<small>19:46–19:53</small></div>
         <div class="bar-track" title="29.22M total">
-          <span class="seg fresh" style="width:0.29%"></span>
-          <span class="seg output" style="width:0.15%"></span>
-          <span class="seg cache" style="width:19.44%"></span>
+          <span class="seg fresh" style="width:0.14%"></span>
+          <span class="seg output" style="width:0.07%"></span>
+          <span class="seg cache" style="width:9.85%"></span>
         </div>
         <div class="val">29.22M</div>
         <div class="bar-sub">fresh 420.5K · output 216.7K · cache read 28.58M</div>
@@ -373,9 +374,9 @@
       <div class="bar-row">
         <div class="name">3 · Iteration 2 — Pipecat speech stack<small>20:48–21:09</small></div>
         <div class="bar-track" title="48.26M total">
-          <span class="seg fresh" style="width:0.18%"></span>
-          <span class="seg output" style="width:0.08%"></span>
-          <span class="seg cache" style="width:32.56%"></span>
+          <span class="seg fresh" style="width:0.09%"></span>
+          <span class="seg output" style="width:0.04%"></span>
+          <span class="seg cache" style="width:16.51%"></span>
         </div>
         <div class="val">48.26M</div>
         <div class="bar-sub">fresh 260.8K · output 117.6K · cache read 47.88M</div>
@@ -383,9 +384,9 @@
       <div class="bar-row">
         <div class="name">4 · Repo &amp; plan close-out<small>21:20–21:36</small></div>
         <div class="bar-track" title="27.71M total">
-          <span class="seg fresh" style="width:0.08%"></span>
-          <span class="seg output" style="width:0.04%"></span>
-          <span class="seg cache" style="width:18.72%"></span>
+          <span class="seg fresh" style="width:0.04%"></span>
+          <span class="seg output" style="width:0.02%"></span>
+          <span class="seg cache" style="width:9.49%"></span>
         </div>
         <div class="val">27.71M</div>
         <div class="bar-sub">fresh 121.7K · output 65.8K · cache read 27.53M</div>
@@ -393,9 +394,9 @@
       <div class="bar-row">
         <div class="name">5 · Iteration 3 — Desktop shell<small>21:36–21:47</small></div>
         <div class="bar-track" title="49.25M total">
-          <span class="seg fresh" style="width:0.20%"></span>
-          <span class="seg output" style="width:0.12%"></span>
-          <span class="seg cache" style="width:33.17%"></span>
+          <span class="seg fresh" style="width:0.1%"></span>
+          <span class="seg output" style="width:0.06%"></span>
+          <span class="seg cache" style="width:16.81%"></span>
         </div>
         <div class="val">49.25M</div>
         <div class="bar-sub">fresh 301.1K · output 175.1K · cache read 48.77M</div>
@@ -403,9 +404,9 @@
       <div class="bar-row">
         <div class="name">6 · Merge, shortcuts &amp; docs<small>22:20–22:33</small></div>
         <div class="bar-track" title="22.68M total">
-          <span class="seg fresh" style="width:0.04%"></span>
-          <span class="seg output" style="width:0.03%"></span>
-          <span class="seg cache" style="width:15.36%"></span>
+          <span class="seg fresh" style="width:0.02%"></span>
+          <span class="seg output" style="width:0.01%"></span>
+          <span class="seg cache" style="width:7.79%"></span>
         </div>
         <div class="val">22.68M</div>
         <div class="bar-sub">fresh 52.9K · output 42.3K · cache read 22.58M</div>
@@ -413,9 +414,9 @@
       <div class="bar-row">
         <div class="name">7 · Iteration 4 — Local inference<small>23:35–23:48</small></div>
         <div class="bar-track" title="106.86M total">
-          <span class="seg fresh" style="width:0.29%"></span>
-          <span class="seg output" style="width:0.17%"></span>
-          <span class="seg cache" style="width:72.21%"></span>
+          <span class="seg fresh" style="width:0.15%"></span>
+          <span class="seg output" style="width:0.09%"></span>
+          <span class="seg cache" style="width:36.61%"></span>
         </div>
         <div class="val">106.86M</div>
         <div class="bar-sub">fresh 427.9K · output 252.1K · cache read 106.18M</div>
@@ -423,9 +424,9 @@
       <div class="bar-row">
         <div class="name">8 · Design round — monorepo<small>04:11–05:27 (16 Dec)</small></div>
         <div class="bar-track" title="21.93M total">
-          <span class="seg fresh" style="width:0.53%"></span>
-          <span class="seg output" style="width:0.17%"></span>
-          <span class="seg cache" style="width:14.21%"></span>
+          <span class="seg fresh" style="width:0.27%"></span>
+          <span class="seg output" style="width:0.08%"></span>
+          <span class="seg cache" style="width:7.21%"></span>
         </div>
         <div class="val">21.93M</div>
         <div class="bar-sub">fresh 785.6K · output 243.8K · cache read 20.90M</div>
@@ -433,9 +434,9 @@
       <div class="bar-row">
         <div class="name">9 · Iteration 5 — Monorepo &amp; expansion<small>06:00–06:11 (16 Dec)</small></div>
         <div class="bar-track" title="147.05M total">
-          <span class="seg fresh" style="width:0.72%"></span>
-          <span class="seg output" style="width:0.32%"></span>
-          <span class="seg cache" style="width:98.97%"></span>
+          <span class="seg fresh" style="width:0.36%"></span>
+          <span class="seg output" style="width:0.16%"></span>
+          <span class="seg cache" style="width:50.18%"></span>
         </div>
         <div class="val">147.05M</div>
         <div class="bar-sub">fresh 1055.5K · output 465.2K · cache read 145.53M</div>
@@ -443,9 +444,9 @@
       <div class="bar-row">
         <div class="name">10 · Grounded routing (v0.7.0)<small>23:05–23:12 (16 Dec)</small></div>
         <div class="bar-track" title="35.08M total">
-          <span class="seg fresh" style="width:0.43%"></span>
-          <span class="seg output" style="width:0.12%"></span>
-          <span class="seg cache" style="width:23.31%"></span>
+          <span class="seg fresh" style="width:0.22%"></span>
+          <span class="seg output" style="width:0.06%"></span>
+          <span class="seg cache" style="width:11.82%"></span>
         </div>
         <div class="val">35.08M</div>
         <div class="bar-sub">fresh 633.6K · output 176.3K · cache read 34.27M</div>
@@ -453,15 +454,25 @@
       <div class="bar-row">
         <div class="name">11 · Voice endpoint &amp; Jarvis UI (v0.8.0)<small>00:52–01:02 (17 Dec)</small></div>
         <div class="bar-track" title="40.93M total">
-          <span class="seg fresh" style="width:0.12%"></span>
-          <span class="seg output" style="width:0.08%"></span>
-          <span class="seg cache" style="width:27.63%"></span>
+          <span class="seg fresh" style="width:0.06%"></span>
+          <span class="seg output" style="width:0.04%"></span>
+          <span class="seg cache" style="width:14.01%"></span>
         </div>
         <div class="val">40.93M</div>
         <div class="bar-sub">fresh 177.3K · output 113.6K · cache read 40.64M</div>
       </div>
+      <div class="bar-row">
+        <div class="name">12 · Calvin design round, 12B baseline &amp; pending offers<small>01:02 (17 Dec) – 20:15 (19 Dec)</small></div>
+        <div class="bar-track" title="290.04M total">
+          <span class="seg fresh" style="width:1.77%"></span>
+          <span class="seg output" style="width:0.27%"></span>
+          <span class="seg cache" style="width:97.96%"></span>
+        </div>
+        <div class="val">290.04M</div>
+        <div class="bar-sub">fresh 5.14M · output 785.1K · cache read 284.12M</div>
+      </div>
     </div>
-    <p class="chart-note">Totals come from the assistant-message <code>usage</code> blocks in the Claude Code session transcript, grouped by each phase’s UTC window. Cache reads dominate the total (530.2M of 536.6M) and cost far less than fresh input; fresh input across all eleven phases was 4.42M and output 1.95M.</p>
+    <p class="chart-note">Totals come from the assistant-message <code>usage</code> blocks in the Claude Code session transcript, grouped by each phase’s UTC window. Cache reads dominate the total (814.3M of 826.6M) and cost far less than fresh input; fresh input across all twelve phases was 9.56M and output 2.73M.</p>
   </section>
 
   <div class="section-head">
@@ -823,6 +834,42 @@
           </div>
         </article>
       </li>
+
+      <!-- 12. CALVIN DESIGN ROUND, 12B BASELINE, PENDING OFFERS -->
+      <li class="phase is-feedback" id="calvin">
+        <div class="marker" aria-hidden="true">12</div>
+        <article class="card">
+          <div class="phase-head">
+            <h3>Calvin design round, Gemma 4 12B baseline &amp; pending offers</h3>
+            <span class="when"><strong>01:02 UTC 17 Dec – 20:15 UTC 19 Dec</strong></span>
+          </div>
+          <p class="summary">After v0.8.0 the user tested the assistant live, asked to move the local model baseline up to Gemma 4 12B, reported that a “Yes” after an offer re-ran the previous reply, and then asked to generalize the assistant as <strong>Calvin</strong> — a beginner’s guide to planning, harnesses and design records. Two fixes shipped and a full design round landed in CodePlans for review.</p>
+          <ul class="bullets">
+            <li><strong>Local inference baseline → Gemma 4 12B</strong> (<code>mlx-community/gemma-4-12B-it-OptiQ-4bit</code>, ~9 GB): harness, <code>dev:inference</code> and curated model lists default to 12B with E2B kept as the fast option; default inference timeout raised 12 s → 20 s because 12B route calls take ~13 s on a 24 GB M4 Pro; the older E2B weights were removed from the HF cache (PR #18, merge <code>c7c4208</code>).</li>
+            <li><strong>Pending offers</strong> (PR #19, merge <code>aca0d75</code>): cause confirmed in code — the reply humanizer could end with a suggestion phrased as an offer that was never stored, so a bare “Yes” routed to <code>unknown</code> and the inference router re-ran <code>review_queue</code>. Fix: the closing offer is stored as the intent + args a “yes” runs (120 s TTL); offers never mutate (approval offers go through the read-back and a second yes); the closing yes/no question is built deterministically and model-written questions are stripped; suggestions have user-voice and assistant-voice forms and only the offer reaches the reply prompt; bare yes/no with nothing pending is gate-owned and asks a clarifying question; repeat guard for the same intent + args twice in a row.</li>
+            <li><strong>Routing eval:</strong> 51 golden cases (new <code>offers</code> category: yes/no after an offer, yes with nothing pending, yes while a decision is pending, “the second one instead”, approval offer) — <strong>51/51 intent and args (100%)</strong> on Gemma 4 12B at ~13.7 s median (E2B ~1.05 s). Two deterministic gaps found and fixed: “waiting for me” → <code>my_work</code>, “read that again” → <code>repeat</code>.</li>
+            <li><strong>Calvin design round:</strong> the product was renamed to Calvin (after Susan Calvin) in CodePlans, four assets renamed (Calvin App, Calvin Test Harness, Conversation Engine, CodePlans Registry Connector), six new assets added (Local Database, Connector Framework, Model Providers, GitHub Code Host Connector, Claude Code Harness Connector, Local CodePlans Runtime) and ten dependency edges; nine specs and ten draft code plans with tasks (rename → conversation engine → local database → connectors → model providers &amp; model-led tier → Claude Code harness → GitHub → registry writes &amp; gate → beginner wizard &amp; local CodePlans → beginner rituals, ending in v1.0.0) recorded for review, with open questions.</li>
+            <li><strong>Research that shaped the specs:</strong> Claude Code Agent SDK / headless <code>stream-json</code>, sessions, <code>--resume</code> and hooks (docs checked; third-party products must use API-key auth, no claude.ai login); SQLite driver check — <code>node:sqlite</code> works in Electron 45.7 (Node 24.24) and Drizzle supports it via <code>drizzle-orm/node-sqlite</code> in 1.0 RC, while stable 0.45.4 needs <code>better-sqlite3</code> or <code>sqlite-proxy</code>.</li>
+            <li><strong>Verification &amp; close-out:</strong> 163 JS tests across 6 projects, 20 Python checks, boundary lint clean, routing eval 51/51; PRs #18 and #19 merged; no new release (v0.8.0 remains latest); roadmap rewritten as <code>docs/calvin-roadmap.md</code> and this journey updated.</li>
+          </ul>
+          <div class="chips" aria-label="Key tools used in this phase">
+            <span class="chip">Bash ×190</span><span class="chip">create_spec ×9</span><span class="chip">create_code_plan ×10</span><span class="chip">create_task ×51</span><span class="chip">create_asset ×6</span><span class="chip">add_asset_dependency ×10</span>
+          </div>
+          <div class="metrics">
+            <div class="metric"><span class="m-v">290.04M</span><span class="m-l">tokens</span><span class="m-s">5.14M fresh · 785.1K out</span></div>
+            <div class="metric"><span class="m-v">522</span><span class="m-l">tool calls</span><span class="m-s">815 assistant turns</span></div>
+            <div class="metric"><span class="m-v">2 PRs</span><span class="m-l">merged</span><span class="m-s">PR #18 12B baseline · PR #19 pending offers</span></div>
+            <div class="metric"><span class="m-v">19 plans</span><span class="m-l">code plans in CodePlans</span><span class="m-s">17 specs · 15 assets · 85 work items</span></div>
+          </div>
+          <div class="links">
+            <a href="https://github.com/SylonZero/codeplans-voice-assistant/pull/18" target="_blank" rel="noopener">PR #18</a>
+            <a href="https://github.com/SylonZero/codeplans-voice-assistant/commit/c7c4208" target="_blank" rel="noopener">merge c7c4208</a>
+            <a href="https://github.com/SylonZero/codeplans-voice-assistant/pull/19" target="_blank" rel="noopener">PR #19</a>
+            <a href="https://github.com/SylonZero/codeplans-voice-assistant/commit/aca0d75" target="_blank" rel="noopener">merge aca0d75</a>
+            <span style="color:var(--muted)">Calvin specs and plans · docs/calvin-roadmap.md</span>
+          </div>
+        </article>
+      </li>
     </ol>
   </section>
 
@@ -830,26 +877,29 @@
     <div class="panel">
       <h2>Where it stands</h2>
       <ul>
-        <li>An NX monorepo on <code>main</code> with a real product app (<strong>jarvis</strong>), the MVP test harness (<strong>jarvis-mvp</strong>), the Electron desktop shell wrapping jarvis only, shared <code>libs/ui</code> / <code>libs/domain</code> / <code>libs/infrastructure</code>, and the Pipecat speech service in <code>services/voice</code>.</li>
-        <li>Eight specs (all active), nine code plans (eight completed; <em>Final packaging work for the desktop app</em> active with one task), nine assets, 47 resolved work items (plus one open follow-up work item for review), 32 design notes, 44 commits.</li>
+        <li>An NX monorepo on <code>main</code> with the product app, the test harness, the Electron desktop shell wrapping the product app only, shared <code>libs/ui</code> / <code>libs/domain</code> / <code>libs/infrastructure</code>, and the Pipecat speech service in <code>services/voice</code> — now being renamed and reshaped as <strong>Calvin</strong>.</li>
+        <li>Seventeen specs, nineteen code plans (eight completed, one active packaging plan, ten new draft Calvin plans with tasks), fifteen assets (four renamed, six new), ten new dependency edges, 85 work items (82 resolved; two open: the 8-refinement follow-up and the CodePlans release prerequisite), 32 design notes, 58 commits.</li>
         <li>Eight releases shipped in CodePlans: <strong>v0.1.0</strong> (MVP + desktop), <strong>v0.2.0</strong> (local MLX inference), <strong>v0.3.0</strong> (monorepo), <strong>v0.4.0</strong> (account settings + wizard), <strong>v0.5.0</strong> (inference providers), <strong>v0.6.0</strong> (voice &amp; language settings), <strong>v0.7.0</strong> (grounded conversational inference routing), <strong>v0.8.0</strong> (voice endpoint, new tools &amp; Jarvis UI); repo on <a href="https://github.com/SylonZero/codeplans-voice-assistant" target="_blank" rel="noopener">GitHub</a>.</li>
-        <li>Jarvis now connects through the CodePlans voice toolset endpoint (diff, section reads, deferral, voice-channel decisions, speakable headlines), renders the new mockup interface (state ring, conversation cards, captions, Up next panel), and — with inference on — routes paraphrases and follow-ups through grounded context (clarify, repeat, propose a gated decision): 134 JS tests, 18 Python checks and a clean boundary lint.</li>
-        <li><strong>Harness run &amp; routing eval (17 Dec):</strong> desktop harness restarted with the voice endpoint and bundled MLX <code>gemma-4-e2b-it-4bit</code> (orchestrator :4177 healthy, speech service :4180 healthy). First eval run over 27 cases scored 77.8% intent / 63.0% args — that exposed real routing issues (“the first one” read as the last item, “add a comment” as changes requested, vague asks drifting to <code>my_work</code>/<code>needs_you</code>/<code>panel</code>). Fixed by passing the deterministic guess into the router context, making the deterministic prior a shared policy (broad generic intents never override a specific deterministic match; <code>read_item</code> ordinals are kept; different-intent overrides need 0.9), deterministic greeting and comment-with-note, and tighter disambiguation rules in the prompt. The expanded eval (39 cases, per-category breakdown and latency stats) now scores <strong>100% intent accuracy (39/39)</strong> and <strong>100% args accuracy (39/39)</strong> at <strong>~1,080 ms median latency</strong> (6.0 s first cold call). Keep watching: it is a small golden set — real speech and new phrasings will still need coverage.</li>
+        <li><strong>Local inference baseline (PR #18):</strong> Gemma 4 12B OptiQ 4-bit (~9 GB) is the harness default; inference timeout raised to 20 s; E2B cache removed. 12B routing is as accurate as E2B but ~13× slower (median 13.7 s vs 1.05 s) on this 24 GB M4 Pro.</li>
+        <li><strong>Pending offers (PR #19):</strong> the closing yes/no question is deterministic and stored with the intent + args a “yes” runs; offers never mutate; bare yes/no asks a clarifying question; repeat guard in place. 163 JS tests, 20 Python checks, clean boundary lint.</li>
+        <li><strong>Routing eval (19 Dec):</strong> 51 golden cases including a new <code>offers</code> category — <strong>100% intent (51/51)</strong> and <strong>100% args (51/51)</strong> on Gemma 4 12B at <strong>~13.7 s median</strong> (13.5 s first call, model already loaded). Keep watching: it is a small golden set and 12B latency is the open UX question; a two-tier design (small model routes, larger model summarizes) is part of the Calvin plan.</li>
+        <li><strong>Calvin design round (in CodePlans for review):</strong> nine specs and ten draft plans — rename to Calvin, one conversation engine (voice/typing/cards), local SQLite database + keychain secrets, connector model (registry, code host, harness), Claude/OpenAI providers and the model-led tier, Claude Code harness (read-only then hand-off), GitHub code host, registry writes and the universal confirmation gate, beginner wizard + local CodePlans runtime, beginner rituals — ending in a clean-machine walkthrough and v1.0.0. See <code>docs/calvin-roadmap.md</code> for the plan map and open questions.</li>
       </ul>
     </div>
     <div class="panel">
       <h2>Next up</h2>
       <ul>
-        <li>User testing of Jarvis iteration 5 and the grounded routing (Settings, first-run wizard, inference providers, voice preview, paraphrase routing, <code>pnpm eval:routing</code>) — run <code>pnpm install</code> once, then <code>pnpm dev:jarvis</code> or <code>pnpm desktop</code> (or <code>pnpm desktop:harness</code> for the test harness in the desktop shell).</li>
-        <li>Bundle the Python speech service with PyInstaller so the packaged app has voice out of the box (active plan <em>Final packaging work for the desktop app</em>; open work item <code>b5b5c4c0</code>).</li>
-        <li>Recording the demo video remains deferred to a later release; the demo script stays as the acceptance test for the jarvis-mvp harness.</li>
+        <li>Review the Calvin design round (specs, plans, assets and edges in CodePlans; open questions in <code>docs/calvin-roadmap.md</code>) and answer the open questions — repo name, CodePlans release version, local CodePlans distribution, SQLite driver, harness auth, tier defaults, write keys, model-led eval mode, project assets, old data.</li>
+        <li>Cut the prerequisite CodePlans release that includes the voice endpoint (PR #136 is merged to master; latest tag is still v0.7.15; work item <code>e1b77503</code>).</li>
+        <li>Then build one plan at a time: plan 1 rename to Calvin (branch, PR, release v0.9.0) through plan 10 (v1.0.0), each with tests, boundary lint, the routing eval at 100%, a model-led eval, design notes and a release.</li>
+        <li>Bundle the Python speech service with PyInstaller so the packaged app has voice out of the box (active plan <em>Final packaging work for the desktop app</em>; open work item <code>b5b5c4c0</code>) — a prerequisite for the “once by voice” walkthrough.</li>
       </ul>
     </div>
   </section>
 
   <footer>
-    <p>Sources: CodePlans fireworks instance — 48 work items, 8 specs, 9 code plans, 9 assets, 32 design notes, 8 shipped releases; Claude Code session transcript usage blocks for token and tool-call counts; git history on <a href="https://github.com/SylonZero/codeplans-voice-assistant" target="_blank" rel="noopener">github.com/SylonZero/codeplans-voice-assistant</a>.</p>
-    <p>Times are UTC on 15–16 Dec 2026. Phase windows follow the CodePlans timestamps; idle gaps between phases were user testing and review.</p>
+    <p>Sources: CodePlans fireworks instance — 85 work items, 17 specs, 19 code plans, 15 assets, 32 design notes, 8 shipped releases; Claude Code session transcript usage blocks for token and tool-call counts; git history on <a href="https://github.com/SylonZero/codeplans-voice-assistant" target="_blank" rel="noopener">github.com/SylonZero/codeplans-voice-assistant</a>.</p>
+    <p>Times are UTC on 15–19 Dec 2026. Phase windows follow the CodePlans timestamps; idle gaps between phases were user testing and review.</p>
   </footer>
 </main>
 </body>
