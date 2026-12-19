@@ -88,8 +88,8 @@ Each plan is its own branch, PR, tests + eval, design notes, release and journey
 
 ## Open items
 
-- **Pin the CodePlans v0.7.16 standalone tarball** URL and SHA-256 in `CODE_PLANS_RELEASE` and wire the bootstrap handler (account/key/first product) for the local runtime; until then the wizard's local path returns a clear "not configured" message.
-- **CodePlans `author` scope** in `lib/mcp/tool-scopes.ts` (work item `d1180bfe`) — create/update only, enforced server-side; plan 8 already uses the write tools on `/api/mcp/mcp`.
+- **Pin the CodePlans standalone tarball** URL and SHA-256 in `CODE_PLANS_RELEASE` and wire the bootstrap handler (account/key/first product) for the local runtime; the GitHub release v0.7.16 has no binary assets yet and v0.7.17/v0.7.18 are repo tags, so a published artifact is still needed. Until then the wizard's local path returns a clear "not configured" message.
+- **CodePlans `author` scope — shipped** (CodePlans v0.7.18, PRs #138/#140, work item `d1180bfe` resolved): author keys read everything and create/edit specs, assets, plans, tasks, work items, comments, reviews and design notes; they cannot decide/approve reviews, delete, archive, restore, activate, complete, supersede, move or manage releases. Calvin therefore uses **two keys**: the review/write key on `/api/mcp/voice/mcp` (reads + review decisions) and an author-scoped key on `/api/mcp/mcp` for writes (`CODEPLANS_WRITE_API_KEY`). Local dev author keys for the seeded users live in `codeplans-local/local-author-keys.json`.
 - **PyInstaller voice bundling** (work item `b5b5c4c0`, plan 7888b900) so the packaged app has voice out of the box.
 - **Model-led eval live run**: `pnpm eval:model-led --live` / `--record` against Claude or OpenAI (needs a key) to confirm the ~30B tier threshold; the routing eval on Gemma 4 12B already passes 51/51.
 - **Token-level reply streaming** for model-led turns (acknowledgement streaming is in place).
