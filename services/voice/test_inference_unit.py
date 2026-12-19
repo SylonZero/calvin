@@ -160,9 +160,10 @@ class Gemma4ChannelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             clean_spoken_text("<|channel>thought\nstill thinking, no answer yet")
 
-    def test_gemma4_e2b_is_curated(self):
+    def test_gemma4_variants_are_curated(self):
         import inference
 
+        self.assertIn("mlx-community/gemma-4-12B-it-OptiQ-4bit", inference.CURATED_MODELS)
         self.assertIn("mlx-community/gemma-4-e2b-it-4bit", inference.CURATED_MODELS)
 
 

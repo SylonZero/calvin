@@ -114,7 +114,7 @@ test('buildSidecarSpecs passes inference env to both sidecars when enabled', () 
   assert.equal(on.orchestrator.env.INFERENCE_PROVIDER, 'bundled-mlx')
   assert.equal(on.orchestrator.env.INFERENCE_URL, 'http://127.0.0.1:4180')
   assert.equal(on.orchestrator.env.INFERENCE_MODEL, 'mlx-community/Qwen2.5-3B-Instruct-4bit')
-  assert.equal(on.orchestrator.env.INFERENCE_TIMEOUT_MS, '12000')
+  assert.equal(on.orchestrator.env.INFERENCE_TIMEOUT_MS, '20000')
   assert.equal(on.voice.env.LOCAL_INFERENCE, '1')
   assert.equal(on.voice.env.INFERENCE_MODEL, 'mlx-community/Qwen2.5-3B-Instruct-4bit')
 
@@ -288,9 +288,9 @@ test('harness mode spawns jarvis-mvp in dev and is ignored when packaged', () =>
   assert.equal(packaged.harness, false, 'harness mode is dev-only')
 })
 
-test('harness mode defaults inference to the Gemma 4 E2B model unless overridden', async () => {
+test('harness mode defaults inference to the Gemma 4 12B model unless overridden', async () => {
   const { HARNESS_DEFAULT_MODEL, harnessInferenceModel } = await import('../lib/config.mjs')
-  assert.equal(HARNESS_DEFAULT_MODEL, 'mlx-community/gemma-4-e2b-it-4bit')
+  assert.equal(HARNESS_DEFAULT_MODEL, 'mlx-community/gemma-4-12B-it-OptiQ-4bit')
   assert.equal(harnessInferenceModel({ model: DEFAULT_INFERENCE.model, env: {} }), HARNESS_DEFAULT_MODEL)
   assert.equal(harnessInferenceModel({ model: null, env: {} }), HARNESS_DEFAULT_MODEL)
   assert.equal(harnessInferenceModel({ model: 'mlx-community/Qwen2.5-7B-Instruct-4bit', env: {} }), 'mlx-community/Qwen2.5-7B-Instruct-4bit')

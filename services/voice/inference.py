@@ -28,6 +28,7 @@ CURATED_MODELS = [
     "mlx-community/Qwen2.5-3B-Instruct-4bit",
     "mlx-community/Qwen2.5-7B-Instruct-4bit",
     "mlx-community/gemma-2-9b-it-4bit",
+    "mlx-community/gemma-4-12B-it-OptiQ-4bit",
     "mlx-community/gemma-4-e2b-it-4bit",
 ]
 
