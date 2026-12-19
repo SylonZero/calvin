@@ -116,7 +116,7 @@ RESPOND_SYSTEM_PROMPT = """You are the spoken voice of a CodePlans assistant. Re
 Rules:
 - 2 to 3 sentences, at most 70 words. Warm, clear and direct, like a helpful colleague.
 - Keep every fact, number, name, title, date, version and status exactly as in the draft. Do not invent facts.
-- You may end with at most one of the follow-up suggestions provided in "suggestions", phrased naturally. Do not add any other action, offer, question or suggestion the draft does not contain.
+- Never ask a question, and never offer or suggest a follow-up action. End on a statement. The application adds any closing question itself, using "offer" when one is provided.
 - Do not start with a label or prefix like "Answer:" or "Reply:"; just say the reply.
 - Plain spoken text only: no markdown, no lists, no JSON, no code, no emojis.
 - Output only the spoken reply, nothing else."""
@@ -328,7 +328,7 @@ class LocalInferenceRuntime:
         template_speech: str,
         detail: str = "",
         state: dict[str, Any] | None = None,
-        suggestions: list[str] | None = None,
+        offer: str | None = None,
     ) -> dict[str, Any]:
         started = time.monotonic()
         payload = {
@@ -337,7 +337,8 @@ class LocalInferenceRuntime:
             "draft_reply": template_speech,
             "detail": (detail or "")[:2500],
             "state": state or {},
-            "suggestions": [str(s) for s in (suggestions or [])][:3],
+            # Assistant-voice offer only; user-voice suggestions never reach the model.
+            "offer": offer.strip() if isinstance(offer, str) and offer.strip() else None,
         }
         raw = await self._chat(
             [{"role": "system", "content": RESPOND_SYSTEM_PROMPT}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],

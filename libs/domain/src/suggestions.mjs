@@ -1,94 +1,155 @@
 /**
  * Deterministic follow-up suggestions for the spoken reply.
  *
- * The reply humanizer may end with at most one of these, phrased naturally.
- * They are derived from the intent and session state so the model never has to
- * invent an available action.
+ * Every follow-up has two forms:
+ *   - `say`   — the user-voice phrase shown in the "You could say" panel
+ *               ("tell me about the first one")
+ *   - `offer` — the assistant-voice yes/no question used when the reply ends
+ *               with an offer ("Want me to go through the first one?")
+ *
+ * An offer also carries the intent + args a "yes" will run, so the model never
+ * has to invent an available action or write the closing question. The
+ * user-voice form is never sent to the reply model.
  */
 
-export function suggestionsFor(intent, ctx = {}, _out = {}) {
+/** Intents that change something; accepting their offer goes through the read-back gate. */
+export const MUTATING_INTENTS = new Set(['decide', 'propose_decision', 'defer_item', 'confirm', 'provide_note'])
+
+/** Structured follow-up entries for the intent and session state. */
+export function suggestionEntries(intent, ctx = {}, _out = {}) {
   const list = []
-  const add = (...items) => {
-    for (const item of items) {
-      if (item && !list.includes(item) && list.length < 3) list.push(item)
-    }
+  const add = (say, offer, nextIntent, args = {}) => {
+    if (!say || list.length >= 3 || list.some((e) => e.say === say)) return
+    list.push({
+      say,
+      offer: offer || null,
+      intent: nextIntent || null,
+      args: { ...args },
+      mutating: MUTATING_INTENTS.has(nextIntent),
+    })
   }
+  const hasList = Boolean(ctx.lastList?.items?.length)
   const focus = ctx.focusReview
   const canDecide = Boolean(focus && (focus.canDecide || focus.canRatify))
+
   // A running ritual drives the suggestions: the current step's prompt first.
+  // Its menu is already pending in ritual state (choices), so it carries no
+  // yes/no offer — "the first one" is handled by the router directly.
   if (ctx.ritual && !ctx.ritual.completed) {
     const step = ctx.ritual.steps?.[ctx.ritual.stepIndex]
     const choices = ctx.ritual.choices || []
     if (choices.length) {
-      for (const c of choices.slice(0, 3)) add(c.utterance)
-      add('stop the ritual')
+      for (const c of choices.slice(0, 3)) add(c.utterance, null, null)
+      add('stop the ritual', null, null)
       return list
     }
-    if (step?.prompt || step?.say) add(step.prompt || step.say)
-    add('next step', 'stop the ritual')
+    if (step?.prompt || step?.say) add(step.prompt || step.say, null, null)
+    add('next step', null, null)
+    add('stop the ritual', null, null)
     return list
   }
 
   switch (intent) {
     case 'my_work':
     case 'needs_you':
-      add('tell me about the first one', "what's in flight")
+      if (hasList) add('tell me about the first one', 'Want me to go through the first one?', 'read_item', { index: 0 })
+      add("what's in flight", 'Want to hear what is in flight?', 'in_flight')
       break
     case 'in_flight':
-      add('what needs me', "what's on my plate")
+      add('what needs me', 'Want me to walk through what needs you?', 'needs_you')
+      add("what's on my plate", 'Want to hear what is on your plate?', 'my_work', { all: false })
       break
     case 'watching':
-      add("what's on my plate", 'review queue')
+      add("what's on my plate", 'Want to hear what is on your plate?', 'my_work', { all: false })
       break
     case 'review_queue':
     case 'review_section':
-      add('tell me about the first one', "what's blocking", 'catch up')
+      if (hasList) add('tell me about the first one', 'Want me to go through the first one?', 'read_item', { index: 0 })
+      add("what's blocking", 'Want to see what is blocking?', 'review_section', { section: 'blocking' })
+      add('catch up', 'Want to catch up on what needs ratifying?', 'review_section', { section: 'catch_up' })
       break
     case 'read_item':
     case 'next_item':
     case 'read_focus':
-      if (canDecide) add('approve it', 'request changes', 'comment on it')
-      else add('review queue', "what's on my plate")
+      if (canDecide) {
+        add('approve it', 'Want me to prepare that approval?', 'decide', { decision: 'approved', note: null })
+        add('request changes', null, null)
+        add('comment on it', null, null)
+      } else {
+        add('review queue', 'Want to see your review queue?', 'review_queue', { all: false })
+        add("what's on my plate", 'Want to hear what is on your plate?', 'my_work', { all: false })
+      }
       break
     case 'diff_spec':
-      add('read me the changed section', 'tell me about the first one')
+      add('read me the changed section', 'Want me to read the changed section?', 'read_section', { query: null })
+      if (hasList) add('tell me about the first one', 'Want me to go through the first one?', 'read_item', { index: 0 })
       break
     case 'read_section':
-      add('what changed since I approved it?', 'approve it')
+      add('what changed since I approved it?', 'Want me to show what changed since you approved it?', 'diff_spec', { query: null })
+      if (canDecide) add('approve it', 'Want me to prepare that approval?', 'decide', { decision: 'approved', note: null })
       break
     case 'defer_item':
-      add('what needs me', 'review queue')
+      add('what needs me', 'Want me to walk through what needs you?', 'needs_you')
+      add('review queue', 'Want to see your review queue?', 'review_queue', { all: false })
       break
     case 'read_reply':
-      add('what needs me', 'review queue')
+      add('what needs me', 'Want me to walk through what needs you?', 'needs_you')
+      add('review queue', 'Want to see your review queue?', 'review_queue', { all: false })
       break
     case 'explain_why':
-      add('tell me about the first one', 'review queue')
+      if (hasList) add('tell me about the first one', 'Want me to go through the first one?', 'read_item', { index: 0 })
+      add('review queue', 'Want to see your review queue?', 'review_queue', { all: false })
       break
     case 'switch_product':
-      add('list assets', "what's on my plate")
+      add('list assets', 'Want me to list the assets?', 'list_assets')
+      add("what's on my plate", 'Want to hear what is on your plate?', 'my_work', { all: false })
       break
     case 'switch_asset':
-      add('who owns this', 'what depends on this')
+      add('who owns this', 'Want to know who owns this?', 'who_owns', { query: null })
+      add('what depends on this', 'Want to see what depends on this?', 'dependencies', { query: null })
       break
     case 'list_assets':
-      add('open the first one', 'list products')
+      if (hasList) add('open the first one', 'Want me to open the first one?', 'read_item', { index: 0 })
+      add('list products', 'Want me to list the products?', 'list_products')
       break
     case 'list_products':
-      add('switch to a product', "what's on my plate")
+      add('switch to a product', null, null)
+      add("what's on my plate", 'Want to hear what is on your plate?', 'my_work', { all: false })
       break
     case 'who_owns':
     case 'dependencies':
-      add('what depends on this', 'who owns this')
+      add('what depends on this', 'Want to see what depends on this?', 'dependencies', { query: null })
+      add('who owns this', 'Want to know who owns this?', 'who_owns', { query: null })
       break
     case 'panel':
-      add('review queue', "what's on my plate")
+      add('review queue', 'Want to see your review queue?', 'review_queue', { all: false })
+      add("what's on my plate", 'Want to hear what is on your plate?', 'my_work', { all: false })
       break
     case 'search':
-      add('tell me about the first one', 'review queue')
+      if (hasList) add('tell me about the first one', 'Want me to go through the first one?', 'read_item', { index: 0 })
+      add('review queue', 'Want to see your review queue?', 'review_queue', { all: false })
+      break
+    case 'affirm':
+    case 'decline':
+    case 'decline_offer':
+      add('review queue', 'Want me to pull up your review queue?', 'review_queue', { all: false })
+      add("what's on my plate", 'Want to hear what is on your plate?', 'my_work', { all: false })
       break
     default:
-      add("what's on my plate", 'review queue')
+      add("what's on my plate", 'Want to hear what is on your plate?', 'my_work', { all: false })
+      add('review queue', 'Want to see your review queue?', 'review_queue', { all: false })
   }
   return list
+}
+
+/** User-voice suggestions for the "You could say" panel. */
+export function suggestionsFor(intent, ctx = {}, out = {}) {
+  return suggestionEntries(intent, ctx, out).map((e) => e.say)
+}
+
+/** Assistant-voice offers the reply may end with: { say, question, intent, args, mutating }. */
+export function offersFor(intent, ctx = {}, out = {}) {
+  return suggestionEntries(intent, ctx, out)
+    .filter((e) => e.offer && e.intent)
+    .map((e) => ({ say: e.say, question: e.offer, intent: e.intent, args: e.args, mutating: e.mutating }))
 }

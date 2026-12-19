@@ -120,6 +120,12 @@ for (const c of cases) {
     focusReview: context.focusReview,
     lastList: context.lastList ? { items: context.lastList.map((t) => ({ title: t })) } : null,
     lastIntent: context.lastIntent || null,
+    pendingConfirmation: context.pendingConfirmation
+      ? { ...context.pendingConfirmation, expiresAt: Date.now() + 60_000 }
+      : null,
+    pendingOffer: context.pendingOffer
+      ? { ...context.pendingOffer, expiresAt: Date.now() + 60_000 }
+      : null,
     history: (context.history || []).map((h) => ({ role: h.role, text: h.text })),
   }
   const deterministic = parseIntent(c.utterance, sessionCtx)

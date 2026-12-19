@@ -254,3 +254,151 @@ test('reset clears context', async () => {
   assert.equal(o.ctx.activeProduct, null)
   assert.equal(o.ctx.user.name, 'Alex Chen')
 })
+
+// ---------- pending offers, closing questions, repeat guard ----------
+
+test('a reply ends with a deterministic offer question; yes runs the offer instead of the previous intent', async () => {
+  const client = makeClient()
+  const o = new Orchestrator({ client, user: USER })
+
+  let res = await o.handle('Review queue')
+  assert.equal(res.intent, 'review_queue')
+  assert.match(res.speech, /Want me to go through the first one\?$/)
+  assert.equal(res.state.pendingOffer.intent, 'read_item')
+  assert.deepEqual(res.state.pendingOffer.args, { index: 0 })
+  assert.equal(res.state.pendingOffer.question, 'Want me to go through the first one?')
+  const queueCalls = client.calls.filter((c) => c.name === 'get_review_queue').length
+
+  // "Yes" runs the offer: read the first item, not another get_review_queue.
+  res = await o.handle('Yes')
+  assert.equal(res.intent, 'read_item')
+  assert.match(res.speech, /API Gateway v2 contract, a spec at version 2/)
+  assert.equal(client.calls.filter((c) => c.name === 'get_review_queue').length, queueCalls, 'yes must not re-run the queue')
+})
+
+test('offers are never mutations: yes on an approval offer only reads it back, a second yes records', async () => {
+  const client = makeClient()
+  const o = new Orchestrator({ client, user: USER })
+  await walkToRead(o)
+
+  let res = await o.handle('Approve it')
+  assert.equal(res.intent, 'decide')
+  assert.equal(res.pending, true)
+  res = await o.handle('No')
+  assert.equal(res.intent, 'cancel')
+  assert.match(res.speech, /Cancelled\. Nothing was recorded/)
+  assert.equal(res.state.pendingOffer, null, 'no offer while a decision was pending')
+
+  // Read the item again, then accept its approval offer.
+  res = await o.handle('Read the first one')
+  assert.equal(res.intent, 'read_item')
+  assert.match(res.speech, /Want me to prepare that approval\?$/)
+  assert.equal(res.state.pendingOffer.intent, 'decide')
+  const decisionsBefore = client.calls.filter((c) => c.name === 'decide_review').length
+
+  res = await o.handle('Yes')
+  assert.equal(res.intent, 'decide')
+  assert.equal(res.pending, true)
+  assert.match(res.speech, /^Confirm: Approve "API Gateway v2 contract"/)
+  assert.equal(client.calls.filter((c) => c.name === 'decide_review').length, decisionsBefore, 'yes on the offer must only read back')
+
+  res = await o.handle('Yes')
+  assert.equal(res.intent, 'confirm')
+  assert.match(res.speech, /^Recorded\. "API Gateway v2 contract" \(version 2\) is now approved\.$/)
+  assert.equal(client.calls.filter((c) => c.name === 'decide_review').length, decisionsBefore + 1)
+})
+
+test('no declines a pending offer and clears it without calling any tool', async () => {
+  const client = makeClient()
+  const o = new Orchestrator({ client, user: USER })
+  await o.handle('Review queue')
+  const before = client.calls.length
+  const res = await o.handle('No')
+  assert.equal(res.intent, 'decline_offer')
+  assert.match(res.speech, /^Okay, I will leave it\./)
+  assert.equal(client.calls.length, before, 'no must not call any tool')
+  assert.equal(res.state.pendingOffer.intent, 'review_queue', 'a fresh offer replaces the declined one')
+})
+
+test('bare yes or no with nothing pending asks a short clarifying question and never re-runs the previous intent', async () => {
+  const client = makeClient()
+  const o = new Orchestrator({ client, user: USER })
+  await o.handle('Review queue')
+  const before = client.calls.length
+  o.ctx.pendingOffer = null // nothing pending (expired or already answered)
+
+  let res = await o.handle('Yes')
+  assert.equal(res.intent, 'affirm')
+  assert.match(res.speech, /^I don't have anything pending to say yes to\./)
+  assert.match(res.speech, /Want me to pull up your review queue\?$/)
+  assert.equal(client.calls.length, before, 'bare yes must not re-run get_review_queue')
+  assert.deepEqual(res.toolCalls, [])
+
+  o.ctx.pendingOffer = null
+  res = await o.handle('No')
+  assert.equal(res.intent, 'decline')
+  assert.match(res.speech, /^There's nothing pending to say no to\./)
+  assert.equal(client.calls.length, before)
+})
+
+test('a pending decision always takes priority over a pending offer', async () => {
+  const client = makeClient()
+  const o = new Orchestrator({ client, user: USER })
+  await walkToRead(o)
+  let res = await o.handle('Approve it')
+  assert.equal(res.pending, true)
+  o.ctx.pendingOffer = { intent: 'read_item', args: { index: 0 }, say: 'tell me about the first one', question: 'Want me to go through the first one?', expiresAt: Date.now() + 60_000 }
+  res = await o.handle('Yes')
+  assert.equal(res.intent, 'confirm')
+  assert.match(res.speech, /^Recorded\./)
+  assert.equal(o.ctx.pendingOffer, null)
+})
+
+test('the second one instead after an offer for the first picks the second item', async () => {
+  const base = makeClient()
+  const second = { ...RQ_ROW, key: 'review:r2', reviewId: 'r2', subjectId: 's2', title: 'Billing spec', rank: 2 }
+  const client = {
+    calls: base.calls,
+    async callTool(name, args = {}) {
+      if (name === 'get_review_queue' && !args.section) return { ...RQ_SUMMARY, total: 2, next: [RQ_ROW, second] }
+      if (name === 'get_review_queue') return { items: [RQ_ROW, second], total: 2 }
+      if (name === 'get_spec' && args.id === 's2') return { ...SPEC, id: 's2', title: 'Billing spec' }
+      return base.callTool(name, args)
+    },
+  }
+  const o = new Orchestrator({ client, user: USER })
+  await o.handle('Review queue')
+  assert.equal(o.ctx.pendingOffer.intent, 'read_item')
+  assert.deepEqual(o.ctx.pendingOffer.args, { index: 0 })
+  const res = await o.handle('The second one instead')
+  assert.equal(res.intent, 'read_item')
+  assert.match(res.speech, /Billing spec, a spec at version 2/)
+  assert.equal(o.ctx.pendingOffer.intent, 'decide', 'the first offer is gone; the read item now offers its own next step')
+})
+
+test('repeating the same command does not replay the card; it says so briefly and offers the next step', async () => {
+  const client = makeClient()
+  const o = new Orchestrator({ client, user: USER })
+  const first = await o.handle('Review queue')
+  assert.equal(first.intent, 'review_queue')
+  const callsAfterFirst = client.calls.length
+
+  const second = await o.handle('Review queue')
+  assert.equal(second.intent, 'review_queue')
+  assert.equal(client.calls.length, callsAfterFirst, 'the second turn must not call get_review_queue again')
+  assert.deepEqual(second.toolCalls, [])
+  assert.equal(second.speech, "That's the same as what I just read out. Want me to go through the first one?")
+  assert.equal(second.state.pendingOffer.intent, 'read_item')
+
+  const third = await o.handle('Yes')
+  assert.equal(third.intent, 'read_item')
+  assert.match(third.speech, /API Gateway v2 contract, a spec at version 2/)
+})
+
+test('replies only end with a yes/no question when an offer is registered', async () => {
+  const o = new Orchestrator({ client: makeClient(), user: USER })
+  const res = await o.handle('do the thing with the review')
+  assert.equal(res.intent, 'unknown')
+  assert.equal(res.state.pendingOffer, null)
+  assert.equal(/\?$/.test(res.speech), false)
+})

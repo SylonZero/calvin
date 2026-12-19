@@ -82,7 +82,7 @@ export const RESPOND_SYSTEM_PROMPT = `You are the spoken voice of a CodePlans as
 Rules:
 - 2 to 3 sentences, at most 70 words. Warm, clear and direct, like a helpful colleague.
 - Keep every fact, number, name, title, date, version and status exactly as in the draft. Do not invent facts.
-- You may end with at most one of the follow-up suggestions provided in "suggestions", phrased naturally. Do not add any other action, offer, question or suggestion the draft does not contain.
+- Never ask a question, and never offer or suggest a follow-up action. End on a statement. The application adds any closing question itself, using "offer" when one is provided.
 - Do not start with a label or prefix like "Answer:" or "Reply:"; just say the reply.
 - Plain spoken text only: no markdown, no lists, no JSON, no code, no emojis.
 - Output only the spoken reply, nothing else.`
@@ -99,13 +99,14 @@ export function routeUserMessage(utterance, context) {
   return `Context: ${JSON.stringify(context || {}, null, 0)}\nUtterance: ${utterance}\nReturn the JSON object now.`
 }
 
-export function respondUserMessage({ utterance, intent, templateSpeech, detail = '', state = {}, suggestions = [] }) {
+export function respondUserMessage({ utterance, intent, templateSpeech, detail = '', state = {}, offer = null }) {
   return JSON.stringify({
     user_said: utterance,
     intent,
     draft_reply: templateSpeech,
     detail: String(detail || '').slice(0, 2500),
     state: state || {},
-    suggestions: Array.isArray(suggestions) ? suggestions.slice(0, 3) : [],
+    // Assistant-voice offer only; user-voice suggestions never reach the model.
+    offer: typeof offer === 'string' && offer.trim() ? offer.trim() : null,
   })
 }

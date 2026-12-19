@@ -4,15 +4,16 @@
  * call made along the way.
  */
 
-import { createContext, contextSummary, clearPending, setLens, setActiveProduct, setActiveAsset } from './context.mjs'
+import { createContext, contextSummary, clearOffer, clearPending, createPendingOffer, setLens, setActiveProduct, setActiveAsset } from './context.mjs'
 import { parseIntent } from './intent-router.mjs'
-import { suggestionsFor } from './suggestions.mjs'
+import { offersFor, suggestionsFor } from './suggestions.mjs'
 import {
   NEVER_INFERRED,
   acceptHumanizedSpeech,
   buildInferenceContext,
   chooseInferredRoute,
   selectInferredRoute,
+  stripTrailingQuestions,
   validateSummary,
 } from '../../infrastructure/inference/policy.mjs'
 import { currentRitualStep, findRitual, ritualAllows, ritualView } from '../../infrastructure/rituals.mjs'
@@ -25,6 +26,22 @@ function focusMatchesQuery(focus, query) {
   if (!q) return true
   const title = String(focus?.title || '').toLowerCase()
   return title.includes(q) || q.includes(title)
+}
+
+// Intents that never trigger the repeat guard (they change state or are the
+// gate's own confirmations) and intents whose reply is itself a question, so
+// no closing offer is attached to them.
+const REPEAT_GUARD_EXEMPT = new Set([
+  'unknown', 'empty', 'confirm', 'cancel', 'decide', 'propose_decision', 'provide_note', 'defer_item',
+  'reset', 'help', 'greeting', 'repeat', 'affirm', 'decline', 'decline_offer',
+  'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual',
+])
+const NO_OFFER_INTENTS = new Set(['clarify', 'unknown', 'help', 'greeting', 'repeat', 'provide_note', 'empty', 'reset', 'confirm', 'cancel'])
+
+/** Stable key for "same intent with the same arguments". */
+function turnKey(intent) {
+  const args = intent?.args || {}
+  return `${intent?.intent}:${JSON.stringify(Object.keys(args).sort().map((k) => [k, args[k]]))}`
 }
 
 const INTENT_TITLES = {
@@ -142,6 +159,9 @@ export class Orchestrator {
     ctx.history.push({ role: 'user', text: utterance, at: new Date().toISOString() })
     const deterministic = parseIntent(utterance, ctx)
     let intent = deterministic
+    // A "yes" answered a pending offer: the router already resolved it to the
+    // offered intent + args, and the offer is consumed.
+    const viaOffer = Boolean(deterministic.viaOffer)
 
     // A new, unrelated command discards a pending confirmation so an old
     // read-back can never be confirmed by an unrelated "yes" later.
@@ -151,6 +171,9 @@ export class Orchestrator {
     if (ctx.awaitingNote && intent.intent !== 'provide_note' && intent.intent !== 'cancel') {
       ctx.awaitingNote = null
     }
+    // The offer is consumed by "yes" or "no"; any other command clears it
+    // after routing (the model still sees it in context for this turn).
+    if (viaOffer || intent.intent === 'decline_offer') clearOffer(ctx)
 
     // --- Optional local inference: intent routing (advisory, validated) ---
     // The deterministic router is the prior: an inferred route may replace an
@@ -158,7 +181,7 @@ export class Orchestrator {
     // intent at high confidence (>= 0.8).
     let inferenceTrace = null
     const inference = this.inference
-    if (inference && !ctx.pendingConfirmation && !ctx.awaitingNote && !NEVER_INFERRED.has(intent.intent)) {
+    if (inference && !ctx.pendingConfirmation && !ctx.awaitingNote && !viaOffer && !NEVER_INFERRED.has(intent.intent)) {
       const started = Date.now()
       try {
         const route = await inference.route({
@@ -202,13 +225,30 @@ export class Orchestrator {
       }
     }
 
+    // The offer only survives the turn that answers it.
+    if (ctx.pendingOffer) clearOffer(ctx)
+
+    // --- Repeat guard: the same intent + args twice in a row must not replay the card ---
+    const repeatKey = turnKey(intent)
+    const repeated =
+      Boolean(ctx.lastTurn) &&
+      ctx.lastTurn.key === repeatKey &&
+      !ctx.ritual &&
+      !ctx.pendingConfirmation &&
+      !ctx.awaitingNote &&
+      !REPEAT_GUARD_EXEMPT.has(intent.intent)
+
     let out
-    try {
-      out = await this.#dispatch(intent, traced, utterance)
-    } catch (err) {
-      const failed = toolCalls.find((t) => !t.ok)
-      out = {
-        speech: `Sorry, I hit an error${failed ? ` calling ${failed.name}` : ''}: ${err?.message || err}`,
+    if (repeated) {
+      out = { speech: "That's the same as what I just read out." }
+    } else {
+      try {
+        out = await this.#dispatch(intent, traced, utterance)
+      } catch (err) {
+        const failed = toolCalls.find((t) => !t.ok)
+        out = {
+          speech: `Sorry, I hit an error${failed ? ` calling ${failed.name}` : ''}: ${err?.message || err}`,
+        }
       }
     }
 
@@ -219,7 +259,8 @@ export class Orchestrator {
       typeof inference.summarize === 'function' &&
       ctx.focusReview &&
       ['read_item', 'read_focus', 'next_item'].includes(intent.intent) &&
-      !out.pending
+      !out.pending &&
+      !repeated
     ) {
       const f = ctx.focusReview
       const started = Date.now()
@@ -251,6 +292,7 @@ export class Orchestrator {
     if (
       ctx.ritual &&
       !ctx.ritual.completed &&
+      !repeated &&
       !['start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual'].includes(intent.intent)
     ) {
       const step = currentRitualStep(ctx.ritual)
@@ -279,13 +321,18 @@ export class Orchestrator {
       !out.pending &&
       !out.awaitingNote &&
       !ctx.pendingConfirmation &&
+      !repeated &&
       !NEVER_INFERRED.has(intent.intent) &&
       intent.intent !== 'unknown' &&
       intent.intent !== 'empty' &&
       intent.intent !== 'repeat' &&
       intent.intent !== 'clarify' &&
       !['start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual'].includes(intent.intent)
+    // Two forms: user-voice suggestions for the panel, assistant-voice offers
+    // for the closing question. Only the offer goes to the reply model.
     const suggestions = suggestionsFor(intent.intent, ctx, out)
+    const offers = NO_OFFER_INTENTS.has(intent.intent) ? [] : offersFor(intent.intent, ctx, out)
+    const primaryOffer = offers[0] || null
     if (respondEligible) {
       const started = Date.now()
       try {
@@ -295,11 +342,13 @@ export class Orchestrator {
           templateSpeech: out.speech,
           detail: out.detail || '',
           state: contextSummary(ctx),
-          suggestions,
+          offer: primaryOffer?.question || null,
         })
         const speech = acceptHumanizedSpeech(reply.speech)
-        if (speech) {
-          out = { ...out, speech, templateSpeech: out.speech }
+        // The closing yes/no question is deterministic: never let the model write it.
+        const clean = speech ? stripTrailingQuestions(speech) : null
+        if (clean) {
+          out = { ...out, speech: clean, templateSpeech: out.speech }
           if (!inferenceTrace) inferenceTrace = { model: inference.model, route: false, respond: false }
           inferenceTrace.respond = true
           inferenceTrace.respondMs = Date.now() - started
@@ -310,14 +359,32 @@ export class Orchestrator {
     }
     if (inferenceTrace) inferenceTrace.used = Boolean(inferenceTrace.route || inferenceTrace.respond)
     if (brief) {
-      out = { ...out, speech: `${out.speech} ${brief.summary} Key points: ${brief.points.join('; ')}.`.trim() }
+      const briefSpeech = stripTrailingQuestions(brief.summary) || brief.summary
+      out = { ...out, speech: `${out.speech} ${briefSpeech} Key points: ${brief.points.join('; ')}.`.trim() }
       if (out.card) out.card = { ...out.card, brief: brief.summary, keyPoints: brief.points }
     }
     if (ritualNotice && !out.pending && !out.awaitingNote) out = { ...out, speech: `${out.speech} ${ritualNotice}`.trim() }
     if (ritualCard) out = { ...out, card: brief ? { ...ritualCard, brief: brief.summary, keyPoints: brief.points } : ritualCard }
 
+    // --- Pending offer: register it and append its deterministic closing question ---
+    // A pending decision always takes priority; nothing is offered while a
+    // read-back or note is waiting.
+    const suppressOffer = Boolean(ctx.pendingConfirmation || ctx.awaitingNote || out.pending || out.awaitingNote)
+    if (!suppressOffer && primaryOffer) {
+      ctx.pendingOffer = createPendingOffer({
+        intent: primaryOffer.intent,
+        args: primaryOffer.args,
+        say: primaryOffer.say,
+        question: primaryOffer.question,
+      })
+      if (!out.speech.includes(primaryOffer.question)) {
+        out = { ...out, speech: `${out.speech} ${primaryOffer.question}`.trim() }
+      }
+    }
+
     const card = out.card || defaultCard(intent, out, ctx)
     ctx.lastIntent = { intent: intent.intent, args: intent.args || {} }
+    if (!repeated) ctx.lastTurn = { key: repeatKey, intent: intent.intent, args: intent.args || {} }
     ctx.history.push({ role: 'assistant', text: out.speech, at: new Date().toISOString() })
     return {
       utterance,
@@ -371,6 +438,12 @@ export class Orchestrator {
         return review.confirmPending(ctx, deps)
       case 'cancel':
         return review.cancelPending(ctx)
+      case 'decline_offer':
+        return { speech: 'Okay, I will leave it.' }
+      case 'affirm':
+        return { speech: "I don't have anything pending to say yes to." }
+      case 'decline':
+        return { speech: "There's nothing pending to say no to." }
       case 'switch_lens': {
         if (ctx.lenses?.length && !ctx.lenses.includes(args.lens)) {
           return { speech: `Your role does not have the ${work.lensLabel(args.lens)} lens. Available lenses: ${ctx.lenses.map(work.lensLabel).join(', ')}.` }

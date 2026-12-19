@@ -1319,5 +1319,251 @@
     "expect": {
       "intent": "stop_ritual"
     }
+  },
+  {
+    "utterance": "Yes",
+    "category": "offers",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [],
+      "assets": [],
+      "lastList": [
+        "API Gateway v2 contract",
+        "Billing spec"
+      ],
+      "history": [
+        {
+          "role": "assistant",
+          "text": "Your review queue has 2 items. Want me to go through the first one?"
+        }
+      ],
+      "pendingOffer": {
+        "intent": "read_item",
+        "args": {
+          "index": 0
+        },
+        "say": "tell me about the first one",
+        "question": "Want me to go through the first one?"
+      }
+    },
+    "expect": {
+      "intent": "read_item",
+      "args": {
+        "index": 0
+      }
+    }
+  },
+  {
+    "utterance": "No",
+    "category": "offers",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [],
+      "assets": [],
+      "lastList": [
+        "API Gateway v2 contract",
+        "Billing spec"
+      ],
+      "history": [
+        {
+          "role": "assistant",
+          "text": "Your review queue has 2 items. Want me to go through the first one?"
+        }
+      ],
+      "pendingOffer": {
+        "intent": "read_item",
+        "args": {
+          "index": 0
+        },
+        "say": "tell me about the first one",
+        "question": "Want me to go through the first one?"
+      }
+    },
+    "expect": {
+      "intent": "decline_offer"
+    }
+  },
+  {
+    "utterance": "Yes",
+    "category": "offers",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [],
+      "assets": [],
+      "lastList": [],
+      "history": [
+        {
+          "role": "assistant",
+          "text": "Your review queue has 2 items."
+        }
+      ]
+    },
+    "expect": {
+      "intent": "affirm"
+    }
+  },
+  {
+    "utterance": "Yes",
+    "category": "offers",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [],
+      "assets": [],
+      "lastList": [
+        "API Gateway v2 contract",
+        "Billing spec"
+      ],
+      "history": [],
+      "pendingConfirmation": {
+        "kind": "review_decision",
+        "decision": "approved",
+        "title": "API Gateway v2 contract",
+        "version": 2,
+        "readback": "Confirm: Approve ..."
+      },
+      "pendingOffer": {
+        "intent": "read_item",
+        "args": {
+          "index": 0
+        },
+        "say": "tell me about the first one",
+        "question": "Want me to go through the first one?"
+      }
+    },
+    "expect": {
+      "intent": "confirm"
+    }
+  },
+  {
+    "utterance": "The second one instead",
+    "category": "offers",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [],
+      "assets": [],
+      "lastList": [
+        "API Gateway v2 contract",
+        "Billing spec"
+      ],
+      "history": [
+        {
+          "role": "assistant",
+          "text": "Want me to go through the first one?"
+        }
+      ],
+      "pendingOffer": {
+        "intent": "read_item",
+        "args": {
+          "index": 0
+        },
+        "say": "tell me about the first one",
+        "question": "Want me to go through the first one?"
+      }
+    },
+    "expect": {
+      "intent": "read_item",
+      "args": {
+        "index": 1
+      }
+    }
+  },
+  {
+    "utterance": "Yes, go ahead",
+    "category": "offers",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [],
+      "assets": [],
+      "lastList": [],
+      "history": [],
+      "pendingOffer": {
+        "intent": "decide",
+        "args": {
+          "decision": "approved",
+          "note": null
+        },
+        "say": "approve it",
+        "question": "Want me to prepare that approval?"
+      },
+      "focusReview": {
+        "title": "API Gateway v2 contract",
+        "subjectType": "spec",
+        "version": 2
+      }
+    },
+    "expect": {
+      "intent": "decide",
+      "args": {
+        "decision": "approved"
+      }
+    }
+  },
+  {
+    "utterance": "No",
+    "category": "offers",
+    "context": {
+      "user": "Alex Chen",
+      "lens": "architect",
+      "lenses": [
+        "developer",
+        "code_owner",
+        "architect",
+        "eng_manager"
+      ],
+      "products": [],
+      "assets": [],
+      "lastList": [],
+      "history": [
+        {
+          "role": "assistant",
+          "text": "You have one thing waiting."
+        }
+      ]
+    },
+    "expect": {
+      "intent": "decline"
+    }
   }
 ]

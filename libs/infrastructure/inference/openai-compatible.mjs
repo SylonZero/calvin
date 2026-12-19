@@ -173,8 +173,8 @@ export class OpenAiCompatibleProvider {
     return parseRouteContent(content)
   }
 
-  async respond({ utterance, intent, templateSpeech, detail = '', state = {}, suggestions = [] }) {
-    const content = await this.#chat(RESPOND_SYSTEM_PROMPT, respondUserMessage({ utterance, intent, templateSpeech, detail, state, suggestions }), 220)
+  async respond({ utterance, intent, templateSpeech, detail = '', state = {}, offer = null }) {
+    const content = await this.#chat(RESPOND_SYSTEM_PROMPT, respondUserMessage({ utterance, intent, templateSpeech, detail, state, offer }), 220)
     return { speech: cleanReply(content) }
   }
 

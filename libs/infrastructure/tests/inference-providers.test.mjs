@@ -175,7 +175,7 @@ test('selectInferredRoute falls back to alternatives when the top route is inval
   assert.equal(selectInferredRoute({ intent: 'nope', confidence: 0.9, alternatives: [{ intent: 'also-nope', confidence: 0.9 }] }, {}).ok, false)
 })
 
-test('parseRouteContent keeps alternatives and respond forwards suggestions', async (t) => {
+test('parseRouteContent keeps alternatives and respond forwards only the assistant-voice offer', async (t) => {
   const route = parseRouteContent('{"intent":"my_work","args":{},"confidence":0.8,"reason":"x","alternatives":[{"intent":"review_queue","args":{"all":false},"confidence":0.6,"reason":"y"},{"intent":"bad"}]}')
   assert.equal(route.alternatives.length, 2)
   assert.equal(route.alternatives[0].intent, 'review_queue')
@@ -191,11 +191,13 @@ test('parseRouteContent keeps alternatives and respond forwards suggestions', as
   })
   t.after(() => server.close())
   const provider = new OpenAiCompatibleProvider({ baseUrl: `http://127.0.0.1:${server.address().port}/v1`, model: 'm' })
-  await provider.respond({ utterance: 'u', intent: 'my_work', templateSpeech: 't', detail: '', state: {}, suggestions: ['tell me about the first one'] })
-  assert.deepEqual(seen[0].messages[1].content.includes('"suggestions":["tell me about the first one"]'), true)
+  await provider.respond({ utterance: 'u', intent: 'my_work', templateSpeech: 't', detail: '', state: {}, offer: 'Want me to go through the first one?' })
+  const prompt = seen[0].messages[1].content
+  assert.equal(prompt.includes('"offer":"Want me to go through the first one?"'), true)
+  assert.equal(prompt.includes('suggestions'), false, 'user-voice suggestions must never reach the reply prompt')
 })
 
-test('Bundled MLX provider forwards suggestions to /infer/respond', async (t) => {
+test('Bundled MLX provider forwards the offer to /infer/respond', async (t) => {
   const calls = []
   const server = await startServer((req, res, body) => {
     calls.push({ url: req.url, body })
@@ -204,8 +206,9 @@ test('Bundled MLX provider forwards suggestions to /infer/respond', async (t) =>
   })
   t.after(() => server.close())
   const provider = new BundledMlxProvider({ url: `http://127.0.0.1:${server.address().port}` })
-  await provider.respond({ utterance: 'u', intent: 'my_work', templateSpeech: 't', detail: '', state: {}, suggestions: ['what needs me'] })
-  assert.deepEqual(calls[0].body.suggestions, ['what needs me'])
+  await provider.respond({ utterance: 'u', intent: 'my_work', templateSpeech: 't', detail: '', state: {}, offer: 'Want me to walk through what needs you?' })
+  assert.equal(calls[0].body.offer, 'Want me to walk through what needs you?')
+  assert.equal(calls[0].body.suggestions, undefined)
 })
 
 test('JS and Python inference prompts are byte-identical', async () => {

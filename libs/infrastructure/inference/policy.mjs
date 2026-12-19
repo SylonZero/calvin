@@ -41,7 +41,20 @@ export const INFERABLE_INTENTS = new Set([
 ])
 
 /** Intents the deterministic gate owns; never inferred from the model. */
-export const NEVER_INFERRED = new Set(['confirm', 'cancel', 'decide', 'provide_note', 'reset', 'help', 'empty', 'greeting'])
+export const NEVER_INFERRED = new Set([
+  'confirm',
+  'cancel',
+  'decide',
+  'provide_note',
+  'reset',
+  'help',
+  'empty',
+  'greeting',
+  'affirm',
+  'decline',
+  'decline_offer',
+  'repeat',
+])
 
 export const REVIEW_SECTIONS = new Set(['blocking', 'look_again', 'catch_up', 'requested', 'unrequested', 'optional'])
 export const PANELS = new Set([
@@ -271,6 +284,17 @@ export function acceptHumanizedSpeech(text, maxChars = MAX_SPEECH_CHARS) {
   return cleaned
 }
 
+/**
+ * Strip trailing question sentences from a model-written reply. The closing
+ * yes/no question is built deterministically from the pending offer, never by
+ * the model.
+ */
+export function stripTrailingQuestions(text) {
+  const parts = String(text || '').trim().match(/[^.!?]+[.!?]+["')\]]*|[^.!?]+$/g) || []
+  while (parts.length && /\?\s*["')\]]*$/.test(parts[parts.length - 1])) parts.pop()
+  return parts.join('').trim()
+}
+
 /** Compact session context sent to /infer/route. Never includes the API key or raw tool data. */
 export function buildInferenceContext(ctx, { currentUtterance = null, deterministic = null } = {}) {
   const history = (ctx.history || [])
@@ -303,5 +327,8 @@ export function buildInferenceContext(ctx, { currentUtterance = null, determinis
     deterministic: deterministic ? { intent: deterministic.intent, args: deterministic.args || {} } : null,
     history: history.slice(-3),
     pendingConfirmation: Boolean(ctx.pendingConfirmation),
+    pendingOffer: ctx.pendingOffer
+      ? { intent: ctx.pendingOffer.intent, args: ctx.pendingOffer.args || {}, question: ctx.pendingOffer.question || null }
+      : null,
   }
 }

@@ -5,6 +5,7 @@
  */
 
 const DEFAULT_CONFIRMATION_TTL_MS = 120_000
+const DEFAULT_OFFER_TTL_MS = 120_000
 
 export function createContext({ user = null } = {}) {
   return {
@@ -18,6 +19,8 @@ export function createContext({ user = null } = {}) {
     lastList: null, // { kind: 'needsYou'|'reviewQueue'|'reviewSection'|'assets'|'products'|'panel', items: [] }
     focusReview: null, // { subjectType, subjectId, title, version, reviewId, canDecide, canRatify, productName, why }
     pendingConfirmation: null, // { kind:'review_decision', decision, note, reviewId, subjectType, subjectId, title, version, readback, expiresAt }
+    pendingOffer: null, // { intent, args, say, question, createdAt, expiresAt } — the yes/no offer the last reply ended with
+    lastTurn: null, // { key, intent, args } of the last dispatched turn, for the repeat guard
     awaitingNote: null, // { decision } — waiting for the note for a changes_requested / commented decision
     productsCache: null, // { at, products }
     assetsCache: null, // { productId, assets: [{ name }] } — candidate assets for inference grounding
@@ -55,6 +58,26 @@ export function effectiveLens(ctx) {
 
 export function pendingIsExpired(pending, now = Date.now()) {
   return !pending || now > pending.expiresAt
+}
+
+export function offerIsExpired(offer, now = Date.now()) {
+  return !offer || now > offer.expiresAt
+}
+
+/** Register the offer the reply ends with: the intent + args a "yes" will run. */
+export function createPendingOffer({ intent, args = {}, say = '', question = '', ttlMs = DEFAULT_OFFER_TTL_MS, now = Date.now() }) {
+  return {
+    intent,
+    args: { ...(args || {}) },
+    say,
+    question,
+    createdAt: now,
+    expiresAt: now + ttlMs,
+  }
+}
+
+export function clearOffer(ctx) {
+  ctx.pendingOffer = null
 }
 
 export function createPendingConfirmation({
@@ -109,6 +132,14 @@ export function contextSummary(ctx) {
           decision: ctx.pendingConfirmation.decision,
           version: ctx.pendingConfirmation.version,
           expiresAt: ctx.pendingConfirmation.expiresAt,
+        }
+      : null,
+    pendingOffer: ctx.pendingOffer
+      ? {
+          intent: ctx.pendingOffer.intent,
+          args: ctx.pendingOffer.args || {},
+          question: ctx.pendingOffer.question,
+          expiresAt: ctx.pendingOffer.expiresAt,
         }
       : null,
   }
