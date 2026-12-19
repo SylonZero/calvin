@@ -28,6 +28,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { spawnSync } from 'node:child_process'
 import { CodePlansClient } from '../mcp-client.mjs'
 import { createInferenceProvider, describeInference } from '../inference/factory.mjs'
 import { defaultTierFor } from '../inference/cloud.mjs'
@@ -37,7 +38,7 @@ import { KOKORO_VOICES, SPEED_DEFAULT, SPEED_MAX, SPEED_MIN, SUPPORTED_LANGUAGES
 import { normalizeAccountUrl, testAccountConnection } from './account.mjs'
 import { buildGreeting } from './greeting.mjs'
 import { loadRitualsFromDir } from '../rituals.mjs'
-import { openDatabase, importLegacyConfig, recordDecision, startRitualRun, updateRitualRun } from '../db/index.mjs'
+import { openDatabase, importLegacyConfig, recordDecision, startRitualRun, updateRitualRun, upsertProject, listProjects, setActiveProject, getActiveProject } from '../db/index.mjs'
 import { ConnectorRegistry, createCodePlansRegistryConnector, createClaudeCodeHarnessConnector, createGitHubCodeHostConnector } from '../connectors/index.mjs'
 
 const MIME = {
@@ -134,6 +135,7 @@ export function createAppServer({
   ritualsDir = null,
   db = null,
   dbPath = null,
+  localCodePlans = null,
   // Domain orchestrator class, injected by the app so infrastructure never imports domain.
   Orchestrator,
 } = {}) {
@@ -227,6 +229,56 @@ export function createAppServer({
         needsSetup: !DEMO_MODE && !redacted.configured,
         rituals: RITUALS.map((r) => ({ id: r.id, title: r.title, role: r.role, description: r.description, steps: r.steps.length })),
       })
+    }
+
+    // Harness detection for the wizard and settings: is Claude Code on PATH?
+    if (req.method === 'GET' && url.pathname === '/api/harness/detect') {
+      const probe = spawnSync('which', ['claude'], { encoding: 'utf8' })
+      const found = probe.status === 0 && String(probe.stdout || '').trim()
+      return sendJson(res, 200, {
+        harness: 'claude-code',
+        available: Boolean(found),
+        path: found ? String(probe.stdout).trim() : null,
+        detail: found ? `Claude Code found at ${String(probe.stdout).trim()}` : 'Claude Code was not found on PATH — install it or connect it in Settings.',
+      })
+    }
+
+    // Local CodePlans setup: install the pinned release, start it, create the
+    // account + key + first product (no terminal). Needs a configured runtime.
+    if (req.method === 'POST' && url.pathname === '/api/local-codeplans/setup') {
+      if (!localCodePlans) {
+        return sendJson(res, 503, { ok: false, error: 'The local CodePlans runtime is not configured in this build — connect an existing CodePlans instead.' })
+      }
+      const body = await readBody(req)
+      try {
+        const started = await localCodePlans.start({ port: body.port || 4123 })
+        const boot = await localCodePlans.bootstrapInstance({ projectName: body.projectName || 'My first project' })
+        return sendJson(res, 200, { ok: true, ...started, ...boot })
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err?.message || String(err) })
+      }
+    }
+
+    // Project registry (the wizard's first step and settings).
+    if (req.method === 'GET' && url.pathname === '/api/projects') {
+      if (!database) return sendJson(res, 200, { projects: [], active: null })
+      return sendJson(res, 200, { projects: listProjects(database.db), active: getActiveProject(database.db) })
+    }
+    if (req.method === 'POST' && url.pathname === '/api/projects') {
+      if (!database) return sendJson(res, 503, { ok: false, error: 'No database is configured' })
+      const body = await readBody(req)
+      const name = String(body.name || '').trim()
+      if (!name) return sendJson(res, 400, { ok: false, error: 'Project name is required' })
+      const project = upsertProject(database.db, {
+        id: body.id || undefined,
+        name,
+        repoPath: String(body.repoPath || '').trim(),
+        registryProductId: body.registryProductId || undefined,
+        codeHostRepo: body.codeHostRepo || undefined,
+        active: body.active === undefined ? true : Boolean(body.active),
+      })
+      if (project.active) setActiveProject(database.db, project.id)
+      return sendJson(res, 200, { ok: true, project, active: getActiveProject(database.db) })
     }
 
     if (req.method === 'GET' && url.pathname === '/api/settings') {

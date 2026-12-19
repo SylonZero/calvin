@@ -241,14 +241,17 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
 
   // ---------- First-run wizard ----------
   const WIZARD_STEPS = [
-    { id: 'welcome', title: 'Welcome to Calvin' },
-    { id: 'inference', title: 'Inference' },
-    { id: 'voice', title: 'Voice & language' },
+    { id: 'project', title: 'What are you building?' },
+    { id: 'welcome', title: 'Code spec registry' },
+    { id: 'inference', title: 'Model' },
+    { id: 'harness', title: 'Coding harness' },
+    { id: 'voice', title: 'Voice (optional)' },
     { id: 'done', title: 'You are all set' },
   ]
   let wizardIndex = 0
   let wizardAccountState = { status: 'idle' }
   let wizardSkippedTest = false
+  let wizardProject = { name: '', repoPath: '' }
 
   function renderWizard() {
     const step = WIZARD_STEPS[wizardIndex]
@@ -259,9 +262,46 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     body.innerHTML = ''
     foot.innerHTML = ''
 
-    if (step.id === 'welcome') {
+    if (step.id === 'project') {
       body.innerHTML = `
-        <p class="summary">Connect Calvin to your CodePlans account. Calvin uses your own API key — every action runs with your permissions and audit identity.</p>
+        <p class="summary">Tell Calvin what you are building and where the code lives. It keeps this project's registry product, code host and harness sessions together.</p>
+        <label for="wizProjectName">Project name
+          <input id="wizProjectName" type="text" autocomplete="off" placeholder="e.g. My first app" value="${esc(wizardProject.name)}" />
+        </label>
+        <label for="wizRepoPath">Repository folder
+          <input id="wizRepoPath" type="text" autocomplete="off" placeholder="/Users/you/code/my-app" value="${esc(wizardProject.repoPath)}" />
+        </label>
+        <p class="hint" id="wizProjectNote" hidden></p>`
+      foot.innerHTML = `
+        <button class="btn" id="wizSkip">Skip for now</button>
+        <button class="btn primary" id="wizNext">Next</button>`
+      foot.querySelector('#wizSkip').addEventListener('click', () => { wizardIndex++; renderWizard() })
+      foot.querySelector('#wizNext').addEventListener('click', async () => {
+        wizardProject = { name: body.querySelector('#wizProjectName').value.trim(), repoPath: body.querySelector('#wizRepoPath').value.trim() }
+        if (!wizardProject.name) {
+          const note = body.querySelector('#wizProjectNote')
+          note.hidden = false
+          note.textContent = 'Give the project a name to continue, or skip for now.'
+          return
+        }
+        try {
+          await api('/api/projects', { name: wizardProject.name, repoPath: wizardProject.repoPath })
+        } catch (err) {
+          const note = body.querySelector('#wizProjectNote')
+          note.hidden = false
+          note.textContent = err.message || 'Could not save the project'
+          return
+        }
+        wizardIndex++
+        renderWizard()
+      })
+    } else if (step.id === 'welcome') {
+      body.innerHTML = `
+        <p class="summary">Connect Calvin to a CodePlans you already have, or let Calvin set up a local CodePlans for you (no terminal). Calvin uses your own API key — every action runs with your permissions and audit identity.</p>
+        <div class="account-actions" style="margin-bottom:12px">
+          <button type="button" class="btn" id="wizLocalCodePlans">Set up a local CodePlans for me</button>
+          <span class="test-result" id="wizLocalResult" aria-live="polite"></span>
+        </div>
         ${accountFormHtml('wiz')}
         <p class="hint" id="wizSkipNote" hidden>You chose to continue without a successful connection test. You can test again any time in Settings.</p>`
       const form = wireAccountForm(body, 'wiz', {
@@ -271,6 +311,24 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
         },
       })
       wizard._wizForm = form
+      body.querySelector('#wizLocalCodePlans').addEventListener('click', async () => {
+        const resultEl = body.querySelector('#wizLocalResult')
+        resultEl.className = 'test-result'
+        resultEl.textContent = 'Downloading and starting local CodePlans…'
+        try {
+          const res = await api('/api/local-codeplans/setup', { projectName: wizardProject.name || 'My first project' }, 'POST')
+          if (!res.ok) throw new Error(res.error || 'Local CodePlans setup failed')
+          await saveAccount({ url: res.baseUrl, apiKey: res.apiKey, name: settings?.account?.name || '', email: settings?.account?.email || '' }, { requireKey: true })
+          resultEl.className = 'test-result ok'
+          resultEl.textContent = '✓ Local CodePlans is running and connected'
+          wizardAccountState = { status: 'ok' }
+          wizardIndex++
+          renderWizard()
+        } catch (err) {
+          resultEl.className = 'test-result error'
+          resultEl.textContent = `✗ ${err.message}`
+        }
+      })
       foot.innerHTML = `
         <button class="btn" id="wizSkipTest">Skip testing and continue</button>
         <button class="btn primary" id="wizNext">Next</button>`
@@ -306,6 +364,23 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
       foot.querySelector('#wizBack').addEventListener('click', () => { wizardIndex--; renderWizard() })
       foot.querySelector('#wizSkip').addEventListener('click', () => { wizardIndex++; renderWizard() })
       foot.querySelector('#wizNext').addEventListener('click', () => { wizardIndex++; renderWizard() })
+    } else if (step.id === 'harness') {
+      body.innerHTML = `
+        <p class="summary">Calvin can hand tasks to a coding harness and explain what it did. Checking for Claude Code…</p>
+        <p class="hint" id="wizHarnessResult">…</p>`
+      const resultEl = body.querySelector('#wizHarnessResult')
+      api('/api/harness/detect').then((res) => {
+        resultEl.textContent = res.detail || (res.available ? 'Claude Code is available' : 'Claude Code was not found')
+      }).catch((err) => {
+        resultEl.textContent = `Could not check for a harness: ${err.message}`
+      })
+      foot.innerHTML = `
+        <button class="btn" id="wizBack">Back</button>
+        <button class="btn" id="wizSkip">Skip for now</button>
+        <button class="btn primary" id="wizNext">Next</button>`
+      foot.querySelector('#wizBack').addEventListener('click', () => { wizardIndex--; renderWizard() })
+      foot.querySelector('#wizSkip').addEventListener('click', () => { wizardIndex++; renderWizard() })
+      foot.querySelector('#wizNext').addEventListener('click', () => { wizardIndex++; renderWizard() })
     } else if (step.id === 'voice') {
       const section = sections.find((s) => s.id === 'voice')
       if (section) section.render(body, { settings, refresh, api, toast, onSettingsChanged: async () => { await refresh(); await onSettingsChanged(settings) }, wizard: true })
@@ -322,6 +397,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
       body.innerHTML = `
         <p class="summary">Calvin is ready.</p>
         <ul class="summary-list">
+          <li><strong>Project:</strong> ${esc(wizardProject.name || 'not set')}${wizardProject.repoPath ? ` — ${esc(wizardProject.repoPath)}` : ''}</li>
           <li><strong>CodePlans:</strong> ${esc(s.account?.url || s.account?.mcpUrl || 'not connected')}${s.account?.name ? ` — ${esc(s.account.name)}` : ''}</li>
           <li><strong>Inference:</strong> ${s.inference?.enabled ? `${esc(s.inference.provider)} · ${esc(s.inference.model)}` : 'off (deterministic router)'}</li>
           <li><strong>Voice:</strong> ${esc(s.voice?.voice || 'af_heart')} · speed ${esc(s.voice?.speed ?? 1)} · ${esc(s.voice?.language || 'en')}</li>
