@@ -1,13 +1,13 @@
 {
-  "name": "@jarvis/jarvis",
-  "sourceRoot": "apps/jarvis/src",
+  "name": "@calvin/calvin-harness",
+  "sourceRoot": "apps/calvin-harness/src",
   "projectType": "application",
   "targets": {
     "test": {
       "executor": "nx:run-commands",
       "options": {
         "command": "node --test tests/*.test.mjs",
-        "cwd": "apps/jarvis"
+        "cwd": "apps/calvin-harness"
       }
     }
   }

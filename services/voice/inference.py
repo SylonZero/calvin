@@ -22,7 +22,7 @@ from typing import Any
 
 DEFAULT_MODEL = "mlx-community/Qwen2.5-3B-Instruct-4bit"
 
-# Curated models offered in the Jarvis settings/wizard for the bundled runtime.
+# Curated models offered in the Calvin settings/wizard for the bundled runtime.
 # Models download on demand into the Hugging Face cache on first load.
 CURATED_MODELS = [
     "mlx-community/Qwen2.5-3B-Instruct-4bit",

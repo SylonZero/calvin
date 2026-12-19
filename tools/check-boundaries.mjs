@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-const SCAN_DIRS = ['apps/jarvis/src', 'apps/jarvis-mvp/src', 'apps/desktop', 'libs/domain/src', 'libs/infrastructure', 'libs/ui/public']
+const SCAN_DIRS = ['apps/calvin/src', 'apps/calvin-harness/src', 'apps/desktop', 'libs/domain/src', 'libs/infrastructure', 'libs/ui/public']
 const SKIP_DIR_NAMES = new Set(['node_modules', 'dist', 'tests', '.venv', '__pycache__', '.nx'])
 
 function walk(dir, out = []) {
@@ -47,8 +47,8 @@ function importsOf(source) {
 }
 
 function areaOf(rel) {
-  if (rel.startsWith('apps/jarvis-mvp/')) return 'app:jarvis-mvp'
-  if (rel.startsWith('apps/jarvis/')) return 'app:jarvis'
+  if (rel.startsWith('apps/calvin-harness/')) return 'app:calvin-harness'
+  if (rel.startsWith('apps/calvin/')) return 'app:calvin'
   if (rel.startsWith('apps/desktop/')) return 'app:desktop'
   if (rel.startsWith('libs/domain/')) return 'lib:domain'
   if (rel.startsWith('libs/infrastructure/')) return 'lib:infrastructure'

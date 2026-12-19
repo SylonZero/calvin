@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Jarvis — main product app HTTP server entry.
+ * Calvin — main product app HTTP server entry.
  *
  * Serves the shared UI (libs/ui/public + this app's index.html) and the shared
  * orchestrator API on PORT (default 4177). Real configuration only: no demo
@@ -12,7 +12,7 @@
  *   CODEPLANS_MCP_URL     default http://localhost:4123/api/mcp/voice/mcp (voice toolset)
  *   CODEPLANS_API_KEY     API key for the configured account (desktop passes it)
  *   CODEPLANS_USER_NAME / CODEPLANS_USER_EMAIL
- *   JARVIS_SETTINGS_FILE  settings file (desktop passes config.json); in-memory when unset
+ *   CALVIN_SETTINGS_FILE  settings file (desktop passes config.json); in-memory when unset
  */
 
 import path from 'node:path'
@@ -26,18 +26,18 @@ const REPO_ROOT = path.resolve(APP_ROOT, '..', '..')
 const PORT = Number(process.env.PORT || 4177)
 
 const app = createAppServer({
-  appId: 'jarvis',
-  appName: 'Jarvis',
+  appId: 'calvin',
+  appName: 'Calvin',
   publicDirs: [path.join(APP_ROOT, 'public'), path.join(REPO_ROOT, 'libs', 'ui', 'public')],
   demoKeysFile: null,
-  settingsFile: process.env.JARVIS_SETTINGS_FILE || null,
+  settingsFile: process.env.CALVIN_SETTINGS_FILE || null,
   ritualsDir: path.join(REPO_ROOT, 'rituals'),
   Orchestrator,
 })
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   app.server.listen(PORT, () => {
-    console.log(`Jarvis → http://localhost:${PORT}`)
+    console.log(`Calvin → http://localhost:${PORT}`)
     console.log(`CodePlans MCP: ${app.config.mcpUrl}`)
   })
 }

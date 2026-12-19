@@ -90,7 +90,7 @@ if (!Number.isFinite(opts.min) || opts.min < 0 || opts.min > 1) {
 }
 
 const cases = JSON.parse(fs.readFileSync(opts.cases, 'utf8'))
-const store = new SettingsStore({ filePath: process.env.JARVIS_SETTINGS_FILE || null, env: process.env })
+const store = new SettingsStore({ filePath: process.env.CALVIN_SETTINGS_FILE || null, env: process.env })
 const inference = store.inference
 const provider = createInferenceProvider(inference, { env: process.env })
 if (!provider) {

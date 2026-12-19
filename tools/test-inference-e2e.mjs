@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '..')
 const VOICE_DIR = path.join(ROOT, 'services', 'voice')
-const APP_DIR = path.join(ROOT, 'apps', 'jarvis-mvp')
+const APP_DIR = path.join(ROOT, 'apps', 'calvin-harness')
 const PYTHON = path.join(VOICE_DIR, '.venv', 'bin', 'python')
 const KEYS_FILE = process.env.CODEPLANS_KEYS_FILE || path.resolve(ROOT, 'codeplans-local', 'local-api-keys.json')
 const MCP_URL = process.env.CODEPLANS_MCP_URL || 'http://localhost:4123/api/mcp/voice/mcp'

@@ -1,10 +1,10 @@
-# CodePlans Voice Assistant — MVP test harness (`jarvis-mvp`)
+# Calvin — MVP test harness (`calvin-harness`)
 
-The original MVP voice assistant, kept as the **test harness** for the monorepo: demo keys file, demo-user picker and the 29-beat demo script. It shares `libs/ui`, `libs/domain` and `libs/infrastructure` with the product app (`apps/jarvis`) so the logic under test is the same code. Runs in the browser/dev server only; the desktop shell packages `jarvis`.
+The original MVP voice assistant, kept as the **test harness** for the monorepo: demo keys file, demo-user picker and the 29-beat demo script. It shares `libs/ui`, `libs/domain` and `libs/infrastructure` with the product app (`apps/calvin`) so the logic under test is the same code. Runs in the browser/dev server only; the desktop shell packages `calvin`.
 
 A coding assistant with a voice-activated interface that works with a CodePlans instance (via its MCP server): switch between products and assets by voice, and work through the My Work queue — including architect and engineering-manager lenses — with a confirmation gate before any mutation.
 
-Iteration 1 of the fireworks buildathon MVP. The design lives in CodePlans: product **CodePlans Voice Assistant**, architecture spec `b5b25ca8-3ee9-4847-9984-10a985b7aac9` (v4), code plan `64964c8c-99c5-4e9d-92b5-85b1a50e698a`.
+Iteration 1 of the fireworks buildathon MVP. The design lives in CodePlans: product **Calvin**, architecture spec `b5b25ca8-3ee9-4847-9984-10a985b7aac9` (v4), code plan `64964c8c-99c5-4e9d-92b5-85b1a50e698a`.
 
 ## What works in iteration 2
 
@@ -15,7 +15,7 @@ Iteration 1 of the fireworks buildathon MVP. The design lives in CodePlans: prod
 - **My Work**: role-aware summary of `get_my_work` bands (`needsYou`, `inFlight`, `watching`) and all eight lens panels; product-scoped by default, "across all products" to widen.
 - **Review queue**: summary with sections + suggested pass, drilldown by section (blocking / look again / catch up / requested / unrequested / optional), read a subject (`get_spec`/`get_code_plan` + `get_review`), explain why it is ranked where it is.
 - **Review decision (the only mutation)**: `approve_spec` / `decide_review` with `expectedVersion` — always behind a read-back and an explicit "yes". Changes requested / comments require a note. Pending confirmations expire (2 min) and are discarded by any unrelated command. A non-reviewer is refused.
-- **Test-first demo script**: `apps/jarvis-mvp/demo/demo-script.json` + `tools/run-demo.mjs` (see below) — 29 beats across 4 sessions, run against the local seeded instance.
+- **Test-first demo script**: `apps/calvin-harness/demo/demo-script.json` + `tools/run-demo.mjs` (see below) — 29 beats across 4 sessions, run against the local seeded instance.
 
 ### Implementation choices
 
@@ -37,7 +37,7 @@ node --env-file=.env.local --import=tsx scripts/mint-local-keys.ts   # writes lo
 PORT=4123 pnpm dev
 
 # 2. Voice assistant (Node UI + orchestrator)
-cd apps/jarvis-mvp
+cd apps/calvin-harness
 pnpm start                    # → http://localhost:4177
 
 # 3. Speech service (Pipecat) — one-time setup, then start
@@ -74,9 +74,9 @@ pnpm smoke        # --smoke-test: start → sidecars healthy → window loaded �
 pnpm build        # electron-builder unsigned macOS .app → apps/desktop/dist/
 ```
 
-**Test-harness mode in the desktop shell (dev only)** — `pnpm desktop:harness` (or `cd apps/desktop && pnpm start:harness`, `electron . --harness`, `CODEPLANS_DESKTOP_HARNESS=1 pnpm desktop`, or `"harness": true` in `config.json`) makes the desktop app spawn `apps/jarvis-mvp/src/server.mjs` and load the harness UI (demo-user picker + demo keys from `codeplans-local/local-api-keys.json`) instead of the jarvis product app. Add `--inference` (`pnpm desktop:harness:inference`) to turn on local inference through the desktop config path; harness inference defaults to **Gemma 4 E2B** (`mlx-community/gemma-4-e2b-it-4bit`) unless `INFERENCE_MODEL` or a non-default model in `config.json` overrides it (`pnpm dev:inference` uses the same default). The packaged app always runs jarvis; harness mode is ignored when packaged.
+**Test-harness mode in the desktop shell (dev only)** — `pnpm desktop:harness` (or `cd apps/desktop && pnpm start:harness`, `electron . --harness`, `CODEPLANS_DESKTOP_HARNESS=1 pnpm desktop`, or `"harness": true` in `config.json`) makes the desktop app spawn `apps/calvin-harness/src/server.mjs` and load the harness UI (demo-user picker + demo keys from `codeplans-local/local-api-keys.json`) instead of the calvin product app. Add `--inference` (`pnpm desktop:harness:inference`) to turn on local inference through the desktop config path; harness inference defaults to **Gemma 4 E2B** (`mlx-community/gemma-4-e2b-it-4bit`) unless `INFERENCE_MODEL` or a non-default model in `config.json` overrides it (`pnpm dev:inference` uses the same default). The packaged app always runs calvin; harness mode is ignored when packaged.
 
-**Config** — created on first launch with mode 0600. When running from source (`pnpm desktop` / `pnpm start`) it is `~/Library/Application Support/codeplans-voice-assistant-desktop/config.json`; the packaged app uses `~/Library/Application Support/CodePlans Voice Assistant/config.json`. Set `DESKTOP_CONFIG_DIR` to use another folder.
+**Config** — created on first launch with mode 0600. When running from source (`pnpm desktop` / `pnpm start`) it is `~/Library/Application Support/calvin-desktop/config.json`; the packaged app uses `~/Library/Application Support/Calvin/config.json`. Set `DESKTOP_CONFIG_DIR` to use another folder.
 
 ```json
 {
@@ -119,7 +119,7 @@ PORT=4123 pnpm dev
 
 ## Demo script (also the shot list for the recorded video)
 
-`apps/jarvis-mvp/demo/demo-script.json` — each beat is `{ id, title, say, expect }` where `expect` checks intent, tools called, tool args, speech phrases, pending state, and context.
+`apps/calvin-harness/demo/demo-script.json` — each beat is `{ id, title, say, expect }` where `expect` checks intent, tools called, tool args, speech phrases, pending state, and context.
 
 | Session | Who | What it shows |
 | --- | --- | --- |
@@ -149,7 +149,7 @@ The confirmation gate is untouched: `confirm`, `cancel`, `decide` and `provide_n
 ## Layout
 
 ```
-apps/jarvis-mvp/          (this app — the MVP test harness)
+apps/calvin-harness/          (this app — the MVP test harness)
   src/server.mjs          entry: shared HTTP server in demo mode (keys file + user picker)
   public/index.html       harness markup (demo-user picker)
   demo/demo-script.json   test-first demo script / shot list
@@ -159,7 +159,7 @@ libs/
   infrastructure/         mcp-client.mjs, inference/{policy,client}.mjs, server/http-server.mjs, config/
   ui/public/              app.js, voice-client.js, pcm-worklet.js, styles.css (shared by both apps)
 services/voice/           Python Pipecat speech service (server.py, inference.py, requirements.txt, tests)
-apps/desktop/             Electron shell around apps/jarvis
+apps/desktop/             Electron shell around apps/calvin
 tools/                    dev runner, demo runner, token-usage, setup scripts, boundary lint
 ```
 

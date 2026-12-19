@@ -1,5 +1,5 @@
 {
-  "title": "CodePlans Voice Assistant — iteration 1 demo script",
+  "title": "Calvin — iteration 1 demo script",
   "description": "Test-first demo script. Each beat is a spoken utterance, the CodePlans tool calls it should make, and what the assistant should say. Run it against the local seeded CodePlans instance (http://localhost:4123) to acceptance-test iteration 1. The same beats are the shot list for the recorded buildathon demo video.",
   "reset": "Stop the local server, delete codeplans-local/data/codeplans.db*, re-run pnpm db:migrate && pnpm db:seed && pnpm db:seed-demo, restart PORT=4123 pnpm dev, and re-run the mint-keys script. The approve beat consumes the blocking review, so a fresh seed is needed before re-running the full script.",
   "sessions": [

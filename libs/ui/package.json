@@ -1,7 +1,7 @@
 {
-  "name": "@jarvis/ui",
+  "name": "@calvin/ui",
   "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "@jarvis/ui \u2014 Jarvis monorepo library"
+  "description": "@calvin/ui \u2014 Calvin monorepo library"
 }

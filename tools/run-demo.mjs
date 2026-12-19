@@ -39,7 +39,7 @@ const ONLY_SESSION = sessionArgIdx > 0 ? process.argv[sessionArgIdx + 1] : null
 const MCP_URL = process.env.CODEPLANS_MCP_URL || 'http://localhost:4123/api/mcp/voice/mcp'
 const KEYS_FILE = process.env.CODEPLANS_KEYS_FILE || path.resolve(ROOT, 'codeplans-local', 'local-api-keys.json')
 
-const script = JSON.parse(readFileSync(path.join(ROOT, 'apps', 'jarvis-mvp', 'demo', 'demo-script.json'), 'utf8'))
+const script = JSON.parse(readFileSync(path.join(ROOT, 'apps', 'calvin-harness', 'demo', 'demo-script.json'), 'utf8'))
 const keys = JSON.parse(readFileSync(KEYS_FILE, 'utf8'))
 
 function keyFor(labelFragment) {

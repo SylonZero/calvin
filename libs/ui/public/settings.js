@@ -1,4 +1,4 @@
-/* Settings + first-run setup wizard for Jarvis.
+/* Settings + first-run setup wizard for Calvin.
  *
  * Builds the Settings modal (Account, Inference, Voice & language) and the
  * first-run wizard (Welcome & account → Inference → Voice & language → Done)
@@ -41,7 +41,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
       <div class="modal-head">
         <div>
           <p class="eyebrow" id="wizardStepLabel">Step 1 of 4</p>
-          <h2 id="wizardTitle">Welcome to Jarvis</h2>
+          <h2 id="wizardTitle">Welcome to Calvin</h2>
         </div>
         <button class="btn icon-btn" data-wizard-close aria-label="Close setup">✕</button>
       </div>
@@ -241,7 +241,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
 
   // ---------- First-run wizard ----------
   const WIZARD_STEPS = [
-    { id: 'welcome', title: 'Welcome to Jarvis' },
+    { id: 'welcome', title: 'Welcome to Calvin' },
     { id: 'inference', title: 'Inference' },
     { id: 'voice', title: 'Voice & language' },
     { id: 'done', title: 'You are all set' },
@@ -261,7 +261,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
 
     if (step.id === 'welcome') {
       body.innerHTML = `
-        <p class="summary">Connect Jarvis to your CodePlans account. Jarvis uses your own API key — every action runs with your permissions and audit identity.</p>
+        <p class="summary">Connect Calvin to your CodePlans account. Calvin uses your own API key — every action runs with your permissions and audit identity.</p>
         ${accountFormHtml('wiz')}
         <p class="hint" id="wizSkipNote" hidden>You chose to continue without a successful connection test. You can test again any time in Settings.</p>`
       const form = wireAccountForm(body, 'wiz', {
@@ -298,7 +298,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     } else if (step.id === 'inference') {
       const section = sections.find((s) => s.id === 'inference')
       if (section) section.render(body, { settings, refresh, api, toast, onSettingsChanged: async () => { await refresh(); await onSettingsChanged(settings) }, wizard: true })
-      else body.innerHTML = '<p class="summary">Optional local inference lets Jarvis understand free-form requests and phrase replies naturally. You can configure it later in Settings.</p>'
+      else body.innerHTML = '<p class="summary">Optional local inference lets Calvin understand free-form requests and phrase replies naturally. You can configure it later in Settings.</p>'
       foot.innerHTML = `
         <button class="btn" id="wizBack">Back</button>
         <button class="btn" id="wizSkip">Skip for now</button>
@@ -309,7 +309,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     } else if (step.id === 'voice') {
       const section = sections.find((s) => s.id === 'voice')
       if (section) section.render(body, { settings, refresh, api, toast, onSettingsChanged: async () => { await refresh(); await onSettingsChanged(settings) }, wizard: true })
-      else body.innerHTML = '<p class="summary">Choose the voice Jarvis speaks with. You can configure it later in Settings.</p>'
+      else body.innerHTML = '<p class="summary">Choose the voice Calvin speaks with. You can configure it later in Settings.</p>'
       foot.innerHTML = `
         <button class="btn" id="wizBack">Back</button>
         <button class="btn" id="wizSkip">Skip for now</button>
@@ -320,13 +320,13 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     } else {
       const s = settings || {}
       body.innerHTML = `
-        <p class="summary">Jarvis is ready.</p>
+        <p class="summary">Calvin is ready.</p>
         <ul class="summary-list">
           <li><strong>CodePlans:</strong> ${esc(s.account?.url || s.account?.mcpUrl || 'not connected')}${s.account?.name ? ` — ${esc(s.account.name)}` : ''}</li>
           <li><strong>Inference:</strong> ${s.inference?.enabled ? `${esc(s.inference.provider)} · ${esc(s.inference.model)}` : 'off (deterministic router)'}</li>
           <li><strong>Voice:</strong> ${esc(s.voice?.voice || 'af_heart')} · speed ${esc(s.voice?.speed ?? 1)} · ${esc(s.voice?.language || 'en')}</li>
         </ul>`
-      foot.innerHTML = `<button class="btn" id="wizBack">Back</button><button class="btn primary" id="wizFinish">Start using Jarvis</button>`
+      foot.innerHTML = `<button class="btn" id="wizBack">Back</button><button class="btn primary" id="wizFinish">Start using Calvin</button>`
       foot.querySelector('#wizFinish').addEventListener('click', async () => {
         closeWizard()
         await refresh()
@@ -392,7 +392,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     const initialChoice = choiceFromSettings(inf)
     el.innerHTML = `
       <h3>Inference</h3>
-      <p class="hint">Optional local inference for free-form routing and natural spoken replies. Everything runs on your machine — when off or unreachable, Jarvis falls back to its deterministic router and template replies.</p>
+      <p class="hint">Optional local inference for free-form routing and natural spoken replies. Everything runs on your machine — when off or unreachable, Calvin falls back to its deterministic router and template replies.</p>
       <label class="radio-card"><input type="checkbox" id="infEnabled" ${inf.enabled ? 'checked' : ''} /><span><strong>Use local inference</strong><small>Leave off to always use the deterministic router.</small></span></label>
       <div class="radio-list" id="infProviders" role="radiogroup" aria-label="Inference provider">
         ${INFERENCE_CHOICES.map((c) => `<label class="radio-card"><input type="radio" name="infProvider" value="${c.value}" ${c.value === initialChoice ? 'checked' : ''} /><span><strong>${esc(c.label)}</strong><small>${esc(c.desc)}</small></span></label>`).join('')}
@@ -538,7 +538,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     const cur = ctx.settings?.voice || { voice: 'af_heart', speed: 1.0, language: 'en' }
     el.innerHTML = `
       <h3>Voice &amp; language</h3>
-      <p class="hint">Choose how Jarvis sounds. Speech recognition is English-only for now; more languages are planned.</p>
+      <p class="hint">Choose how Calvin sounds. Speech recognition is English-only for now; more languages are planned.</p>
       <div id="voiceBody"><p class="hint">Loading voices…</p></div>`
     const body = el.querySelector('#voiceBody')
 

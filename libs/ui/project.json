@@ -1,5 +1,5 @@
 {
-  "name": "@jarvis/ui",
+  "name": "@calvin/ui",
   "sourceRoot": "libs/ui/public",
   "projectType": "library",
   "targets": {}

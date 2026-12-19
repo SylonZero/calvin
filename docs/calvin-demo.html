@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Jarvis — buildathon demo</title>
-<meta name="description" content="Jarvis (CodePlans Voice Assistant) buildathon demo deck: what it is, the eight releases, the voice endpoint and new UI, routing evidence, and the roadmap to Sunday." />
+<title>Calvin — buildathon demo</title>
+<meta name="description" content="Calvin (Calvin) buildathon demo deck: what it is, the eight releases, the voice endpoint and new UI, routing evidence, and the roadmap to Sunday." />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
 <style>
-/* Jarvis buildathon deck — dark, product-matched palette.
+/* Calvin buildathon deck — dark, product-matched palette.
    Backgrounds: #0f1216 and #161a20; accent #5cc8b5 (signal) and #e9a23b (amber). */
 
 section {
@@ -161,7 +161,7 @@ html, body { margin: 0; height: 100%; background: #090b0e; color: #e6e8eb; font-
   <div class="stage" id="stage">
 <section data-slide="1" id="cover" class="has-footer">
   <p class="eyebrow">Fireworks buildathon · 15–17 Dec 2026</p>
-  <h1>Jarvis</h1>
+  <h1>Calvin</h1>
   <p class="lede">A voice-first assistant for CodePlans — triage your queue, read a spec section by section, see what changed since you approved it, and record a decision by speaking.</p>
   <div class="spacer"></div>
   <div class="pills">
@@ -171,16 +171,16 @@ html, body { margin: 0; height: 100%; background: #090b0e; color: #e6e8eb; font-
     <span class="pill">39/39 routing eval</span>
     <span class="pill amb">Voice endpoint · new UI</span>
   </div>
-  <div class="footer"><span>Jarvis — buildathon demo</span><span>1 / 13</span></div>
+  <div class="footer"><span>Calvin — buildathon demo</span><span>1 / 13</span></div>
   
 </section>
 <section data-slide="2" id="problem" class="has-footer">
-  <p class="eyebrow">Why Jarvis</p>
+  <p class="eyebrow">Why Calvin</p>
   <h2>A review queue is hard to work when your eyes are busy</h2>
   <div class="grid3">
     <div class="card">
       <div class="k">01 · Habit</div>
-      <h3>Open Jarvis in the morning</h3>
+      <h3>Open Calvin in the morning</h3>
       <p>Hear what needs you, what’s new, and a suggested pass — then clear reviews by voice. The daily loop decides whether this is a product or a demo.</p>
     </div>
     <div class="card">
@@ -196,11 +196,11 @@ html, body { margin: 0; height: 100%; background: #090b0e; color: #e6e8eb; font-
   </div>
   <div class="spacer"></div>
   <p class="muted small">CodePlans stays the first-class source; other tools plug in through one small work-queue contract.</p>
-  <div class="footer"><span>Jarvis — buildathon demo</span><span>2 / 13</span></div>
+  <div class="footer"><span>Calvin — buildathon demo</span><span>2 / 13</span></div>
   
 </section>
 <section data-slide="3" id="what" class="has-footer">
-  <p class="eyebrow">What Jarvis is</p>
+  <p class="eyebrow">What Calvin is</p>
   <h2>One assistant, four layers</h2>
   <div class="grid4">
     <div class="card">
@@ -221,20 +221,20 @@ html, body { margin: 0; height: 100%; background: #090b0e; color: #e6e8eb; font-
     <div class="card">
       <div class="k">Shell</div>
       <h3>Desktop + UI</h3>
-      <p>Electron shell wrapping jarvis (dev harness jarvis-mvp), NX pnpm monorepo, boundary lint, 134 JS + 18 Python tests.</p>
+      <p>Electron shell wrapping calvin (dev harness calvin-harness), NX pnpm monorepo, boundary lint, 134 JS + 18 Python tests.</p>
     </div>
   </div>
   <div class="spacer"></div>
   <div class="pills">
-    <span class="pill sig">apps/jarvis</span>
-    <span class="pill">apps/jarvis-mvp</span>
+    <span class="pill sig">apps/calvin</span>
+    <span class="pill">apps/calvin-harness</span>
     <span class="pill">apps/desktop</span>
     <span class="pill">libs/ui</span>
     <span class="pill">libs/domain</span>
     <span class="pill">libs/infrastructure</span>
     <span class="pill">services/voice</span>
   </div>
-  <div class="footer"><span>Jarvis — buildathon demo</span><span>3 / 13</span></div>
+  <div class="footer"><span>Calvin — buildathon demo</span><span>3 / 13</span></div>
   
 </section>
 <section data-slide="4" id="releases" class="has-footer dark2">
@@ -243,12 +243,12 @@ html, body { margin: 0; height: 100%; background: #090b0e; color: #e6e8eb; font-
   <div class="timeline">
     <div class="v">v0.1.0</div><div class="what"><b>MVP + desktop shell</b> — voice assistant, Pipecat speech stack, Electron wrapper</div>
     <div class="v">v0.2.0</div><div class="what"><b>Local MLX inference</b> — Qwen2.5 3B route and humanized replies, deterministic fallback</div>
-    <div class="v">v0.3.0</div><div class="what"><b>Monorepo</b> — NX workspace: jarvis, jarvis-mvp, desktop, shared libs, boundary lint</div>
+    <div class="v">v0.3.0</div><div class="what"><b>Monorepo</b> — NX workspace: calvin, calvin-harness, desktop, shared libs, boundary lint</div>
     <div class="v">v0.4.0</div><div class="what"><b>Account settings &amp; first-run wizard</b> — real CodePlans connection, redacted keys</div>
     <div class="v">v0.5.0</div><div class="what"><b>Inference providers</b> — bundled MLX + OpenAI-compatible (Ollama, LM Studio, llama.cpp)</div>
     <div class="v">v0.6.0</div><div class="what"><b>Voice &amp; language settings</b> — Kokoro voices incl. British male, speed, preview</div>
     <div class="v">v0.7.0</div><div class="what"><b>Grounded conversational routing</b> — clarify, repeat, gated propose_decision, confidence bands</div>
-    <div class="v">v0.8.0</div><div class="what"><b>Voice endpoint &amp; new Jarvis UI</b> — diff_spec, section reads, deferral, state ring, cards, captions</div>
+    <div class="v">v0.8.0</div><div class="what"><b>Voice endpoint &amp; new Calvin UI</b> — diff_spec, section reads, deferral, state ring, cards, captions</div>
   </div>
   <div class="spacer"></div>
   <p class="muted small">Eight releases recorded in CodePlans with asset version stamps; 9 assets, 8 active specs, 9 code plans, 32 design notes.</p>
@@ -262,7 +262,7 @@ html, body { margin: 0; height: 100%; background: #090b0e; color: #e6e8eb; font-
     <div class="card">
       <div class="k">apps &amp; services</div>
       <h3>Two apps, one shell, one speech service</h3>
-      <p><strong>jarvis</strong> — the product app. <strong>jarvis-mvp</strong> — the test harness with demo keys and a demo-user picker. <strong>desktop</strong> — Electron shell, packages jarvis only. <strong>services/voice</strong> — the Pipecat speech service.</p>
+      <p><strong>calvin</strong> — the product app. <strong>calvin-harness</strong> — the test harness with demo keys and a demo-user picker. <strong>desktop</strong> — Electron shell, packages calvin only. <strong>services/voice</strong> — the Pipecat speech service.</p>
     </div>
     <div class="card">
       <div class="k">libs</div>
@@ -290,7 +290,7 @@ html, body { margin: 0; height: 100%; background: #090b0e; color: #e6e8eb; font-
     <span class="pill amb">channel: “voice” on decisions</span>
   </div>
   <table>
-    <tr><th style="width: 46%;">What you say</th><th>What Jarvis calls</th></tr>
+    <tr><th style="width: 46%;">What you say</th><th>What Calvin calls</th></tr>
     <tr><td>“What needs me?” · “Good morning”</td><td><span class="mono">get_my_work</span> — speakable headlines, <span class="mono">since</span> / <span class="mono">checkedAt</span></td></tr>
     <tr><td>“What changed since I approved it?”</td><td><span class="mono">diff_spec</span> — sections added, changed, removed</td></tr>
     <tr><td>“Read me the rollout section”</td><td><span class="mono">get_spec_outline</span> → <span class="mono">get_spec_section</span> — text plus open comments</td></tr>
@@ -324,7 +324,7 @@ html, body { margin: 0; height: 100%; background: #090b0e; color: #e6e8eb; font-
     <span class="pill sig">Up next suggestions</span>
     <span class="pill">Session rail + tool trace</span>
   </div>
-  <div class="footer"><span>Source: docs/jarvis-mockup-1.html · libs/ui/public/jarvis.css</span><span>7 / 13</span></div>
+  <div class="footer"><span>Source: docs/calvin-mockup-1.html · libs/ui/public/calvin.css</span><span>7 / 13</span></div>
   
 </section>
 <section data-slide="8" id="routing" class="has-footer">
@@ -418,7 +418,7 @@ html, body { margin: 0; height: 100%; background: #090b0e; color: #e6e8eb; font-
     <tr><td><strong>1 · CodePlans voice access</strong></td><td><span class="tag done">Done</span></td><td>Voice toolset endpoint, review-only key scope, voice instructions</td></tr>
     <tr><td><strong>2 · CodePlans voice reads</strong></td><td><span class="tag done">Done</span></td><td>diff_spec, outline and section reads, headlines, since, defer, decision channel</td></tr>
     <tr><td><strong>3 · Ritual engine</strong></td><td><span class="tag next">Next</span></td><td>Skill-file loader plus spec review, morning triage, release check</td></tr>
-    <tr><td><strong>4 · Lenses</strong></td><td><span class="tag next">Next</span></td><td>Server side done (T10); Jarvis lens loader, attribution, critique</td></tr>
+    <tr><td><strong>4 · Lenses</strong></td><td><span class="tag next">Next</span></td><td>Server side done (T10); Calvin lens loader, attribution, critique</td></tr>
     <tr><td><strong>5 · Patterns</strong></td><td><span class="tag next">Next</span></td><td>Server side done (T9); 20–30 cards, detect and suggest</td></tr>
     <tr><td><strong>6 · Work-queue + GitHub adapter</strong></td><td><span class="tag next">Next</span></td><td>Queue contract and pull-request reviews beside CodePlans items</td></tr>
     <tr><td><strong>7 · Visuals</strong></td><td><span class="tag part">In progress</span></td><td>State ring, cards, captions shipped; lens and pattern badges next</td></tr>
@@ -426,7 +426,7 @@ html, body { margin: 0; height: 100%; background: #090b0e; color: #e6e8eb; font-
   </table>
   <div class="spacer"></div>
   <p class="muted small">Stretch: voice drafting — talk through a design and draft the spec and plan for confirmation. Only if workstreams 1–7 are done.</p>
-  <div class="footer"><span>Source: docs/jarvis-roadmap.md · CodePlans workstreams</span><span>11 / 13</span></div>
+  <div class="footer"><span>Source: docs/calvin-roadmap.md · CodePlans workstreams</span><span>11 / 13</span></div>
   
 </section>
 <section data-slide="12" id="demo" class="has-footer dark2">
@@ -452,7 +452,7 @@ html, body { margin: 0; height: 100%; background: #090b0e; color: #e6e8eb; font-
         <li>“Look at it through Kent Beck’s lens” — named lens, source, commit and licence</li>
         <li>Pattern suggestion — the outbox pattern with a reason, recorded as a decision</li>
         <li>Section-anchored comment — tagged with voice channel and lens</li>
-        <li>“Activate it too” — the review key refuses cleanly and Jarvis explains why</li>
+        <li>“Activate it too” — the review key refuses cleanly and Calvin explains why</li>
         <li>A GitHub pull request in the same queue, reviewed by voice</li>
         <li>Fresh packaged install with voice bundled; the recorded demo video</li>
       </ul>
@@ -464,7 +464,7 @@ html, body { margin: 0; height: 100%; background: #090b0e; color: #e6e8eb; font-
     <span class="pill">Product app: pnpm desktop</span>
     <span class="pill">Eval: pnpm eval:routing</span>
   </div>
-  <div class="footer"><span>Source: docs/jarvis-roadmap.md · demo beats 1–10</span><span>12 / 13</span></div>
+  <div class="footer"><span>Source: docs/calvin-roadmap.md · demo beats 1–10</span><span>12 / 13</span></div>
   
 </section>
 <section data-slide="13" id="close" class="accent has-footer">
@@ -477,14 +477,14 @@ html, body { margin: 0; height: 100%; background: #090b0e; color: #e6e8eb; font-
     <span class="pill" style="color:#0b1512; border-color:#0b1512;">Feedback on the demo</span>
     <span class="pill" style="color:#0b1512; border-color:#0b1512;">Next: spec-review ritual · lenses · patterns · packaging · video</span>
   </div>
-  <div class="footer"><span>Jarvis v0.8.0 · CodePlans Voice Assistant</span><span>13 / 13</span></div>
+  <div class="footer"><span>Calvin v0.8.0 · Calvin</span><span>13 / 13</span></div>
   
 </section>
   </div>
 </div>
 <div class="notes" id="notes" hidden><b>Speaker notes</b><span id="notesText"></span></div>
 <div class="chrome">
-  <span>Jarvis — buildathon demo · 13 slides</span>
+  <span>Calvin — buildathon demo · 13 slides</span>
   <div class="mid">
     <button id="prev" aria-label="Previous slide">← Prev</button>
     <div class="dots" id="dots" aria-hidden="true"></div>
@@ -497,7 +497,7 @@ html, body { margin: 0; height: 100%; background: #090b0e; color: #e6e8eb; font-
 <script>
 (() => {
   const slides = [...document.querySelectorAll('#stage > section')]
-  const notes = ["Open with the one-liner: Jarvis is a voice-activated CodePlans assistant. It connects through the CodePlans voice toolset endpoint, runs locally with bundled MLX inference, and now has the new mockup-based interface. By the end of the week it should run a full spoken review ritual against a voice-ready CodePlans.","Frame the problem in the user's words: the queue matters most, the daily loop is the product. Then say the three design principles that shaped everything: habit before settings, CodePlans as the source, and voice only does safe things.","Walk left to right: the voice stack, the orchestrator that decides what to do, the CodePlans tools it calls, and the desktop shell. Mention the monorepo split: the product app is jarvis, the harness is jarvis-mvp, and both share the same UI, domain and infrastructure libraries.","Don't read every line — point at the arc: MVP, local inference, monorepo restructure, real configuration, provider choice, voice choice, then the routing and voice-endpoint work. Each was a merged PR and a CodePlans release.","Emphasise that the boundary lint is real: apps depend on libs, domain may use infrastructure inference policy, infrastructure imports nothing above it. Both apps share the same UI and domain code, so the harness tests the real thing.","This is the half of the work that lives in CodePlans: the voice toolset endpoint, a review-only key scope that can read, comment and decide on your own reviews but never activate a spec or write elsewhere, and the new read tools. Jarvis calls them by name.","Point at the six states and the one rule: amber means something is touching CodePlans. Then mention the right panel: Up next comes from the orchestrator's own suggestions, and the queue rows are clickable to open an item. The same UI runs in the product app and the harness.","This is the answer to \"the conversation feels wooden\": let inference map what the user said, but keep the deterministic router as the prior and never let the model touch a decision. The 0.8 / 0.9 bands and the generic-intent guard came straight out of the first eval run.","Be honest about the process: the first run scored 77.8% intent and 63% args and exposed real bugs. The fixes were guards and prompt rules, not a bigger model. Then the same 39 cases scored 100%, median about 1.08 seconds on the small Gemma 4 E2B model.","The build itself was tracked in CodePlans: every phase, spec, plan, PR, release and design note. Mention the journey page as the place to dig into any phase, and the one open follow-up work item with the eight refinement ideas.","The roadmap pairs server work with Jarvis features and the server runs a step ahead. Two workstreams are done, one is in progress, four are next, and packaging is the open risk. The cut order if time runs short: GitHub adapter first, then pattern apply, then release-check ritual.","Be explicit about the split: the left column is live today in the harness with demo keys against the local CodePlans voice endpoint; the right column is the next two days of roadmap work. If someone asks to see it live, start a session and run the left column.","Close with the success criterion from the roadmap: one recorded session that opens with the queue, reads a spec section by section, says what changed, critiques through a named lens, suggests a pattern and records a confirmed decision. Then ask for feedback and volunteers to test after Sunday."]
+  const notes = ["Open with the one-liner: Calvin is a voice-activated CodePlans assistant. It connects through the CodePlans voice toolset endpoint, runs locally with bundled MLX inference, and now has the new mockup-based interface. By the end of the week it should run a full spoken review ritual against a voice-ready CodePlans.","Frame the problem in the user's words: the queue matters most, the daily loop is the product. Then say the three design principles that shaped everything: habit before settings, CodePlans as the source, and voice only does safe things.","Walk left to right: the voice stack, the orchestrator that decides what to do, the CodePlans tools it calls, and the desktop shell. Mention the monorepo split: the product app is calvin, the harness is calvin-harness, and both share the same UI, domain and infrastructure libraries.","Don't read every line — point at the arc: MVP, local inference, monorepo restructure, real configuration, provider choice, voice choice, then the routing and voice-endpoint work. Each was a merged PR and a CodePlans release.","Emphasise that the boundary lint is real: apps depend on libs, domain may use infrastructure inference policy, infrastructure imports nothing above it. Both apps share the same UI and domain code, so the harness tests the real thing.","This is the half of the work that lives in CodePlans: the voice toolset endpoint, a review-only key scope that can read, comment and decide on your own reviews but never activate a spec or write elsewhere, and the new read tools. Calvin calls them by name.","Point at the six states and the one rule: amber means something is touching CodePlans. Then mention the right panel: Up next comes from the orchestrator's own suggestions, and the queue rows are clickable to open an item. The same UI runs in the product app and the harness.","This is the answer to \"the conversation feels wooden\": let inference map what the user said, but keep the deterministic router as the prior and never let the model touch a decision. The 0.8 / 0.9 bands and the generic-intent guard came straight out of the first eval run.","Be honest about the process: the first run scored 77.8% intent and 63% args and exposed real bugs. The fixes were guards and prompt rules, not a bigger model. Then the same 39 cases scored 100%, median about 1.08 seconds on the small Gemma 4 E2B model.","The build itself was tracked in CodePlans: every phase, spec, plan, PR, release and design note. Mention the journey page as the place to dig into any phase, and the one open follow-up work item with the eight refinement ideas.","The roadmap pairs server work with Calvin features and the server runs a step ahead. Two workstreams are done, one is in progress, four are next, and packaging is the open risk. The cut order if time runs short: GitHub adapter first, then pattern apply, then release-check ritual.","Be explicit about the split: the left column is live today in the harness with demo keys against the local CodePlans voice endpoint; the right column is the next two days of roadmap work. If someone asks to see it live, start a session and run the left column.","Close with the success criterion from the roadmap: one recorded session that opens with the queue, reads a spec section by section, says what changed, critiques through a named lens, suggests a pattern and records a confirmed decision. Then ask for feedback and volunteers to test after Sunday."]
   const stage = document.getElementById('stage')
   const counter = document.getElementById('counter')
   const dots = document.getElementById('dots')

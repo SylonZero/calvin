@@ -1,5 +1,5 @@
 {
-  "name": "@jarvis/desktop",
+  "name": "@calvin/desktop",
   "sourceRoot": "apps/desktop",
   "projectType": "application",
   "targets": {

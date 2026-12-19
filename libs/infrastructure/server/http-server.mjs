@@ -1,5 +1,5 @@
 /**
- * Shared HTTP server for the Jarvis apps.
+ * Shared HTTP server for the Calvin apps.
  *
  * Serves the static UI (app public dir + shared libs/ui/public) and a small
  * JSON API used by the browser UI and the Python speech service:
@@ -9,14 +9,14 @@
  *   POST /api/reset                 — { sessionId }
  *
  * Apps supply their own static dirs and mode:
- *   - apps/jarvis-mvp: demo keys file + demo-user picker (test harness)
- *   - apps/jarvis:     real account configuration (no demo keys)
+ *   - apps/calvin-harness: demo keys file + demo-user picker (test harness)
+ *   - apps/calvin:     real account configuration (no demo keys)
  *
  * Config (env):
  *   PORT                  default 4177
  *   CODEPLANS_MCP_URL     default http://localhost:4123/api/mcp/voice/mcp (voice toolset)
- *   CODEPLANS_KEYS_FILE   demo keys file (jarvis-mvp only)
- *   CODEPLANS_API_KEY     single API key session (jarvis / desktop)
+ *   CODEPLANS_KEYS_FILE   demo keys file (calvin-harness only)
+ *   CODEPLANS_API_KEY     single API key session (calvin / desktop)
  *   VOICE_WS_URL          default ws://localhost:4180
  *   INFERENCE_ENABLED / INFERENCE_URL / INFERENCE_MODEL / INFERENCE_TIMEOUT_MS
  */
@@ -105,8 +105,8 @@ export function orchestratorState(orchestrator) {
  * Create the HTTP server (not yet listening). Returns { server, sessions, config }.
  */
 export function createAppServer({
-  appId = 'jarvis-mvp',
-  appName = 'CodePlans Voice Assistant',
+  appId = 'calvin-harness',
+  appName = 'Calvin',
   publicDirs = [],
   demoKeysFile = null,
   env = process.env,
@@ -121,7 +121,7 @@ export function createAppServer({
   const MCP_URL = env.CODEPLANS_MCP_URL || 'http://localhost:4123/api/mcp/voice/mcp'
   const VOICE_WS_URL = env.VOICE_WS_URL || `ws://localhost:${env.VOICE_PORT || 4180}`
   const ENV_API_KEY = (env.CODEPLANS_API_KEY || '').trim()
-  const RITUALS = loadRitualsFromDir(ritualsDir || env.JARVIS_RITUALS_DIR || null)
+  const RITUALS = loadRitualsFromDir(ritualsDir || env.CALVIN_RITUALS_DIR || null)
   const DEMO_MODE = Boolean(demoKeysFile)
   const keyEntries = DEMO_MODE ? loadKeyEntries(demoKeysFile) : []
   const store = settings || new SettingsStore({ filePath: settingsFile, env })

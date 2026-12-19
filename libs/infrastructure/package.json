@@ -1,9 +1,9 @@
 {
-  "name": "@jarvis/infrastructure",
+  "name": "@calvin/infrastructure",
   "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "@jarvis/infrastructure \u2014 Jarvis monorepo library",
+  "description": "@calvin/infrastructure \u2014 Calvin monorepo library",
   "exports": {
     ".": "./server/http-server.mjs",
     "./inference": "./inference/index.mjs",

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CodePlans Voice Assistant — speech service (Pipecat local/laptop profile).
+"""Calvin — speech service (Pipecat local/laptop profile).
 
 Pipeline (per WebSocket connection):
 
@@ -91,7 +91,7 @@ from voice_settings import (  # noqa: E402
     resolve_voice,
 )
 
-# Mutable runtime config: updated by POST /voice/config (from the Jarvis settings UI).
+# Mutable runtime config: updated by POST /voice/config (from the Calvin settings UI).
 VOICE_CONFIG = config_from_env()
 KOKORO_VOICE = VOICE_CONFIG["voice"]  # kept for backwards compatibility
 
@@ -210,7 +210,7 @@ class OrchestratorProcessor(FrameProcessor):
             self._responding = False
 
 
-app = FastAPI(title="CodePlans Voice Assistant — speech service")
+app = FastAPI(title="Calvin — speech service")
 inference_runtime = runtime_from_env()
 
 
@@ -310,13 +310,13 @@ async def tts_preview(req: PreviewRequest):
     """Synthesize a short sample with the configured (or given) voice — for the Preview voice button."""
     voice = resolve_voice(req.voice or VOICE_CONFIG["voice"])
     speed = resolve_speed(req.speed if req.speed is not None else VOICE_CONFIG["speed"])
-    text = (req.text or "Hello, I am Jarvis. Ask me what is on your plate.").strip()[:400]
+    text = (req.text or "Hello, I am Calvin. Ask me what is on your plate.").strip()[:400]
     try:
         async with _preview_lock:
             wav = await asyncio.to_thread(_synthesize_preview, text, voice, speed)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=503, detail=f"Preview synthesis failed: {type(e).__name__}: {e}")
-    return Response(content=wav, media_type="audio/wav", headers={"X-Jarvis-Voice": voice})
+    return Response(content=wav, media_type="audio/wav", headers={"X-Calvin-Voice": voice})
 
 
 @app.post("/infer/route")

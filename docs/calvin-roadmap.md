@@ -6,7 +6,7 @@ Calvin (named after Susan Calvin, Asimov's robopsychologist) is a desktop assist
 
 ## Where it stands
 
-The repo (currently [SylonZero/codeplans-voice-assistant](https://github.com/SylonZero/codeplans-voice-assistant), proposed rename to **`calvin`**) is at **v0.8.0** plus two merges since:
+The repo (currently [SylonZero/calvin](https://github.com/SylonZero/calvin), proposed rename to **`calvin`**) is at **v0.8.0** plus two merges since:
 
 - **v0.8.0** — wired to the CodePlans voice endpoint, new mockup UI, rituals engine (action-driven, inference review brief).
 - **PR #18** — local inference baseline moved to **Gemma 4 12B** (`mlx-community/gemma-4-12B-it-OptiQ-4bit`), default timeout 12 s → 20 s; routing eval 51/51.

@@ -1,9 +1,9 @@
 {
-  "name": "@jarvis/jarvis",
+  "name": "@calvin/calvin",
   "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "@jarvis/jarvis \u2014 Jarvis monorepo application",
+  "description": "@calvin/calvin \u2014 Calvin monorepo application",
   "scripts": {
     "start": "node src/server.mjs"
   }

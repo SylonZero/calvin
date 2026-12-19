@@ -74,7 +74,7 @@ test('account settings: test, save, session, redaction, sign-out', async (t) => 
   const { server: mcp, seen } = await startFakeMcp()
   const mcpBase = `http://127.0.0.1:${mcp.address().port}`
   const port = await freePort()
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-account-test-'))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-account-test-'))
   const settingsFile = path.join(dir, 'config.json')
   fs.writeFileSync(settingsFile, JSON.stringify({ nodePort: port, voicePort: 4180, voiceEnabled: true }))
 
@@ -87,7 +87,7 @@ test('account settings: test, save, session, redaction, sign-out', async (t) => 
       CODEPLANS_USER_NAME: '',
       CODEPLANS_USER_EMAIL: '',
       CODEPLANS_KEYS_FILE: '/nonexistent/keys.json',
-      JARVIS_SETTINGS_FILE: settingsFile,
+      CALVIN_SETTINGS_FILE: settingsFile,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -157,9 +157,9 @@ test('account settings: test, save, session, redaction, sign-out', async (t) => 
 
 test('PUT /api/settings/account rejects an invalid URL and a malformed key', async (t) => {
   const port = await freePort()
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-account-test-'))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-account-test-'))
   const child = spawn(process.execPath, [path.join(ROOT, 'src', 'server.mjs')], {
-    env: { ...process.env, PORT: String(port), CODEPLANS_API_KEY: '', CODEPLANS_KEYS_FILE: '/nonexistent/keys.json', JARVIS_SETTINGS_FILE: path.join(dir, 'config.json') },
+    env: { ...process.env, PORT: String(port), CODEPLANS_API_KEY: '', CODEPLANS_KEYS_FILE: '/nonexistent/keys.json', CALVIN_SETTINGS_FILE: path.join(dir, 'config.json') },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   t.after(() => child.kill('SIGTERM'))

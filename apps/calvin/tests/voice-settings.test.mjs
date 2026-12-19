@@ -40,7 +40,7 @@ function startFakeSpeech() {
         previewCalls.push(json)
         // Minimal WAV header + a few bytes of PCM
         const wav = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVEfmt '), Buffer.alloc(40)])
-        res.writeHead(200, { 'Content-Type': 'audio/wav', 'X-Jarvis-Voice': json.voice || 'af_heart' })
+        res.writeHead(200, { 'Content-Type': 'audio/wav', 'X-Calvin-Voice': json.voice || 'af_heart' })
         res.end(wav)
         return
       }
@@ -74,11 +74,11 @@ test('voice settings: options, save + speech service update, preview, validation
   const speech = await startFakeSpeech()
   const speechUrl = `http://127.0.0.1:${speech.server.address().port}`
   const port = await freePort()
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-voice-test-'))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-voice-test-'))
   const settingsFile = path.join(dir, 'config.json')
   fs.writeFileSync(settingsFile, JSON.stringify({ nodePort: port, voicePort: 4180, voiceEnabled: true }))
   const child = spawn(process.execPath, [path.join(ROOT, 'src', 'server.mjs')], {
-    env: { ...process.env, PORT: String(port), CODEPLANS_API_KEY: '', CODEPLANS_KEYS_FILE: '/nonexistent/keys.json', JARVIS_SETTINGS_FILE: settingsFile, VOICE_HTTP_URL: speechUrl },
+    env: { ...process.env, PORT: String(port), CODEPLANS_API_KEY: '', CODEPLANS_KEYS_FILE: '/nonexistent/keys.json', CALVIN_SETTINGS_FILE: settingsFile, VOICE_HTTP_URL: speechUrl },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   t.after(() => {
@@ -142,9 +142,9 @@ test('voice settings: options, save + speech service update, preview, validation
 test('voice preview reports a clear error when the speech service is unavailable', async (t) => {
   const port = await freePort()
   const deadVoicePort = await freePort()
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-voice-test-'))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-voice-test-'))
   const child = spawn(process.execPath, [path.join(ROOT, 'src', 'server.mjs')], {
-    env: { ...process.env, PORT: String(port), CODEPLANS_API_KEY: '', CODEPLANS_KEYS_FILE: '/nonexistent/keys.json', JARVIS_SETTINGS_FILE: path.join(dir, 'config.json'), VOICE_HTTP_URL: `http://127.0.0.1:${deadVoicePort}` },
+    env: { ...process.env, PORT: String(port), CODEPLANS_API_KEY: '', CODEPLANS_KEYS_FILE: '/nonexistent/keys.json', CALVIN_SETTINGS_FILE: path.join(dir, 'config.json'), VOICE_HTTP_URL: `http://127.0.0.1:${deadVoicePort}` },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   t.after(() => child.kill('SIGTERM'))

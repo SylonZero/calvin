@@ -52,7 +52,7 @@ test('buildSidecarSpecs wires dev sidecars and env', () => {
     existsSync: (p) => existing.has(p),
   })
   assert.equal(specs.orchestrator.command, '/Applications/Electron')
-  assert.deepEqual(specs.orchestrator.args, ['/repo/apps/jarvis/src/server.mjs'])
+  assert.deepEqual(specs.orchestrator.args, ['/repo/apps/calvin/src/server.mjs'])
   assert.equal(specs.orchestrator.env.ELECTRON_RUN_AS_NODE, '1')
   assert.equal(specs.orchestrator.env.PORT, '4177')
   assert.equal(specs.orchestrator.env.CODEPLANS_MCP_URL, 'http://localhost:4123/api/mcp/mcp')
@@ -126,7 +126,7 @@ test('buildSidecarSpecs passes inference env to both sidecars when enabled', () 
     existsSync: (p) => existing.has(p),
   })
   assert.equal(forced.orchestrator.env.INFERENCE_ENABLED, '1')
-  assert.equal(forced.orchestrator.env.JARVIS_INFERENCE_OVERRIDE, '1')
+  assert.equal(forced.orchestrator.env.CALVIN_INFERENCE_OVERRIDE, '1')
 
   const openai = buildSidecarSpecs({
     appRoot,
@@ -160,7 +160,7 @@ test('loadConfig normalizes the inference provider block', () => {
 test('buildSidecarSpecs resolves packaged resources', () => {
   const resourcesPath = '/Applications/App.app/Contents/Resources'
   const existing = new Set([
-    `${resourcesPath}/app/apps/jarvis/src/server.mjs`,
+    `${resourcesPath}/app/apps/calvin/src/server.mjs`,
     `${resourcesPath}/voice/bin/codeplans-voice`,
     `${resourcesPath}/voice/server.py`,
   ])
@@ -173,7 +173,7 @@ test('buildSidecarSpecs resolves packaged resources', () => {
     env: {},
     existsSync: (p) => existing.has(p),
   })
-  assert.deepEqual(specs.orchestrator.args, [`${resourcesPath}/app/apps/jarvis/src/server.mjs`])
+  assert.deepEqual(specs.orchestrator.args, [`${resourcesPath}/app/apps/calvin/src/server.mjs`])
   assert.equal(specs.voice.command, `${resourcesPath}/voice/bin/codeplans-voice`)
   assert.deepEqual(specs.voice.args, [])
 })
@@ -195,7 +195,7 @@ test('loadConfig normalizes the account block and legacy apiKey seeds it', () =>
   assert.equal(modern.account.mcpUrl, 'https://cp.example.com/api/mcp/voice/mcp', 'mcpUrl derived from url')
 })
 
-test('buildSidecarSpecs passes the settings file and account env to jarvis; packaged has no demo keys', () => {
+test('buildSidecarSpecs passes the settings file and account env to calvin; packaged has no demo keys', () => {
   const appRoot = '/repo/apps/desktop'
   const existing = new Set(['/repo/codeplans-local/local-api-keys.json', '/repo/services/voice/.venv/bin/python', '/repo/services/voice/server.py'])
   const config = {
@@ -207,7 +207,7 @@ test('buildSidecarSpecs passes the settings file and account env to jarvis; pack
     voiceEnabled: true,
   }
   const dev = buildSidecarSpecs({ appRoot, execPath: '/e', config, configFile: '/user/config.json', env: {}, existsSync: (p) => existing.has(p) })
-  assert.equal(dev.orchestrator.env.JARVIS_SETTINGS_FILE, '/user/config.json')
+  assert.equal(dev.orchestrator.env.CALVIN_SETTINGS_FILE, '/user/config.json')
   assert.equal(dev.orchestrator.env.CODEPLANS_API_KEY, 'cpk_acct')
   assert.equal(dev.orchestrator.env.CODEPLANS_MCP_URL, 'https://cp.example.com/api/mcp/voice/mcp')
   assert.equal(dev.orchestrator.env.CODEPLANS_USER_NAME, 'Alex')
@@ -225,8 +225,8 @@ test('buildSidecarSpecs passes the settings file and account env to jarvis; pack
     env: {},
     existsSync: (p) => existing.has(p) || p.startsWith(resourcesPath),
   })
-  assert.equal(packaged.orchestrator.env.CODEPLANS_KEYS_FILE, undefined, 'packaged jarvis ships no demo keys')
-  assert.equal(packaged.orchestrator.env.JARVIS_SETTINGS_FILE, '/user/config.json')
+  assert.equal(packaged.orchestrator.env.CODEPLANS_KEYS_FILE, undefined, 'packaged calvin ships no demo keys')
+  assert.equal(packaged.orchestrator.env.CALVIN_SETTINGS_FILE, '/user/config.json')
 })
 
 test('voice settings: config normalization and env passthrough to the speech service', () => {
@@ -254,7 +254,7 @@ test('voice settings: config normalization and env passthrough to the speech ser
   assert.equal(specs.orchestrator.env.VOICE_HTTP_URL, 'http://127.0.0.1:4180')
 })
 
-test('harness mode spawns jarvis-mvp in dev and is ignored when packaged', () => {
+test('harness mode spawns calvin-harness in dev and is ignored when packaged', () => {
   const dir = tmpDir()
   assert.equal(loadConfig(dir).harness, false)
   fs.writeFileSync(configFile(dir), JSON.stringify({ harness: true }))
@@ -266,12 +266,12 @@ test('harness mode spawns jarvis-mvp in dev and is ignored when packaged', () =>
   const existing = new Set(['/repo/codeplans-local/local-api-keys.json', '/repo/services/voice/.venv/bin/python', '/repo/services/voice/server.py'])
   const base = { mcpUrl: 'http://localhost:4123/api/mcp/mcp', apiKey: '', nodePort: 4177, voicePort: 4180, voiceEnabled: true }
   const harness = buildSidecarSpecs({ appRoot, execPath: '/e', config: { ...base, harness: true }, env: {}, existsSync: (p) => existing.has(p) })
-  assert.deepEqual(harness.orchestrator.args, ['/repo/apps/jarvis-mvp/src/server.mjs'])
+  assert.deepEqual(harness.orchestrator.args, ['/repo/apps/calvin-harness/src/server.mjs'])
   assert.equal(harness.orchestrator.env.CODEPLANS_KEYS_FILE, '/repo/codeplans-local/local-api-keys.json')
   assert.equal(harness.harness, true)
 
   const product = buildSidecarSpecs({ appRoot, execPath: '/e', config: base, env: {}, existsSync: (p) => existing.has(p) })
-  assert.deepEqual(product.orchestrator.args, ['/repo/apps/jarvis/src/server.mjs'])
+  assert.deepEqual(product.orchestrator.args, ['/repo/apps/calvin/src/server.mjs'])
   assert.equal(product.harness, false)
 
   const resourcesPath = '/Applications/App.app/Contents/Resources'
@@ -284,7 +284,7 @@ test('harness mode spawns jarvis-mvp in dev and is ignored when packaged', () =>
     env: {},
     existsSync: (p) => existing.has(p) || p.startsWith(resourcesPath),
   })
-  assert.deepEqual(packaged.orchestrator.args, [`${resourcesPath}/app/apps/jarvis/src/server.mjs`])
+  assert.deepEqual(packaged.orchestrator.args, [`${resourcesPath}/app/apps/calvin/src/server.mjs`])
   assert.equal(packaged.harness, false, 'harness mode is dev-only')
 })
 
@@ -295,4 +295,32 @@ test('harness mode defaults inference to the Gemma 4 12B model unless overridden
   assert.equal(harnessInferenceModel({ model: null, env: {} }), HARNESS_DEFAULT_MODEL)
   assert.equal(harnessInferenceModel({ model: 'mlx-community/Qwen2.5-7B-Instruct-4bit', env: {} }), 'mlx-community/Qwen2.5-7B-Instruct-4bit')
   assert.equal(harnessInferenceModel({ model: DEFAULT_INFERENCE.model, env: { INFERENCE_MODEL: 'custom/model' } }), 'custom/model')
+})
+
+test('migrateLegacyConfig copies an old config.json once and leaves the original in place', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { migrateLegacyConfig, LEGACY_USER_DATA_DIR, configFile, ensureConfigFile } = await import('../lib/config.mjs')
+  const appDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-migrate-test-'))
+  const newDir = path.join(appDataDir, 'calvin-desktop')
+  const legacyDir = path.join(appDataDir, LEGACY_USER_DATA_DIR)
+  fs.mkdirSync(legacyDir, { recursive: true })
+  const legacyFile = path.join(legacyDir, 'config.json')
+  fs.writeFileSync(legacyFile, JSON.stringify({ account: { url: 'http://localhost:4123' } }))
+
+  assert.equal(migrateLegacyConfig(newDir, { appDataDir }), true)
+  assert.equal(fs.readFileSync(configFile(newDir), 'utf8'), fs.readFileSync(legacyFile, 'utf8'))
+  assert.equal(fs.existsSync(legacyFile), true, 'the original config.json is kept')
+
+  // Second call does nothing, and an existing new config is never overwritten.
+  fs.writeFileSync(configFile(newDir), JSON.stringify({ account: { url: 'http://new' } }))
+  assert.equal(migrateLegacyConfig(newDir, { appDataDir }), false)
+  assert.equal(JSON.parse(fs.readFileSync(configFile(newDir), 'utf8')).account.url, 'http://new')
+
+  // No legacy folder: nothing happens.
+  const otherDir = path.join(appDataDir, 'other')
+  assert.equal(migrateLegacyConfig(otherDir, { appDataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-empty-')) }), false)
+  assert.equal(fs.existsSync(configFile(otherDir)), false)
+  ensureConfigFile(newDir)
 })

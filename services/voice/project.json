@@ -1,5 +1,5 @@
 {
-  "name": "@jarvis/voice",
+  "name": "@calvin/voice",
   "sourceRoot": "services/voice",
   "projectType": "application",
   "targets": {
