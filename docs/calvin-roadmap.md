@@ -46,7 +46,7 @@ Each plan is its own branch, PR, tests + eval, design notes, release and journey
 | 9 | Beginner setup wizard and local CodePlans runtime | feature | 3, 4, 5, 6 + PyInstaller voice packaging | v0.17.0 |
 | 10 | Beginner rituals, lenses and patterns + done-when walkthrough | feature | 5, 6, 7, 8, 9 | v1.0.0 |
 
-**Prerequisite:** a CodePlans release that includes the voice endpoint. PR #136 (`feat/voice-mcp-readiness`) is merged to master (`7e53555`), but the latest tag is still v0.7.15 — a tagged release (and the standalone build the local runtime installs) is needed before plan 9.
+**Prerequisite:** CodePlans **v0.7.16** is shipped, pinned and live on Railway. It includes the voice endpoint (`/api/mcp/voice/mcp`, review-only) and the write tools (`create_spec`, `update_spec`, `create_code_plan`, `create_task`, `record_design_note`) on `/api/mcp/mcp`. Still needed for plan 9: pin the v0.7.16 standalone tarball URL and SHA-256 for the local runtime.
 
 **Carried-over work:** the open plan *Final packaging work for the desktop app* (PyInstaller voice bundling, work item `b5b5c4c0`) is a prerequisite for the "once by voice" clean-machine walkthrough; the open follow-up work item `3d690168` (8 refinements) stays open for review.
 
@@ -55,22 +55,31 @@ Each plan is its own branch, PR, tests + eval, design notes, release and journey
 - **Safety contract.** Every write is read back and needs an explicit yes, whichever tier and modality produced it. Calvin never deletes, archives, activates or ships anything, and never passes a harness a flag that skips its own permission prompts.
 - **Two tiers, one assistant.** Routed for small local models (today's design); model-led for cloud models and large local ones. Both emit the same turn output and pass the same validator and gate. Default tier per provider/model with a user override (routed for the 12B baseline; model-led for Claude and OpenAI).
 - **Secrets out of the database.** API keys live in the OS keychain (Electron `safeStorage`); the database keeps only references.
-- **Local CodePlans for a beginner.** Proposed: a pinned standalone CodePlans release tarball downloaded (or embedded) into userData, run on loopback by the Desktop Shell with the app's Node runtime; restart reuses data, upgrade runs migrations, uninstall offers to keep data. Cloning the repo and containers were rejected (need git/Node/pnpm or Docker).
-- **Harness auth.** The Claude Agent SDK docs do not allow third-party products to offer claude.ai login without approval; the harness uses the user's Anthropic API key (same key as the Claude model provider).
+- **Local CodePlans for a beginner.** Download the pinned v0.7.16 tarball on first use, cache it in userData, verify its SHA-256 hash before running it; run on loopback by the Desktop Shell with the app's Node runtime; restart reuses data, upgrade runs migrations, uninstall offers to keep data. Cloning the repo and containers were rejected (need git/Node/pnpm or Docker).
+- **Database driver.** Stable Drizzle + `better-sqlite3` (the same pairing CodePlans runs on SQLite), wrapped behind one module (`libs/infrastructure/db/driver.mjs`).
+- **Harness auth.** The Claude Agent SDK docs do not allow third-party products to offer claude.ai login without approval; the harness uses the user's Anthropic API key (same key as the Claude model provider). Calvin manages the sessions it starts and observes external sessions best-effort; the optional `http` hook is opt-in and off by default.
+- **Writes and keys.** Writes go through `/api/mcp/mcp` (the voice endpoint stays review-only). Existing CodePlans instances use a new **`author` scope** (`lib/mcp/tool-scopes.ts`): create/update only, never delete/archive/activate/complete/ship, enforced server-side. The local instance gets a full write key that never leaves the machine.
+- **Eval.** Model-led eval runs in CI on recorded fixtures; a manual/nightly live run against Claude and OpenAI refreshes them. Routed eval stays at 100%.
 - **Out of scope this round:** work-management stores, cloud voice services, other registries, GitLab, a Tauri shell.
 
-## Open questions for review
+## Decisions (review, 19 Dec)
 
-1. **Repo name:** `calvin` (proposed) or `calvin-assistant`? The rename PR updates references after the owner renames on GitHub.
-2. **CodePlans release:** which version should the release be (v0.8.0 or v0.7.16), and does CodePlans master already expose the write tools Calvin needs (`create_spec`, `update_spec`, `create_code_plan`, `create_task`, `record_design_note`) for a non-review key — or is a small server change needed?
-3. **Local CodePlans distribution:** download the pinned standalone tarball on first use (smaller app, needs network) or embed it in the app (larger, offline)? Proposed: download with embed as fallback.
-4. **SQLite driver:** `node:sqlite` + Drizzle 1.0 RC (proposed; no native addon; verified in Electron 45.7) vs stable Drizzle 0.45 + `better-sqlite3` (native rebuild + asar unpack) vs stable Drizzle + `sqlite-proxy` over `node:sqlite`.
-5. **Harness auth and scope:** confirm the user's Anthropic API key is the expected auth for Claude Code sessions (no subscription login), and that Calvin should manage sessions it starts plus best-effort observe external ones (transcript files are an internal format; an optional user-approved `http` hook can make external sessions live).
-6. **Tier defaults:** confirm routed for the 12B baseline and model-led for Claude/OpenAI; any local model size threshold for model-led?
-7. **Writes and keys:** confirm a key with create/update rights (no delete/archive/activate/ship) is acceptable for existing CodePlans instances, and that Calvin's local instance mints a write-capable key.
-8. **Model-led eval:** is a network eval against Claude/OpenAI acceptable (with recorded fixtures for CI), or should it be fixture-only?
-9. **"Start a project" ritual:** should assets be proposed automatically from the repo structure (registry read) for confirmation, or named by the user?
-10. **Old data:** copy an existing desktop `config.json` into the new Calvin userData folder once, or start fresh?
+1. **Repo name:** `calvin`.
+2. **CodePlans release:** v0.7.16 (shipped, pinned in enterprise, live on Railway). Write tools are already on master and exposed on `/api/mcp/mcp`; the voice endpoint is review-only, so Calvin uses `/api/mcp/mcp` for writes.
+3. **Local distribution:** download the pinned tarball on first use, cache it, verify its hash.
+4. **SQLite driver:** stable Drizzle + `better-sqlite3`, wrapped behind one module.
+5. **Harness:** Anthropic API key for Claude Code sessions; Calvin manages the sessions it starts and observes external ones best-effort; the `http` hook is opt-in, off by default.
+6. **Tier defaults:** routed for the 12B baseline and any local model under ~30B; model-led for Claude/OpenAI; user override; confirm the threshold with the eval.
+7. **Writes/keys:** add an `author` scope to CodePlans (`lib/mcp/tool-scopes.ts`): create/update only, never delete/archive/activate/complete/ship, enforced server-side; used for existing instances. The local instance gets a full write key that never leaves the machine.
+8. **Model-led eval:** recorded fixtures in CI, plus a manual/nightly live run against Claude and OpenAI that refreshes them.
+9. **Start a project:** Calvin proposes assets from the repo structure; the user confirms or edits.
+10. **Old data:** import an existing desktop `config.json` once on first launch, keep the original, log what was imported, and have the user re-enter any keys.
+
+## Open items
+
+- Pin the v0.7.16 standalone tarball URL and SHA-256 for the Local CodePlans Runtime (plan 9).
+- CodePlans: add the `author` scope in `lib/mcp/tool-scopes.ts` (work item `d1180bfe`, plan 8 consumes it).
+- Confirm the local-model size threshold (~30B) for the model-led tier with the model-led eval.
 
 ## Done when
 
