@@ -135,7 +135,85 @@ test('model-led tier emits the same turn-contract shape as the routed tier', asy
     assert.ok(key in res, `missing ${key}`)
   }
   assert.equal(res.inference.tier, 'model-led')
-  assert.equal(res.reply, res.spoken)
+  assert.equal(res.reply, 'You have one review waiting.')
+  // The deterministic closing question and offer are applied in both tiers.
+  assert.equal(res.spoken, 'You have one review waiting. Want to hear what is on your plate?')
+  assert.ok(Array.isArray(res.offers) && res.offers.length > 0)
+  assert.equal(res.state.pendingOffer.intent, 'my_work')
+})
+
+test('model-led tier runs a ritual all the way through: model tool call advances the step, yes completes it', async () => {
+  const { parseRitual } = await import('../../infrastructure/rituals.mjs')
+  const ritual = parseRitual(`---
+id: mini
+title: Mini review
+role: Architect
+description: tiny
+allowedTools: get_review_queue, get_spec, get_review, decide_review, approve_spec
+---
+## 1. Pick a spec
+action: queue_top
+prompt: Which one?
+tools: get_review_queue, get_spec, get_review
+## 2. Decide
+action: decide
+prompt: Approve it or request changes?
+tools: approve_spec, decide_review
+`)
+  const calls = []
+  const client = {
+    async callTool(name, args = {}) {
+      calls.push({ name, args })
+      if (name === 'get_review_queue') return { total: 1, next: [{ rank: 1, title: 'Auth API v2', subjectType: 'spec', subjectId: 's1', version: 5, section: 'look_again', verb: 'Look again', reviewId: 'r1', canDecide: true, why: ['changed'] }], sections: [] }
+      if (name === 'get_spec') return { id: 's1', title: 'Auth API v2', body: '## Rollout\n\nSessions roll out per region.', version: 5, status: 'in_review', specType: 'api' }
+      if (name === 'get_review') return { current: { id: 'r1', subjectVersion: 5, state: 'open' }, viewer: { canDecide: true } }
+      if (name === 'decide_review') return { state: args.decision }
+      return {}
+    },
+  }
+  const connector = defineConnector({
+    id: 'codeplans',
+    kind: 'registry',
+    provider: 'codeplans',
+    capabilities: ['read', 'review-decide'],
+    tools: [
+      defineTool({ name: 'get_review_queue', kind: 'registry', capability: 'read', handler: (a) => client.callTool('get_review_queue', a) }),
+      defineTool({ name: 'get_spec', kind: 'registry', capability: 'read', handler: (a) => client.callTool('get_spec', a) }),
+      defineTool({ name: 'get_review', kind: 'registry', capability: 'read', handler: (a) => client.callTool('get_review', a) }),
+      defineTool({ name: 'decide_review', kind: 'registry', capability: 'review-decide', mode: 'write', handler: (a) => client.callTool('decide_review', a) }),
+    ],
+  })
+  const provider = scriptedProvider([
+    { content: '', toolCalls: [{ id: 'c1', name: 'get_spec', args: { id: 's1' } }, { id: 'c2', name: 'get_review', args: { subjectType: 'spec', subjectId: 's1' } }] },
+    { content: 'Here is Auth API v2: it rolls sessions out per region and you can decide on it.' },
+  ])
+  const o = new Orchestrator({ client, user: { name: 'Alex' }, inference: provider, connectors: new ConnectorRegistry({ connectors: [connector] }), tier: 'model-led', rituals: [ritual] })
+
+  // Start runs step 1's deterministic action straight away.
+  let res = await o.handle('Start the mini review ritual', { modality: 'text' })
+  assert.equal(res.intent, 'start_ritual')
+  assert.equal(res.state.ritual.steps[0].status, 'now')
+
+  // The pick is a model-led turn; the model calls get_spec, which completes step 1
+  // and runs step 2's decide action automatically — exactly as in the routed tier.
+  res = await o.handle('the first one', { modality: 'text' })
+  assert.equal(res.intent, 'model_led')
+  assert.match(res.spoken, /Here is Auth API v2/)
+  assert.match(res.spoken, /what would you like to do\?/) // ritual notice appended by shared post-processing
+  assert.equal(res.state.ritual.steps[0].status, 'done')
+  assert.equal(res.state.ritual.steps[1].status, 'now')
+  assert.ok(res.suggestions.length > 0, 'follow-up suggestions are produced by the shared post-processing')
+
+  // Deciding and confirming use the shared gate and complete the ritual.
+  res = await o.handle('Approve it', { modality: 'text' })
+  assert.equal(res.intent, 'decide')
+  assert.equal(res.pending, true)
+  res = await o.handle('Yes', { modality: 'voice' })
+  assert.equal(res.intent, 'confirm')
+  assert.match(res.spoken, /^Recorded\./)
+  assert.match(res.spoken, /Ritual complete: Mini review\./)
+  assert.equal(res.state.ritual.completed, true)
+  assert.equal(calls.filter((c) => c.name === 'decide_review').length, 1)
 })
 
 test('write gate with the CodePlans registry connector: writes go to the author client once, audited with modality', async () => {
@@ -175,4 +253,19 @@ test('write gate with the CodePlans registry connector: writes go to the author 
   const again = await o.handle('Yes', { modality: 'text' })
   assert.equal(again.intent, 'affirm')
   assert.equal(writeCalls.length, 1)
+})
+
+test('the acknowledgement is surfaced immediately through onAck while tools run', async () => {
+  const { connectors } = registry()
+  const provider = scriptedProvider([
+    { content: '', toolCalls: [{ id: 't1', name: 'get_review_queue', args: {} }] },
+    { content: 'One review is waiting.', toolCalls: [] },
+  ])
+  const o = new Orchestrator({ client: { callTool: async () => ({}) }, user: { name: 'Alex' }, inference: provider, connectors, tier: 'model-led' })
+  const acks = []
+  const res = await o.handle('What is waiting?', { modality: 'text', onAck: (t) => acks.push(t) })
+  assert.equal(acks.length, 1)
+  assert.match(acks[0], /One moment/)
+  assert.equal(res.inference.ack, acks[0])
+  assert.match(res.spoken, /One review is waiting\./)
 })

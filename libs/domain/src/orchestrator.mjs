@@ -35,9 +35,9 @@ function focusMatchesQuery(focus, query) {
 // gate's own confirmations) and intents whose reply is itself a question, so
 // no closing offer is attached to them.
 const REPEAT_GUARD_EXEMPT = new Set([
-  'unknown', 'empty', 'confirm', 'cancel', 'decide', 'propose_decision', 'provide_note', 'defer_item',
+  'unknown', 'empty', 'confirm', 'cancel', 'propose_decision', 'provide_note', 'defer_item',
   'reset', 'help', 'greeting', 'repeat', 'affirm', 'decline', 'decline_offer',
-  'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual',
+  'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual', 'model_led',
 ])
 const NO_OFFER_INTENTS = new Set(['clarify', 'unknown', 'help', 'greeting', 'repeat', 'provide_note', 'empty', 'reset', 'confirm', 'cancel'])
 
@@ -171,7 +171,7 @@ export class Orchestrator {
    * Card clicks send the same canonical utterance the user could say plus an
    * actionId that references the offer, choice or row they answered.
    */
-  async handle(utterance, { modality = 'text', actionId = null } = {}) {
+  async handle(utterance, { modality = 'text', actionId = null, onAck = null } = {}) {
     const turnModality = ['voice', 'text', 'card'].includes(modality) ? modality : 'text'
     const turnActionId = typeof actionId === 'string' && actionId.trim() ? actionId.trim().slice(0, 120) : null
     const toolCalls = []
@@ -217,17 +217,14 @@ export class Orchestrator {
     // --- Model-led tier: the model runs a tool-calling loop over the curated
     // toolsets. Gate-owned turns (confirm/cancel/affirm/decline/reset/help/...)
     // stay deterministic so the read-back gate is identical in both tiers.
-    const MODEL_LED_DELEGATED = new Set(['confirm', 'cancel', 'affirm', 'decline', 'decline_offer', 'reset', 'help', 'greeting', 'repeat', 'empty', 'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual'])
-    if (
+    const MODEL_LED_DELEGATED = new Set(['confirm', 'cancel', 'affirm', 'decline', 'decline_offer', 'decide', 'propose_decision', 'defer_item', 'provide_note', 'reset', 'help', 'greeting', 'repeat', 'empty', 'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual'])
+    const modelLedEligible =
       this.tier === 'model-led' &&
-      this.connectors &&
+      Boolean(this.connectors) &&
       typeof this.inference?.chatWithTools === 'function' &&
       !MODEL_LED_DELEGATED.has(deterministic.intent) &&
       !ctx.pendingConfirmation &&
       !ctx.awaitingNote
-    ) {
-      return this.#modelLedHandle(utterance, { modality: turnModality, actionId: turnActionId, toolCalls, traced, deterministic })
-    }
 
     // A new, unrelated command discards a pending confirmation so an old
     // read-back can never be confirmed by an unrelated "yes" later.
@@ -247,7 +244,7 @@ export class Orchestrator {
     // intent at high confidence (>= 0.8).
     let inferenceTrace = null
     const inference = this.inference
-    if (inference && !ctx.pendingConfirmation && !ctx.awaitingNote && !viaOffer && !NEVER_INFERRED.has(intent.intent)) {
+    if (inference && !modelLedEligible && typeof inference.route === 'function' && !ctx.pendingConfirmation && !ctx.awaitingNote && !viaOffer && !NEVER_INFERRED.has(intent.intent)) {
       const started = Date.now()
       try {
         const route = await inference.route({
@@ -295,7 +292,7 @@ export class Orchestrator {
     if (ctx.pendingOffer) clearOffer(ctx)
 
     // --- Repeat guard: the same intent + args twice in a row must not replay the card ---
-    const repeatKey = turnKey(intent)
+    let repeatKey = turnKey(intent)
     const repeated =
       Boolean(ctx.lastTurn) &&
       ctx.lastTurn.key === repeatKey &&
@@ -310,7 +307,24 @@ export class Orchestrator {
     const ritualRunBefore = ctx.ritual?.runId || null
 
     let out
-    if (repeated) {
+    let modelLedTurn = null
+    if (modelLedEligible) {
+      // Model-led tier: produce the turn's output, then go through the same
+      // post-processing as every other turn (ritual progress, offers, audit).
+      modelLedTurn = await this.#modelLedHandle(utterance, { toolCalls, traced, onAck })
+      out = modelLedTurn.out
+      intent = { intent: 'model_led', args: {} }
+      repeatKey = turnKey(intent)
+      inferenceTrace = {
+        model: this.inference?.model || null,
+        tier: 'model-led',
+        route: false,
+        respond: false,
+        used: true,
+        ...(modelLedTurn.ack ? { ack: modelLedTurn.ack } : {}),
+        ...(modelLedTurn.error ? { error: modelLedTurn.error } : {}),
+      }
+    } else if (repeated) {
       out = { speech: "That's the same as what I just read out." }
     } else {
       try {
@@ -419,6 +433,7 @@ export class Orchestrator {
       !out.awaitingNote &&
       !ctx.pendingConfirmation &&
       !repeated &&
+      !modelLedTurn &&
       !NEVER_INFERRED.has(intent.intent) &&
       intent.intent !== 'unknown' &&
       intent.intent !== 'empty' &&
@@ -454,7 +469,12 @@ export class Orchestrator {
         /* keep the template speech */
       }
     }
-    if (inferenceTrace) inferenceTrace.used = Boolean(inferenceTrace.route || inferenceTrace.respond)
+    if (modelLedTurn) {
+      // The closing yes/no question is deterministic in both tiers.
+      const clean = stripTrailingQuestions(out.speech) || out.speech
+      out = { ...out, speech: clean }
+    }
+    if (inferenceTrace) inferenceTrace.used = inferenceTrace.used || Boolean(inferenceTrace.route || inferenceTrace.respond)
     if (brief) {
       const briefSpeech = stripTrailingQuestions(brief.summary) || brief.summary
       out = { ...out, speech: `${out.speech} ${briefSpeech} Key points: ${brief.points.join('; ')}.`.trim() }
@@ -483,7 +503,7 @@ export class Orchestrator {
     ctx.lastIntent = { intent: intent.intent, args: intent.args || {} }
     if (!repeated) ctx.lastTurn = { key: repeatKey, intent: intent.intent, args: intent.args || {} }
     ctx.history.push({ role: 'assistant', text: out.speech, modality: turnModality, at: new Date().toISOString() })
-    const actions = toolCalls.map((t) => ({ type: 'tool', name: t.name, ok: t.ok, durationMs: t.durationMs }))
+    const actions = [...toolCalls.map((t) => ({ type: 'tool', name: t.name, ok: t.ok, durationMs: t.durationMs })), ...(out.extraActions || [])]
     return {
       utterance,
       modality: turnModality,
@@ -510,9 +530,11 @@ export class Orchestrator {
   /**
    * Model-led tier turn: tool-calling loop over the curated connector toolsets.
    * Read tools run freely; write tools become proposals behind the same
-   * read-back and explicit-yes gate as the routed tier.
+   * read-back and explicit-yes gate as the routed tier. Returns the turn's
+   * output only — the caller runs the shared post-processing (ritual progress,
+   * offers, audit, repeat guard) so both tiers behave the same.
    */
-  async #modelLedHandle(utterance, { modality, actionId, toolCalls, traced, deterministic }) {
+  async #modelLedHandle(utterance, { toolCalls, traced, onAck = null }) {
     const ctx = this.ctx
     const tools = []
     for (const kind of ['registry', 'code_host', 'harness']) {
@@ -524,24 +546,54 @@ export class Orchestrator {
     let ack = null
     let result
     let error = null
+    const toolResults = []
     try {
       result = await runModelLedTurn({
         provider: this.inference,
         tools,
         messages: [...history, { role: 'user', content: utterance }],
-        callTool: (name, args) => traced.callTool(name, args),
+        callTool: async (name, args) => {
+          const value = await traced.callTool(name, args)
+          toolResults.push({ name, args, value })
+          return value
+        },
         onAck: (text) => {
           ack = text
+          // Surface the short acknowledgement immediately (spoken/shown while tools run).
+          try {
+            onAck?.(text)
+          } catch {
+            /* acknowledgement is best effort */
+          }
         },
       })
     } catch (err) {
       error = err
       result = { reply: '', actions: [], proposals: [] }
     }
-    const actions = [
-      ...toolCalls.map((t) => ({ type: 'tool', name: t.name, ok: t.ok, durationMs: t.durationMs })),
-      ...result.proposals.map((p) => ({ type: 'proposal', name: p.tool, ok: true })),
-    ]
+    // Reading a spec or code plan through the model updates the engine's focus
+    // exactly as a routed read_item does, so "approve it" and the gate work next.
+    const read = [...toolResults].reverse().find((t) => t.name === 'get_spec' || t.name === 'get_code_plan')
+    if (read && !ctx.focusReview) {
+      const subjectType = read.name === 'get_spec' ? 'spec' : 'code_plan'
+      const item = (ctx.lastList?.items || []).find((it) => it.subjectId === read.args?.id) || (ctx.lastList?.items || []).find((it) => it.subjectType === subjectType)
+      const val = read.value || {}
+      ctx.focusReview = {
+        subjectType,
+        subjectId: item?.subjectId || read.args?.id || val.id || null,
+        title: item?.title || val.title || 'this item',
+        version: val.version ?? item?.version ?? null,
+        reviewId: item?.reviewId || null,
+        canDecide: Boolean(item?.canDecide),
+        canRatify: Boolean(item?.canRatify),
+        why: item?.why || [],
+        section: item?.section || null,
+        rank: item?.rank ?? null,
+        productName: val.productName || item?.productName || null,
+        reviewState: val.status || null,
+      }
+    }
+    const extraActions = result.proposals.map((p) => ({ type: 'proposal', name: p.tool, ok: true }))
     let speech = result.reply || (error ? `Sorry, the model failed: ${error?.message || error}` : "I'm not sure how to help with that yet.")
     let card = null
     let pending = false
@@ -560,29 +612,14 @@ export class Orchestrator {
       card = { type: 'confirm', kindLabel: 'Write read-back', title: proposal.tool, meta: 'proposal', decision: 'write', body: readback }
       pending = true
     }
-    ctx.lastIntent = { intent: 'model_led', args: {} }
-    ctx.history.push({ role: 'assistant', text: speech, modality, at: new Date().toISOString() })
-    const inferenceTrace = { model: this.inference?.model || null, tier: 'model-led', used: true, ack: ack || undefined, ...(error ? { error: error?.message || String(error) } : {}) }
-    const turn = {
-      utterance,
-      modality,
-      actionId: actionId || undefined,
-      intent: 'model_led',
-      reply: speech,
-      spoken: speech,
+    const out = {
       speech,
-      templateSpeech: null,
       detail: speech,
       card: card || { type: 'generic', kindLabel: 'Model-led', title: ctx.focusReview?.title || ctx.activeAsset?.name || ctx.activeProduct?.name || 'Calvin', meta: this.inference?.model || '', body: speech },
-      suggestions: suggestionsFor('my_work', ctx, {}),
-      offers: [],
-      actions,
-      toolCalls,
-      state: contextSummary(ctx),
       pending,
-      inference: inferenceTrace,
+      extraActions,
     }
-    return turn
+    return { out, ack, error }
   }
 
   /** Confirm a model-led write proposal: execute it now (and only now). */

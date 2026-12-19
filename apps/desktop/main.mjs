@@ -18,6 +18,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildSidecarSpecs, configFile, ensureConfigFile, harnessInferenceModel, loadConfig, logsDir, migrateLegacyConfig, writeConfig } from './lib/config.mjs'
 import { SecretStore, migratePlaintextSecrets } from './lib/secrets.mjs'
+import { createSecretsServer } from './lib/secrets-server.mjs'
 import { SidecarManager, waitForHttp } from './lib/sidecars.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -69,7 +70,13 @@ async function bootstrap() {
   const secretValues = {
     codeplansApiKey: secrets.get('codeplans.apiKey') || '',
     inferenceApiKey: secrets.get('inference.apiKey') || '',
+    anthropicApiKey: secrets.get('inference.apiKey') || '',
   }
+  // Loopback endpoint so the orchestrator can move keys into the keychain at
+  // save time (Electron safeStorage is only available in this main process).
+  const secretsServer = createSecretsServer({ store: secrets })
+  const secretsUrl = await secretsServer.start()
+  secretsServer.stopOnQuit = () => secretsServer.stop()
   // Start with local inference on without editing config.json:
   //   electron . --inference   (or CODEPLANS_DESKTOP_INFERENCE=1)
   const inferenceFlag =
@@ -109,6 +116,8 @@ async function bootstrap() {
     configFile: configFile(dir),
     secrets: secretValues,
     dbPath: path.join(dir, 'calvin.db'),
+    secretsUrl,
+    secretsToken: secretsServer.token,
   })
   const baseUrl = specs.urls.orchestrator
   const origin = new URL(baseUrl).origin

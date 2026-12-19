@@ -88,3 +88,75 @@ test('harness connector: read-only tools work, hand-off requires a runner and ke
   assert.equal(noRunner.tool('start_session').mode, 'write')
   assert.equal(new ConnectorRegistry({ connectors: [noRunner] }).hasCapability('harness', 'observe'), true)
 })
+
+test('createClaudeRunner starts headless sessions with permissionMode default and no skip-permission flags', async () => {
+  const { EventEmitter } = await import('node:events')
+  const { createClaudeRunner } = await import('../connectors/claude-code.mjs')
+  const spawned = []
+  const spawnImpl = (bin, args, opts) => {
+    const child = new EventEmitter()
+    child.stdout = new EventEmitter()
+    child.stderr = new EventEmitter()
+    child.kill = () => {
+      child.killedByTest = true
+    }
+    spawned.push({ bin, args, opts, child })
+    // Emit a stream-json init event and a result after a tick.
+    setTimeout(() => {
+      child.stdout.emit('data', `${JSON.stringify({ type: 'system', subtype: 'init', session_id: 'sess-xyz-1', cwd: opts.cwd })}\n`)
+      child.stdout.emit('data', `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read' }, { type: 'text', text: 'Working on it.' }] } })}\n`)
+      child.stdout.emit('data', `${JSON.stringify({ type: 'result', subtype: 'success', session_id: 'sess-xyz-1', result: 'Done: changed auth.js' })}\n`)
+      child.emit('close', 0)
+    }, 5)
+    return child
+  }
+  const runner = createClaudeRunner({ spawnImpl, apiKey: 'sk-ant-test' })
+  const started = await runner.startSession({ cwd: '/repo/app', prompt: 'Fix the auth redirect', allowedTools: ['Read', 'Edit'], permissionMode: 'default' })
+  assert.equal(started.sessionId, 'sess-xyz-1')
+  assert.equal(started.status, 'running')
+  const [call] = spawned
+  assert.equal(call.bin, 'claude')
+  assert.deepEqual(call.args.slice(0, 4), ['-p', 'Fix the auth redirect', '--output-format', 'stream-json'])
+  assert.equal(call.args.includes('--verbose'), true)
+  const modeIdx = call.args.indexOf('--permission-mode')
+  assert.equal(call.args[modeIdx + 1], 'default')
+  const toolsIdx = call.args.indexOf('--allowedTools')
+  assert.equal(call.args[toolsIdx + 1], 'Read,Edit')
+  assert.equal(call.args.some((a) => /dangerously|skip.?permission|bypass/i.test(a)), false, 'no permission-skipping flags')
+  assert.equal(call.opts.cwd, '/repo/app')
+  assert.equal(call.opts.env.ANTHROPIC_API_KEY, 'sk-ant-test')
+  const summary = await started.done
+  assert.equal(summary.status, 'done')
+  assert.match(summary.lastMessage, /changed auth\.js/)
+
+  // Refuses any permission mode other than default.
+  await assert.rejects(() => runner.startSession({ cwd: '/repo/app', prompt: 'x', allowedTools: [], permissionMode: 'bypassPermissions' }), /not allowed/)
+  await assert.rejects(() => runner.startSession({ cwd: '/repo/app', prompt: 'x', allowedTools: [], permissionMode: 'dontAsk' }), /not allowed/)
+
+  // Resume uses --resume <session-id>; stop kills the tracked child.
+  await runner.resumeSession({ cwd: '/repo/app', sessionId: 'sess-xyz-1', prompt: 'Continue' })
+  const resumed = spawned.at(-1)
+  const resumeIdx = resumed.args.indexOf('--resume')
+  assert.equal(resumed.args[resumeIdx + 1], 'sess-xyz-1')
+  const stopped = await runner.stopSession({ sessionId: 'sess-xyz-1' })
+  assert.equal(stopped.stopped, true)
+})
+
+test('the connector with the real runner starts a session through start_session', async () => {
+  const { EventEmitter } = await import('node:events')
+  const { createClaudeRunner } = await import('../connectors/claude-code.mjs')
+  const spawnImpl = (bin, args, opts) => {
+    const child = new EventEmitter()
+    child.stdout = new EventEmitter()
+    child.stderr = new EventEmitter()
+    child.kill = () => {}
+    setTimeout(() => child.stdout.emit('data', `${JSON.stringify({ type: 'system', subtype: 'init', session_id: 'sess-real-1' })}\n`), 5)
+    return child
+  }
+  const runner = createClaudeRunner({ spawnImpl })
+  const adapter = createTranscriptAdapter({ runner, home: fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-runner-')) })
+  const connector = createClaudeCodeHarnessConnector({ adapter, cwd: '/repo/app' })
+  const res = await connector.callTool('start_session', { prompt: 'Do the task', allowedTools: ['Read'] })
+  assert.equal(res.sessionId, 'sess-real-1')
+  assert.equal(res.status, 'running')
+})

@@ -1,0 +1,125 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createAppServer } from '../../../libs/infrastructure/server/http-server.mjs'
+import { Orchestrator } from '../../../libs/domain/src/orchestrator.mjs'
+
+function startFakeKeychain() {
+  const secrets = new Map()
+  const calls = []
+  const server = http.createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => (body += c))
+    req.on('end', () => {
+      if (req.headers.authorization !== 'Bearer tok') {
+        res.writeHead(401)
+        res.end('{}')
+        return
+      }
+      const url = new URL(req.url, 'http://x')
+      if (req.method === 'POST' && url.pathname === '/secrets') {
+        const { name, value } = JSON.parse(body || '{}')
+        secrets.set(name, value)
+        calls.push({ op: 'put', name })
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, ref: `secret:${name}` }))
+      } else if (req.method === 'GET' && url.pathname.startsWith('/secrets/')) {
+        const name = decodeURIComponent(url.pathname.slice('/secrets/'.length))
+        calls.push({ op: 'get', name })
+        if (!secrets.has(name)) {
+          res.writeHead(404)
+          res.end('{}')
+        } else {
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ ok: true, value: secrets.get(name) }))
+        }
+      } else {
+        res.writeHead(404)
+        res.end('{}')
+      }
+    })
+  })
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, secrets, calls, url: `http://127.0.0.1:${server.address().port}` })))
+}
+
+async function startApp(t, env, settingsFile = null) {
+  const app = createAppServer({
+    appId: 'calvin',
+    appName: 'Calvin',
+    publicDirs: [],
+    demoKeysFile: null,
+    settingsFile,
+    env: { CODEPLANS_MCP_URL: 'http://127.0.0.1:1/x', ...env },
+    Orchestrator,
+  })
+  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve))
+  t.after(() => app.server.close())
+  return { base: `http://127.0.0.1:${app.server.address().port}`, app }
+}
+
+async function jsonReq(url, method, body) {
+  const res = await fetch(url, { method, headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+  return { status: res.status, data: await res.json() }
+}
+
+test('saving a cloud API key moves it into the keychain at save time and resolves it for providers', async (t) => {
+  const keychain = await startFakeKeychain()
+  t.after(() => keychain.server.close())
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-byok-'))
+  const settingsFile = path.join(dir, 'config.json')
+  const { base, app } = await startApp(t, { CALVIN_SECRETS_URL: keychain.url, CALVIN_SECRETS_TOKEN: 'tok' }, settingsFile)
+
+  const put = await jsonReq(`${base}/api/settings/inference`, 'PUT', { enabled: true, provider: 'anthropic', apiKey: 'sk-ant-secret', tier: 'routed' })
+  assert.equal(put.status, 200)
+  assert.equal(put.data.inference.model, 'claude-sonnet-5-5', 'anthropic default model, not Qwen')
+  assert.equal(put.data.inference.tier, 'model-led', 'cloud providers are always model-led')
+  // The key went to the keychain, not config.json.
+  assert.equal(keychain.secrets.get('inference.apiKey'), 'sk-ant-secret')
+  const onDisk = fs.readFileSync(settingsFile, 'utf8')
+  assert.equal(onDisk.includes('sk-ant-secret'), false, 'no plaintext key in config.json')
+  const saved = JSON.parse(onDisk).inference
+  assert.equal(saved.apiKeyRef, 'secret:inference.apiKey')
+  assert.equal(saved.apiKey, null)
+  assert.equal(saved.model, 'claude-sonnet-5-5')
+
+  // The provider is rebuilt from the keychain value and attached to a session.
+  const sessionId = 'test-session'
+  app.sessions.set(sessionId, { orchestrator: new Orchestrator({ client: { callTool: async () => ({}) }, user: { name: 'Alex' } }), user: { name: 'Alex' }, apiKey: 'cpk_x' })
+  const put2 = await jsonReq(`${base}/api/settings/inference`, 'PUT', { enabled: true, provider: 'anthropic' })
+  assert.equal(put2.status, 200)
+  const attached = app.sessions.get(sessionId).orchestrator
+  assert.equal(attached.tier, 'model-led')
+  assert.equal(attached.inference?.id, 'anthropic', 'provider resolved from the keychain')
+  assert.equal(attached.inference.model, 'claude-sonnet-5-5')
+  assert.ok(keychain.calls.some((c) => c.op === 'get' && c.name === 'inference.apiKey'))
+})
+
+test('saving the CodePlans account key uses the keychain and keeps config.json clean', async (t) => {
+  const keychain = await startFakeKeychain()
+  t.after(() => keychain.server.close())
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-byok-acc-'))
+  const settingsFile = path.join(dir, 'config.json')
+  // Fake MCP so the connection test can pass.
+  const mcp = http.createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => (body += c))
+    req.on('end', () => {
+      const msg = JSON.parse(body || '{}')
+      const result = msg.method === 'tools/list' ? { tools: [] } : { content: [{ type: 'text', text: JSON.stringify({ user: { name: 'Alex', email: 'alex@example.com' }, lenses: ['developer'], defaultLens: 'developer' }) }] }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result })}\n\n`)
+    })
+  })
+  await new Promise((r) => mcp.listen(0, '127.0.0.1', r))
+  t.after(() => mcp.close())
+  const { base } = await startApp(t, { CALVIN_SECRETS_URL: keychain.url, CALVIN_SECRETS_TOKEN: 'tok' }, settingsFile)
+  const put = await jsonReq(`${base}/api/settings/account`, 'PUT', { url: `http://127.0.0.1:${mcp.address().port}`, apiKey: 'cpk_secret_value', name: 'Alex' })
+  assert.equal(put.status, 200)
+  assert.equal(keychain.secrets.get('codeplans.apiKey'), 'cpk_secret_value')
+  const onDisk = fs.readFileSync(settingsFile, 'utf8')
+  assert.equal(onDisk.includes('cpk_secret_value'), false, 'no plaintext account key in config.json')
+  assert.equal(JSON.parse(onDisk).account.apiKeyRef, 'secret:codeplans.apiKey')
+})

@@ -185,3 +185,45 @@ test('the database logs confirmed decisions with modality and imports a legacy c
   assert.equal(logged[0].targetRef, 'API Gateway v2 contract')
   assert.ok(logged[0].confirmedAt)
 })
+
+test('/api/turn with stream:true emits an ack line while tools run and then the result', async (t) => {
+  class AckOrchestrator extends Orchestrator {
+    async handle(text, opts = {}) {
+      try {
+        opts.onAck?.('One moment — checking your workspace.')
+      } catch {
+        /* ignore */
+      }
+      return super.handle(text, opts)
+    }
+  }
+  const mcp = await startFakeMcp()
+  const app = createAppServer({
+    appId: 'calvin',
+    appName: 'Calvin',
+    publicDirs: [],
+    demoKeysFile: null,
+    settingsFile: null,
+    env: { CODEPLANS_MCP_URL: `http://127.0.0.1:${mcp.address().port}/api/mcp/voice/mcp`, CODEPLANS_API_KEY: 'cpk_test' },
+    Orchestrator: AckOrchestrator,
+  })
+  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve))
+  t.after(() => {
+    app.server.close()
+    mcp.close()
+  })
+  const base = `http://127.0.0.1:${app.server.address().port}`
+  const sessionId = await startSession(base)
+  const res = await fetch(`${base}/api/turn`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId, modality: 'text', text: "What's on my plate?", stream: true }),
+  })
+  assert.equal(res.status, 200)
+  assert.match(res.headers.get('content-type'), /ndjson/)
+  const lines = (await res.text()).split('\n').filter(Boolean).map((l) => JSON.parse(l))
+  assert.equal(lines[0].type, 'ack')
+  assert.match(lines[0].text, /One moment/)
+  assert.equal(lines.at(-1).type, 'result')
+  assert.equal(lines.at(-1).result.intent, 'my_work')
+})

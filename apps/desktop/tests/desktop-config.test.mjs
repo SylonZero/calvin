@@ -377,3 +377,34 @@ test('buildSidecarSpecs passes keychain secrets and the database path to the orc
   assert.equal(specs.orchestrator.env.CALVIN_DB_PATH, '/user/calvin.db')
   assert.equal(specs.orchestrator.env.CALVIN_SETTINGS_FILE, '/user/config.json')
 })
+
+test('secrets server stores and reads secrets over loopback with a bearer token', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { SecretStore } = await import('../lib/secrets.mjs')
+  const { createSecretsServer } = await import('../lib/secrets-server.mjs')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-secrets-server-'))
+  const encrypt = (s) => Buffer.from(Buffer.from(s, 'utf8').map((b) => b ^ 0x33))
+  const decrypt = (b) => Buffer.from(b.map((x) => x ^ 0x33)).toString('utf8')
+  const store = new SecretStore({ dir, encrypt, decrypt, isAvailable: () => true })
+  const srv = createSecretsServer({ store, token: 'tok-123' })
+  const url = await srv.start()
+  try {
+    const unauthorized = await fetch(`${url}/secrets`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'inference.apiKey', value: 'sk-secret' }) })
+    assert.equal(unauthorized.status, 401)
+    const put = await fetch(`${url}/secrets`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-123' }, body: JSON.stringify({ name: 'inference.apiKey', value: 'sk-secret' }) })
+    assert.equal(put.status, 200)
+    const putBody = await put.json()
+    assert.equal(putBody.ref, 'secret:inference.apiKey')
+    assert.equal(store.get('inference.apiKey'), 'sk-secret')
+    const got = await fetch(`${url}/secrets/inference.apiKey`, { headers: { Authorization: 'Bearer tok-123' } })
+    assert.equal((await got.json()).value, 'sk-secret')
+    const missing = await fetch(`${url}/secrets/nope`, { headers: { Authorization: 'Bearer tok-123' } })
+    assert.equal(missing.status, 404)
+    // Stored ciphertext is not plaintext.
+    assert.equal(fs.readFileSync(store.file('inference.apiKey')).toString('utf8').includes('sk-secret'), false)
+  } finally {
+    srv.stop()
+  }
+})
