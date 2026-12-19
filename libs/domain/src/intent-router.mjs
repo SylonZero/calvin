@@ -8,7 +8,7 @@
  * return the same { intent, args } shape.
  */
 
-import { pendingIsExpired } from './context.mjs'
+import { offerIsExpired, pendingIsExpired } from './context.mjs'
 
 export const LENS_WORDS = {
   developer: 'developer',
@@ -92,6 +92,16 @@ function matchLens(norm) {
 const AFFIRMATIVE = /^(yes|yeah|yep|yup|ya|confirm|confirmed|correct|affirmative|do it|go ahead|go for it|proceed|sure|ok|okay|please do|i confirm)\b/
 const NEGATIVE = /^(no|nope|nah|cancel|stop|abort|dont|do not|never mind|nevermind|forget it|not now)\b/
 
+// A bare yes/no is the whole utterance ("yes", "sure please", "no thanks") —
+// not the start of a longer command like "ok what's on my plate".
+const BARE_AFFIRM = /^(yes|yeah|yep|yup|ya|sure|ok|okay|alright|all right|go ahead|go for it|do it|please do|proceed|confirm|confirmed|correct|affirmative|sounds good|lets do it|let us do it)( please| thanks| thank you| then)?$/
+const BARE_NEG = /^(no|nope|nah|dont|do not|never mind|nevermind|forget it|not now|no thanks|no thank you|not right now|no i dont|absolutely not)( please| thanks| thank you| then)?$/
+
+// "the second one instead" picks another item from the list rather than
+// accepting or declining the pending offer.
+const ORDINAL_WORDS = 'first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|1st|2nd|3rd|4th|5th|6th|7th|8th|9th|10th|one|two|three|four|five|six|seven|eight|nine|ten|\\d{1,2}'
+const ORDINAL_INSTEAD = new RegExp(`^(?:no\\s+|actually\\s+|ok\\s+|okay\\s+)?(?:the\\s+|number\\s*)?(?:${ORDINAL_WORDS})(?:\\s+one)?\\s+instead$`)
+
 /**
  * @param {string} text
  * @param {object} ctx session context
@@ -110,6 +120,15 @@ export function parseIntent(text, ctx = {}) {
     if (NEGATIVE.test(norm)) return { intent: 'cancel', args: {} }
   }
 
+  // --- Pending offer: yes runs the offered intent + args, no clears it ---
+  // A live decision read-back always wins over an offer (handled above).
+  const offer = ctx.pendingOffer
+  const offerLive = offer && !offerIsExpired(offer)
+  if (offerLive && !ORDINAL_INSTEAD.test(norm)) {
+    if (AFFIRMATIVE.test(norm)) return { intent: offer.intent, args: { ...(offer.args || {}) }, viaOffer: true }
+    if (NEGATIVE.test(norm) && !/\britual\b/.test(norm)) return { intent: 'decline_offer', args: {} }
+  }
+
   // --- Global commands ---
   if (/^(hi|hello|hey|good morning|good afternoon|good evening)\b/.test(norm)) return { intent: 'greeting', args: {} }
   if (/^(help|what can you do|what can i say|commands|options)\b/.test(norm)) return { intent: 'help', args: {} }
@@ -117,6 +136,19 @@ export function parseIntent(text, ctx = {}) {
     return { intent: 'reset', args: {} }
   }
   if (/^(cancel|never mind|nevermind|forget it|stop)\b/.test(norm) && !/\britual\b/.test(norm)) return { intent: 'cancel', args: {} }
+
+  // Bare yes/no with nothing pending: a short clarification, never the previous intent.
+  if (BARE_AFFIRM.test(norm)) return { intent: 'affirm', args: {} }
+  if (BARE_NEG.test(norm)) return { intent: 'decline', args: {} }
+
+  // Repeat: say the previous reply again ("repeat that", "read that again").
+  // "repeat the last one" / "tell me about the last one" still reads the list item.
+  if (
+    !/\b(last|final)\s+(one|item|thing)\b/.test(norm) &&
+    (/\b(repeat|say (that|it) again|read (that|it) again|come again|pardon)\b/.test(norm) || /^(again|what was that( again)?)$/.test(norm))
+  ) {
+    return { intent: 'repeat', args: {} }
+  }
 
   // --- Waiting for a note (changes requested / comment) ---
   if (ctx.awaitingNote) {
@@ -242,7 +274,7 @@ export function parseIntent(text, ctx = {}) {
 
   // --- My Work & review queue ---
   const allScope = /\b(across all products|all products|every product|all my products|entire workspace|workspace wide|workspace-wide)\b/.test(norm)
-  if (/\b(my work|on my plate|what.s on my plate|what do i have|what.s waiting on me|what is waiting on me|what.s on my desk|my queue|what.s new for me|what.s on my todo|my tasks)\b/.test(norm)) {
+  if (/\b(my work|on my plate|what.s on my plate|what do i have|what.s waiting (on|for) me|what is waiting (on|for) me|what.s on my desk|my queue|what.s new for me|what.s on my todo|my tasks)\b/.test(norm)) {
     return { intent: 'my_work', args: { all: allScope } }
   }
   if (/\b(what needs me|what needs my attention|what needs attention|what.s next|walk me through|what needs a decision|what.s blocking me|needs you|needs me)\b/.test(norm)) {
@@ -352,6 +384,7 @@ export function parseIntent(text, ctx = {}) {
   }
   const bareOrdinal = norm.match(/^(?:the\s+)?(?:number\s*)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|top|1|2|3|4|5|6|7|8|9|10)(?:\s+one)?$/)
   if (bareOrdinal) return { intent: 'read_item', args: { index: matchOrdinal(norm) } }
+  if (ORDINAL_INSTEAD.test(norm)) return { intent: 'read_item', args: { index: matchOrdinal(norm) } }
   if (/\bwhy (is )?(it|this|that) (ranked|here|first|so high)\b|\bwhy\b.*\brank/.test(norm)) return { intent: 'explain_why', args: {} }
 
   return { intent: 'unknown', args: { text: raw } }

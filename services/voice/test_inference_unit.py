@@ -119,10 +119,10 @@ class GroundedRoutingTests(unittest.TestCase):
     def test_prompts_cover_conversational_intents(self):
         import inference
 
-        for word in ("clarify", "repeat", "propose_decision", "alternatives", "suggestions"):
+        for word in ("clarify", "repeat", "propose_decision", "alternatives", "offer"):
             self.assertIn(word, inference.ROUTE_SYSTEM_PROMPT + inference.RESPOND_SYSTEM_PROMPT)
 
-    def test_respond_forwards_suggestions(self):
+    def test_respond_forwards_only_the_offer(self):
         import asyncio
         import inference
 
@@ -141,11 +141,12 @@ class GroundedRoutingTests(unittest.TestCase):
                 template_speech="draft",
                 detail="",
                 state={},
-                suggestions=["tell me about the first one"],
+                offer="Want me to go through the first one?",
             )
         )
         self.assertEqual(out["speech"], "A natural reply.")
-        self.assertIn('"suggestions": ["tell me about the first one"]', captured["payload"])
+        self.assertIn('"offer": "Want me to go through the first one?"', captured["payload"])
+        self.assertNotIn("suggestions", captured["payload"])
 
 
 class Gemma4ChannelTests(unittest.TestCase):

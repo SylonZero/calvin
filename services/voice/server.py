@@ -233,6 +233,8 @@ class InferRespondRequest(BaseModel):
     templateSpeech: str
     detail: str = ""
     state: dict = {}
+    offer: str | None = None
+    # Accepted for older clients; user-voice suggestions are no longer sent to the model.
     suggestions: list[str] = []
 
 
@@ -341,7 +343,7 @@ async def infer_respond(req: InferRespondRequest):
             template_speech=req.templateSpeech,
             detail=req.detail,
             state=req.state,
-            suggestions=req.suggestions,
+            offer=req.offer,
         )
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": f"{type(e).__name__}: {e}"}

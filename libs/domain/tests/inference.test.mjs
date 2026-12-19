@@ -151,7 +151,7 @@ test('inference routes a free-form utterance and humanizes the reply', async () 
   assert.equal(res.intent, 'my_work')
   assert.equal(inference.calls.route.length, 1)
   assert.equal(inference.calls.route[0].context.product, null)
-  assert.equal(res.speech, 'You have two things waiting on you today, Alex.')
+  assert.equal(res.speech, 'You have two things waiting on you today, Alex. Want me to go through the first one?')
   assert.equal(res.inference.used, true)
   assert.equal(res.inference.route, true)
   assert.equal(res.inference.respond, true)
@@ -321,7 +321,7 @@ test('an alternative route is used when the top route fails validation', async (
     respondResult: null,
   })
   const o = new Orchestrator({ client: mcp, user: USER, inference })
-  const res = await o.handle('Give me the rundown on what is waiting for me')
+  const res = await o.handle('Give me the rundown on my day')
   assert.equal(res.intent, 'my_work')
   assert.equal(res.inference.route, true)
   assert.equal(res.inference.alternative, true)
@@ -407,7 +407,7 @@ test('a proposed decision with a subject query resolves the subject by search', 
   assert.equal(calls.some((c) => c.name === 'decide_review'), false)
 })
 
-test('respond receives deterministic suggestions and the router receives grounded context', async () => {
+test('respond receives the assistant-voice offer (never user-voice suggestions) and the router receives grounded context', async () => {
   const mcp = makeMcpClient()
   const inference = makeInference({
     routeResult: (req) =>
@@ -419,7 +419,7 @@ test('respond receives deterministic suggestions and the router receives grounde
   const o = new Orchestrator({ client: mcp, user: USER, inference })
   await o.handle('Switch to Codeplans API')
   await o.handle('Open API Gateway')
-  await o.handle('What is on my plate?')
+  const res0 = await o.handle('What is on my plate?')
 
   const routeCtx = inference.calls.route.at(-1).context
   assert.deepEqual(routeCtx.products, [{ name: 'Codeplans API', slug: 'codeplans-api' }])
@@ -429,8 +429,9 @@ test('respond receives deterministic suggestions and the router receives grounde
   assert.equal(JSON.stringify(routeCtx).includes('cpk_'), false)
 
   const respondReq = inference.calls.respond.at(-1)
-  assert.ok(Array.isArray(respondReq.suggestions) && respondReq.suggestions.length > 0)
-  assert.ok(respondReq.suggestions.includes('tell me about the first one'))
+  assert.equal(respondReq.offer, 'Want me to go through the first one?')
+  assert.equal(respondReq.suggestions, undefined, 'user-voice suggestions must never reach the reply prompt')
+  assert.ok(res0.suggestions.includes('tell me about the first one'), 'user-voice form stays in the panel')
 })
 
 test('propose_decision validation requires a focus or query and rejects gate-owned intents', () => {
@@ -758,4 +759,76 @@ test('a smart review brief is added when inference summarize is available', asyn
   assert.equal(res.inference.summarize, true)
   assert.equal(inference.calls.summarize.length, 1)
   assert.equal(inference.calls.summarize[0].title, 'API Gateway v2 contract')
+})
+
+// ---------- pending offers with inference ----------
+
+test('the closing question is deterministic: a model-written question is stripped and the offer question appended', async () => {
+  const mcp = makeMcpClient()
+  const inference = makeInference({
+    routeResult: { intent: 'my_work', args: { all: false }, confidence: 0.92, reason: 'work summary' },
+    respondResult: { speech: 'You have one thing waiting. Would you like me to go through the first one?' },
+  })
+  const o = new Orchestrator({ client: mcp, user: USER, inference })
+  const res = await o.handle("What's on my plate?")
+  assert.equal(res.inference.respond, true)
+  assert.equal(res.speech, 'You have one thing waiting. Want me to go through the first one?')
+  assert.equal(inference.calls.respond.at(-1).offer, 'Want me to go through the first one?')
+  assert.equal(inference.calls.respond.at(-1).suggestions, undefined)
+  assert.equal(res.state.pendingOffer.intent, 'read_item')
+})
+
+test('a model reply that is only a question is rejected and the template speech is kept', async () => {
+  const mcp = makeMcpClient()
+  const inference = makeInference({
+    routeResult: { intent: 'my_work', args: { all: false }, confidence: 0.92, reason: 'work summary' },
+    respondResult: { speech: 'Would you like me to go through the first one?' },
+  })
+  const o = new Orchestrator({ client: mcp, user: USER, inference })
+  const res = await o.handle("What's on my plate?")
+  assert.equal(res.inference.respond, false)
+  assert.match(res.speech, /Here is your My Work/)
+  assert.match(res.speech, /Want me to go through the first one\?$/)
+})
+
+test('yes after an offer runs the offer and never asks the model to re-route it to the previous intent', async () => {
+  const mcp = makeMcpClient()
+  const inference = makeInference({
+    routeResult: (req) =>
+      req.utterance === 'Yes' || req.utterance === 'Yes'
+        ? { intent: 'review_queue', args: { all: false }, confidence: 0.95, reason: 're-run previous' }
+        : { intent: 'unknown', args: {}, confidence: 0.2 },
+    respondResult: null,
+  })
+  const o = new Orchestrator({ client: mcp, user: USER, inference })
+  const first = await o.handle('Review queue')
+  assert.equal(first.state.pendingOffer.intent, 'read_item')
+  const routesBefore = inference.calls.route.length
+  const queuesBefore = mcp.calls.filter((c) => c.name === 'get_review_queue').length
+
+  const res = await o.handle('Yes')
+  assert.equal(res.intent, 'read_item')
+  assert.match(res.speech, /API Gateway v2 contract, a spec at version 2/)
+  assert.equal(inference.calls.route.length, routesBefore, 'the router must not run for an accepted offer')
+  assert.equal(mcp.calls.filter((c) => c.name === 'get_review_queue').length, queuesBefore)
+})
+
+test('bare yes with nothing pending is gate-owned: the model cannot route it back to the previous intent', async () => {
+  const mcp = makeMcpClient()
+  const inference = makeInference({
+    routeResult: { intent: 'review_queue', args: { all: false }, confidence: 0.95, reason: 're-run previous' },
+    respondResult: { speech: 'SHOULD NOT BE USED' },
+  })
+  const o = new Orchestrator({ client: mcp, user: USER, inference })
+  await o.handle('Review queue')
+  o.ctx.pendingOffer = null
+  const routesBefore = inference.calls.route.length
+  const queuesBefore = mcp.calls.filter((c) => c.name === 'get_review_queue').length
+
+  const res = await o.handle('Yes')
+  assert.equal(res.intent, 'affirm')
+  assert.equal(inference.calls.route.length, routesBefore, 'gate-owned intent must not call the model')
+  assert.equal(mcp.calls.filter((c) => c.name === 'get_review_queue').length, queuesBefore)
+  assert.match(res.speech, /^I don't have anything pending to say yes to\./)
+  assert.match(res.speech, /Want me to pull up your review queue\?$/)
 })

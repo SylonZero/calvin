@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseIntent, extractNote, normalize } from '../src/intent-router.mjs'
-import { createContext, createPendingConfirmation } from '../src/context.mjs'
+import { createContext, createPendingConfirmation, createPendingOffer } from '../src/context.mjs'
 
 const ctx = () => createContext({ user: { name: 'Alex Chen' } })
 
@@ -91,4 +91,85 @@ test('extractNote understands note:/because/saying', () => {
 test('unknown utterances fall through', () => {
   assert.equal(parseIntent('purple monkey dishwasher', ctx()).intent, 'unknown')
   assert.equal(parseIntent('   ', ctx()).intent, 'empty')
+})
+
+
+// ---------- pending offers ----------
+
+function withOffer(extra = {}) {
+  const c = ctx()
+  c.pendingOffer = createPendingOffer({ intent: 'read_item', args: { index: 0 }, say: 'tell me about the first one', question: 'Want me to go through the first one?', ...extra })
+  return c
+}
+
+test('a pending offer resolves yes to the offered intent and args', () => {
+  for (const yes of ['Yes', 'Yes please', 'Sure', 'Go ahead', 'yeah, go ahead', 'ok']) {
+    const got = parseIntent(yes, withOffer())
+    assert.equal(got.intent, 'read_item', yes)
+    assert.deepEqual(got.args, { index: 0 }, yes)
+    assert.equal(got.viaOffer, true, yes)
+  }
+})
+
+test('a pending offer for a decision resolves yes to decide (the read-back gate still applies)', () => {
+  const c = withOffer({ intent: 'decide', args: { decision: 'approved', note: null }, say: 'approve it', question: 'Want me to prepare that approval?' })
+  const got = parseIntent('Yes', c)
+  assert.equal(got.intent, 'decide')
+  assert.deepEqual(got.args, { decision: 'approved', note: null })
+  assert.equal(got.viaOffer, true)
+})
+
+test('no declines a pending offer and clears it', () => {
+  for (const no of ['No', 'Nope', 'No thanks', 'No, thanks']) {
+    const c = withOffer()
+    const got = parseIntent(no, c)
+    assert.equal(got.intent, 'decline_offer', no)
+    assert.equal(got.viaOffer, undefined, no)
+  }
+})
+
+test('a pending decision always takes priority over a pending offer', () => {
+  const c = withOffer()
+  c.pendingConfirmation = createPendingConfirmation({
+    decision: 'approved', subjectType: 'spec', subjectId: 's1', title: 'T', version: 2, readback: 'Confirm?',
+  })
+  assert.equal(parseIntent('Yes', c).intent, 'confirm')
+  assert.equal(parseIntent('No', c).intent, 'cancel')
+})
+
+test('an expired offer does not capture yes or no', () => {
+  const c = withOffer({ ttlMs: -1 })
+  assert.equal(parseIntent('Yes', c).intent, 'affirm')
+  assert.equal(parseIntent('No', c).intent, 'decline')
+})
+
+test('bare yes or no with nothing pending is affirm/decline, never the previous intent', () => {
+  const c = ctx()
+  c.lastIntent = { intent: 'review_queue', args: { all: false } }
+  assert.equal(parseIntent('Yes', c).intent, 'affirm')
+  assert.equal(parseIntent('Sure', c).intent, 'affirm')
+  assert.equal(parseIntent('Go ahead', c).intent, 'affirm')
+  assert.equal(parseIntent('No', c).intent, 'decline')
+  assert.equal(parseIntent('Nope', c).intent, 'decline')
+  // A longer command that merely starts with "ok" is not a bare yes.
+  assert.equal(parseIntent("ok what's on my plate", c).intent, 'my_work')
+})
+
+test('"the second one instead" after an offer for the first picks the second item', () => {
+  const c = withOffer()
+  c.lastList = { kind: 'reviewQueue', items: [{ title: 'One', subjectType: 'spec', subjectId: 's1' }, { title: 'Two', subjectType: 'spec', subjectId: 's2' }] }
+  const got = parseIntent('The second one instead', c)
+  assert.equal(got.intent, 'read_item')
+  assert.deepEqual(got.args, { index: 1 })
+  assert.equal(got.viaOffer, undefined)
+  const no = parseIntent('no, the second one instead', c)
+  assert.equal(no.intent, 'read_item')
+  assert.deepEqual(no.args, { index: 1 })
+})
+
+test('deterministic fixes: "waiting for me" is my_work and "read that again" is repeat', () => {
+  assert.equal(parseIntent('Give me the rundown on what is waiting for me', ctx()).intent, 'my_work')
+  assert.equal(parseIntent('Read that again', ctx()).intent, 'repeat')
+  assert.equal(parseIntent('repeat that', ctx()).intent, 'repeat')
+  assert.equal(parseIntent('Look again', ctx()).intent, 'review_section')
 })
