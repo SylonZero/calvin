@@ -375,6 +375,14 @@ export function parseIntent(text, ctx = {}) {
     return { intent: 'read_item', args: { index: -1 } }
   }
 
+  // --- Lenses and pattern cards (inside spec review and planning) ---
+  if (/\b(kent beck|addy osmani|matt pocock|jesse vincent|karpathy)('?s)? lens\b/.test(norm) || /\blook at (this|it) through\b.*\blens\b/.test(norm)) {
+    return { intent: 'lens_critique', args: { query: raw.trim() } }
+  }
+  if (/\b(what|which|suggest|recommend|apply)\b.*\bpatterns?\b|\bpatterns? (that )?(fit|for this|suggest)/.test(norm)) {
+    return { intent: 'suggest_patterns', args: {} }
+  }
+
   // --- Harness status (Claude Code sessions) ---
   if (/\b(what('?s| is) (claude( code)?|the harness) (doing|up to)|harness (status|sessions?)|claude code (status|sessions?)|what sessions? (are running|exist))\b/.test(norm)) {
     return { intent: 'harness_status', args: {} }

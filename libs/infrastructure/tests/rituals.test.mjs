@@ -34,18 +34,26 @@ exit: Diff read.
   assert.equal(r.steps[1].tools[0], 'diff_spec')
 })
 
-test('parseRituals skips malformed files and loadRitualsFromDir loads the three bundled rituals', () => {
+test('parseRituals skips malformed files and loadRitualsFromDir loads the bundled rituals', () => {
   const parsed = parseRituals([{ name: 'ok.md', content: '---\nid: ok\ntitle: Ok\n---\n## 1. Step\nsay: hi\n' }, { name: 'bad.md', content: 'no steps here' }])
   assert.equal(parsed.length, 1)
   assert.equal(parsed[0].id, 'ok')
 
   const rituals = loadRitualsFromDir(path.join(ROOT, 'rituals'))
-  assert.deepEqual(rituals.map((r) => r.id).sort(), ['morning-triage', 'release-check', 'spec-review'])
+  assert.deepEqual(rituals.map((r) => r.id).sort(), ['hand-off-to-harness', 'morning-triage', 'plan-a-feature', 'record-a-design-note', 'release-check', 'review-what-the-harness-did', 'spec-review', 'start-a-project'])
   for (const r of rituals) {
-    assert.ok(r.steps.length >= 4, `${r.id} has steps`)
-    assert.equal(r.steps[0].action.length > 0, true, `${r.id} opens with a deterministic action`)
+    assert.ok(r.steps.length >= 1, `${r.id} has steps`)
     assert.ok(r.allowedTools.length > 0, `${r.id} lists allowed tools`)
-    assert.ok(r.steps.every((s) => (s.say || s.action) && s.tools.length), `${r.id} steps have a prompt or action plus tools`)
+    assert.ok(r.steps.every((s) => (s.say || s.prompt || s.action) && s.tools.length), `${r.id} steps have a prompt or action plus tools`)
+  }
+  for (const id of ['spec-review', 'morning-triage', 'release-check']) {
+    const r = rituals.find((x) => x.id === id)
+    assert.ok(r.steps.length >= 4, `${id} has steps`)
+    assert.equal(r.steps[0].action.length > 0, true, `${id} opens with a deterministic action`)
+  }
+  // The beginner rituals define the done-when path: start a project, plan a feature, hand off, review, design note.
+  for (const id of ['start-a-project', 'plan-a-feature', 'hand-off-to-harness', 'review-what-the-harness-did', 'record-a-design-note']) {
+    assert.ok(rituals.some((x) => x.id === id), `${id} ritual exists`)
   }
   assert.equal(findRitual(rituals, 'start the spec review ritual').id, 'spec-review')
   assert.equal(findRitual(rituals, 'run morning triage').id, 'morning-triage')
