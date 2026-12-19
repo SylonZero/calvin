@@ -37,13 +37,26 @@ export const CODEPLANS_REVIEW_TOOLS = [
   'snooze_notifications',
 ]
 
+/**
+ * Curated registry write tools (create/update only — never delete, archive,
+ * activate, complete or ship). They live on /api/mcp/mcp behind a key with the
+ * CodePlans `author` scope and are added only when a write client is provided.
+ */
+export const CODEPLANS_WRITE_TOOLS = [
+  { name: 'create_spec', capability: 'write-spec', title: 'Create a spec (draft)' },
+  { name: 'update_spec', capability: 'write-spec', title: 'Update a spec' },
+  { name: 'create_code_plan', capability: 'write-plan', title: 'Create a code plan (draft)' },
+  { name: 'create_task', capability: 'write-task', title: 'Add a task to a code plan' },
+  { name: 'record_design_note', capability: 'write-design-note', title: 'Record a design note on an asset' },
+]
+
 const NOTIFICATION_TOOLS = new Set(['list_notifications', 'mark_notifications_done', 'snooze_notifications'])
 
 /**
  * Build the CodePlans registry connector around a CodePlansClient.
  * `projectId` optionally binds the connector to one project record.
  */
-export function createCodePlansRegistryConnector({ client, id = 'codeplans', projectId = null, url = null, capabilities = null } = {}) {
+export function createCodePlansRegistryConnector({ client, writeClient = null, id = 'codeplans', projectId = null, url = null, writeUrl = null, capabilities = null } = {}) {
   if (!client || typeof client.callTool !== 'function') throw new Error('CodePlans registry connector needs a client')
   const tools = []
   const declare = (name, mode, capability, description) =>
@@ -58,15 +71,48 @@ export function createCodePlansRegistryConnector({ client, id = 'codeplans', pro
     declare(name, 'write', capability, `CodePlans ${name} (read-back + explicit yes)`)
   }
 
-  const caps = capabilities || ['read', 'review-decide', 'search', 'notifications']
+  if (writeClient && typeof writeClient.callTool === 'function') {
+    for (const w of CODEPLANS_WRITE_TOOLS) {
+      tools.push(
+        defineTool({
+          name: w.name,
+          kind: 'registry',
+          capability: w.capability,
+          mode: 'write',
+          title: w.title,
+          description: `CodePlans ${w.name} (read-back + explicit yes)`,
+          handler: (args) => writeClient.callTool(w.name, args),
+        }),
+      )
+    }
+  }
+
+  const caps = capabilities || [
+    'read',
+    'review-decide',
+    'search',
+    'notifications',
+    ...(writeClient ? ['write-spec', 'write-plan', 'write-task', 'write-design-note'] : []),
+  ]
   const connector = defineConnector({
     id,
     kind: 'registry',
     provider: 'codeplans',
     capabilities: caps,
     tools,
-    callTool: (name, args) => client.callTool(name, args),
-    status: () => ({ ok: true, detail: `CodePlans voice endpoint${url ? ` at ${url}` : ''}`, capabilities: [...connector.capabilities] }),
+    callTool: (name, args) => {
+      const write = CODEPLANS_WRITE_TOOLS.find((w) => w.name === name)
+      if (write) {
+        if (!writeClient) throw new Error(`CodePlans registry connector lacks the "${write.capability}" capability for "${name}" — connect with an author-scoped write key`)
+        return writeClient.callTool(name, args)
+      }
+      return client.callTool(name, args)
+    },
+    status: () => ({
+      ok: true,
+      detail: `CodePlans voice endpoint${url ? ` at ${url}` : ''}${writeClient ? ` · writes via ${writeUrl || 'write endpoint'}` : ' · review-only key (no writes)'}`,
+      capabilities: [...connector.capabilities],
+    }),
   })
-  return Object.assign(connector, { projectId, url })
+  return Object.assign(connector, { projectId, url, writeUrl, writeClient })
 }

@@ -137,3 +137,42 @@ test('model-led tier emits the same turn-contract shape as the routed tier', asy
   assert.equal(res.inference.tier, 'model-led')
   assert.equal(res.reply, res.spoken)
 })
+
+test('write gate with the CodePlans registry connector: writes go to the author client once, audited with modality', async () => {
+  const { createCodePlansRegistryConnector } = await import('../../infrastructure/connectors/codeplans.mjs')
+  const voiceCalls = []
+  const writeCalls = []
+  const voice = { async callTool(name, args) { voiceCalls.push(name); return { ok: true } } }
+  const write = { async callTool(name, args) { writeCalls.push({ name, args }); return { id: 'spec-1', title: args.title } } }
+  const registry = new ConnectorRegistry({ connectors: [createCodePlansRegistryConnector({ client: voice, writeClient: write, writeUrl: 'http://localhost:4123/api/mcp/mcp' })] })
+  const audit = []
+  const provider = scriptedProvider([
+    { content: '', toolCalls: [{ id: 'c1', name: 'create_spec', args: { title: 'Auth v2', body: 'Draft body' } }] },
+    { content: 'Drafted.', toolCalls: [] },
+  ])
+  const o = new Orchestrator({
+    client: voice,
+    user: { name: 'Alex' },
+    inference: provider,
+    connectors: registry,
+    tier: 'model-led',
+    audit: { decision: (e) => audit.push(e), ritualStart: () => null, ritualUpdate: () => {} },
+  })
+  const turn = await o.handle('Draft a spec for Auth v2', { modality: 'voice' })
+  assert.equal(turn.pending, true)
+  assert.equal(writeCalls.length, 0)
+  const yes = await o.handle('Yes', { modality: 'text' })
+  assert.equal(yes.intent, 'confirm')
+  assert.equal(writeCalls.length, 1)
+  assert.equal(writeCalls[0].name, 'create_spec')
+  assert.equal(writeCalls[0].args.title, 'Auth v2')
+  assert.equal(voiceCalls.length, 0, 'the voice endpoint never saw the write')
+  assert.equal(audit.length, 1)
+  assert.equal(audit[0].kind, 'registry_write')
+  assert.equal(audit[0].modality, 'text')
+  assert.equal(audit[0].targetRef, 'Auth v2')
+  // A second yes has nothing pending: it is not a write.
+  const again = await o.handle('Yes', { modality: 'text' })
+  assert.equal(again.intent, 'affirm')
+  assert.equal(writeCalls.length, 1)
+})

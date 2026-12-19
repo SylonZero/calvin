@@ -85,3 +85,28 @@ test('CodePlans registry connector exposes a curated toolset and never delete/ar
   assert.deepEqual(calls, [{ name: 'get_spec', args: { id: 's1' } }])
   await assert.rejects(() => connector.callTool('delete_spec', {}), /not in the codeplans registry toolset/)
 })
+
+test('write tools appear only with an author-scoped write client and never include destructive names', async () => {
+  const voiceCalls = []
+  const writeCalls = []
+  const client = { async callTool(name, args) { voiceCalls.push({ name, args }); return { ok: true } } }
+  const writeClient = { async callTool(name, args) { writeCalls.push({ name, args }); return { ok: true, id: 'new' } } }
+
+  const reviewOnly = createCodePlansRegistryConnector({ client })
+  assert.equal(reviewOnly.hasCapability('write-spec'), false)
+  assert.equal(reviewOnly.tools.some((t) => t.mode === 'write' && t.name === 'create_spec'), false)
+  await assert.rejects(() => reviewOnly.callTool('create_spec', {}), /not in the codeplans registry toolset/)
+
+  const author = createCodePlansRegistryConnector({ client, writeClient, writeUrl: 'http://localhost:4123/api/mcp/mcp' })
+  for (const cap of ['write-spec', 'write-plan', 'write-task', 'write-design-note']) assert.equal(author.hasCapability(cap), true, cap)
+  const writeNames = author.tools.filter((t) => t.mode === 'write').map((t) => t.name)
+  for (const w of ['create_spec', 'update_spec', 'create_code_plan', 'create_task', 'record_design_note']) assert.ok(writeNames.includes(w), w)
+  for (const bad of ['delete_spec', 'archive_asset', 'activate_spec', 'complete_plan', 'ship_release', 'update_code_plan']) {
+    assert.equal(author.tools.some((t) => t.name === bad), false, bad)
+  }
+  const res = await author.callTool('create_spec', { title: 'Auth v2' })
+  assert.equal(res.id, 'new')
+  assert.deepEqual(writeCalls, [{ name: 'create_spec', args: { title: 'Auth v2' } }])
+  assert.equal(voiceCalls.length, 0, 'writes do not go through the voice endpoint')
+  assert.match(author.status().detail, /writes via/)
+})
