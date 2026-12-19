@@ -513,7 +513,12 @@ export function createAppServer({
       const sessionMcpUrl = DEMO_MODE ? MCP_URL : store.account.mcpUrl || MCP_URL
       const client = new CodePlansClient({ url: sessionMcpUrl, apiKey })
       const harnessConnector = createClaudeCodeHarnessConnector({ cwd: env.CALVIN_PROJECT_CWD || process.cwd() })
-      const connectorList = [createCodePlansRegistryConnector({ client, url: sessionMcpUrl }), harnessConnector]
+      // Writes use /api/mcp/mcp with a key that can create/update (the CodePlans
+      // author scope); the voice endpoint stays review-only.
+      const writeKey = (env.CODEPLANS_WRITE_API_KEY || '').trim()
+      const writeUrl = env.CODEPLANS_WRITE_MCP_URL || sessionMcpUrl.replace(/\/api\/mcp\/voice\/mcp$/, '/api/mcp/mcp')
+      const writeClient = writeKey ? new CodePlansClient({ url: writeUrl, apiKey: writeKey }) : null
+      const connectorList = [createCodePlansRegistryConnector({ client, writeClient, url: sessionMcpUrl, writeUrl }), harnessConnector]
       if (env.GITHUB_TOKEN) connectorList.push(createGitHubCodeHostConnector({ token: env.GITHUB_TOKEN, repo: env.GITHUB_REPO || null }))
       const connectors = new ConnectorRegistry({ connectors: connectorList })
       const inf = store.inference

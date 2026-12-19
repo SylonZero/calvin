@@ -322,7 +322,7 @@ export class Orchestrator {
     }
 
     // --- Audit: confirmed decisions and ritual runs (modality + timestamp) ---
-    if (pendingBefore && !ctx.pendingConfirmation && intent.intent === 'confirm' && !/^(Cancelled|There is nothing|That confirmation expired)/.test(String(out.speech || ''))) {
+    if (pendingBefore && pendingBefore.kind !== 'write_proposal' && !ctx.pendingConfirmation && intent.intent === 'confirm' && !/^(Cancelled|There is nothing|That confirmation expired)/.test(String(out.speech || ''))) {
       this.#auditDecision({
         kind: pendingBefore.kind || 'review_decision',
         summary: out.speech,
