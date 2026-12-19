@@ -39,7 +39,7 @@ export function defineTool({ name, description = '', kind, capability, mode = 'r
   if (!CAPABILITIES[kind].includes(capability)) throw new Error(`unknown capability "${capability}" for kind "${kind}"`)
   if (!['read', 'write'].includes(mode)) throw new Error(`tool "${name}" must be read or write`)
   if (isForbiddenToolName(name)) throw new Error(`forbidden tool name: "${name}"`)
-  if (mode === 'write' && !capability.startsWith('write-') && !['review-decide', 'notifications'].includes(capability)) {
+  if (mode === 'write' && !capability.startsWith('write-') && !['review-decide', 'notifications', 'hand-off'].includes(capability)) {
     throw new Error(`write tool "${name}" needs a write capability`)
   }
   if (typeof handler !== 'function') throw new Error(`tool "${name}" needs a handler`)
