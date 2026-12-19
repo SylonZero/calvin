@@ -193,6 +193,8 @@ export function buildSidecarSpecs({
   // Secrets resolved from the OS keychain (never written to config.json or the DB).
   secrets = {},
   dbPath = null,
+  secretsUrl = null,
+  secretsToken = null,
 }) {
   const baseEnv = { ...env }
   delete baseEnv.ELECTRON_RUN_AS_NODE
@@ -218,6 +220,11 @@ export function buildSidecarSpecs({
   }
   if (configFile) orchestratorEnv.CALVIN_SETTINGS_FILE = configFile
   if (dbPath) orchestratorEnv.CALVIN_DB_PATH = dbPath
+  // Loopback keychain endpoint: the orchestrator stores/reads API keys via the
+  // desktop shell's safeStorage (the sidecar cannot call Electron's safeStorage).
+  if (secretsUrl) orchestratorEnv.CALVIN_SECRETS_URL = secretsUrl
+  if (secretsToken) orchestratorEnv.CALVIN_SECRETS_TOKEN = secretsToken
+  if (secrets.anthropicApiKey) orchestratorEnv.ANTHROPIC_API_KEY = secrets.anthropicApiKey
   if (accountKey) {
     orchestratorEnv.CODEPLANS_API_KEY = accountKey
     const name = account.name || config.userName

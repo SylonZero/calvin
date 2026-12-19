@@ -749,7 +749,47 @@ async function sendUtterance(text, { modality = 'text', actionId = null } = {}) 
   }
   setMode('thinking')
   try {
-    const result = await api('/api/turn', { sessionId, modality, text: utterance, ...(actionId ? { actionId } : {}) })
+    // Stream the turn: a short acknowledgement arrives while tools run, then the result.
+    const res = await fetch('/api/turn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, modality, text: utterance, ...(actionId ? { actionId } : {}), stream: true }),
+    })
+    let result = null
+    if (res.ok && res.body) {
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() || ''
+        for (const line of lines) {
+          if (!line.trim()) continue
+          let msg
+          try {
+            msg = JSON.parse(line)
+          } catch {
+            continue
+          }
+          if (msg.type === 'ack' && msg.text) {
+            setMode('tool', msg.text)
+            if (spokenOn() && voiceConnected) say(msg.text, { instant: true })
+          } else if (msg.type === 'result') {
+            result = msg.result
+          } else if (msg.type === 'error') {
+            throw new Error(msg.error || 'Turn failed')
+          }
+        }
+      }
+    }
+    if (!result) {
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      result = data
+    }
     showResult(result)
   } catch (err) {
     if (cardOn()) renderCard({ type: 'generic', kindLabel: 'Error', title: 'Something went wrong', meta: '', body: err.message })

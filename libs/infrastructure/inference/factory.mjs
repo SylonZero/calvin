@@ -71,6 +71,6 @@ export function describeInference(config = {}) {
     // and send project content off the machine; local models stay routed under ~30B.
     locality: localityFor({ provider: cfg.provider }),
     defaultTier: defaultTierFor({ provider: cfg.provider, model: cfg.model }),
-    tier: cfg.tier || defaultTierFor({ provider: cfg.provider, model: cfg.model }),
+    tier: cfg.provider === 'anthropic' || cfg.provider === 'openai' ? 'model-led' : cfg.tier || defaultTierFor({ provider: cfg.provider, model: cfg.model }),
   }
 }

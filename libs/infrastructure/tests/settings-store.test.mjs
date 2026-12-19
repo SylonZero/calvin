@@ -18,7 +18,7 @@ function tmpFile() {
 }
 
 test('normalizeAccount trims fields and fills defaults', () => {
-  assert.deepEqual(normalizeAccount(null), { url: '', mcpUrl: '', apiKey: '', name: '', email: '' })
+  assert.deepEqual(normalizeAccount(null), { url: '', mcpUrl: '', apiKey: '', apiKeyRef: null, name: '', email: '' })
   const a = normalizeAccount({ url: ' https://cp.example.com ', apiKey: ' cpk_x ', name: ' Alex ', email: ' a@b.c ' })
   assert.equal(a.url, 'https://cp.example.com')
   assert.equal(a.apiKey, 'cpk_x')
@@ -96,4 +96,20 @@ test('in-memory store works without a file', () => {
   store.updateInference({ enabled: true, provider: 'openai-compatible', preset: 'ollama', model: 'llama3' })
   assert.equal(store.inference.provider, 'openai-compatible')
   assert.equal(store.inference.preset, 'ollama')
+})
+
+test('cloud providers get their own default model and are always model-led', () => {
+  const anthropic = normalizeInference({ enabled: true, provider: 'anthropic', apiKey: 'sk-ant' })
+  assert.equal(anthropic.model, 'claude-sonnet-5-5', 'never the bundled Qwen id')
+  assert.equal(anthropic.tier, 'model-led')
+  const openai = normalizeInference({ enabled: true, provider: 'openai', apiKey: 'sk-oai' })
+  assert.equal(openai.model, 'gpt-5.2')
+  assert.equal(openai.tier, 'model-led')
+  // Even an explicit routed override is ignored for cloud providers.
+  assert.equal(normalizeInference({ enabled: true, provider: 'anthropic', model: 'claude-opus-5-5', tier: 'routed' }).tier, 'model-led')
+  assert.equal(normalizeInference({ enabled: true, provider: 'anthropic', model: 'claude-opus-5-5' }).model, 'claude-opus-5-5')
+  // Local providers keep the bundled default and the routed override.
+  assert.equal(normalizeInference({ provider: 'bundled-mlx' }).model, 'mlx-community/Qwen2.5-3B-Instruct-4bit')
+  assert.equal(normalizeInference({ provider: 'bundled-mlx', tier: 'model-led' }).tier, 'model-led')
+  assert.equal(normalizeInference({ provider: 'bundled-mlx' }).tier, null)
 })

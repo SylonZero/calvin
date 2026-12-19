@@ -15,7 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { DEFAULT_VOICE as DEFAULT_KOKORO_VOICE, SPEED_MAX, SPEED_MIN, VALID_VOICE_IDS } from './voice-options.mjs'
 
-export const DEFAULT_ACCOUNT = { url: '', mcpUrl: '', apiKey: '', name: '', email: '' }
+export const DEFAULT_ACCOUNT = { url: '', mcpUrl: '', apiKey: '', apiKeyRef: null, name: '', email: '' }
 export const DEFAULT_INFERENCE = {
   enabled: false,
   provider: 'bundled-mlx',
@@ -23,6 +23,7 @@ export const DEFAULT_INFERENCE = {
   model: 'mlx-community/Qwen2.5-3B-Instruct-4bit',
   baseUrl: null,
   apiKey: null,
+  apiKeyRef: null,
   timeoutMs: 20000,
   tier: null, // null = default tier for the provider/model (routed or model-led)
 }
@@ -39,9 +40,25 @@ export function normalizeAccount(raw = {}) {
     url: String(r.url || '').trim(),
     mcpUrl: String(r.mcpUrl || '').trim(),
     apiKey: String(r.apiKey || '').trim(),
+    apiKeyRef: typeof r.apiKeyRef === 'string' && r.apiKeyRef.trim() ? r.apiKeyRef.trim() : null,
     name: String(r.name || '').trim(),
     email: String(r.email || '').trim(),
   }
+}
+
+/** Cloud providers always run model-led: there is no routed override for Claude/OpenAI. */
+export const CLOUD_PROVIDERS = new Set(['anthropic', 'openai'])
+export const CLOUD_DEFAULT_MODELS = { anthropic: 'claude-sonnet-5-5', openai: 'gpt-5.2' }
+export const LOCAL_DEFAULT_MODEL = DEFAULT_INFERENCE.model
+
+export function defaultModelForProvider(provider, model) {
+  const m = typeof model === 'string' ? model.trim() : ''
+  if (CLOUD_PROVIDERS.has(provider)) {
+    // Never send the bundled local model id to a cloud provider.
+    if (!m || m === LOCAL_DEFAULT_MODEL) return CLOUD_DEFAULT_MODELS[provider]
+    return m
+  }
+  return m || LOCAL_DEFAULT_MODEL
 }
 
 export function normalizeInference(raw = {}) {
@@ -50,15 +67,18 @@ export function normalizeInference(raw = {}) {
   const presetRaw = typeof r.preset === 'string' ? r.preset.trim().toLowerCase() : ''
   const preset = provider === 'openai-compatible' && ['ollama', 'lmstudio', 'llamacpp', 'custom'].includes(presetRaw) ? presetRaw : null
   const timeoutMs = Number(r.timeoutMs)
+  const cloud = CLOUD_PROVIDERS.has(provider)
   return {
     enabled: r.enabled === true,
     provider,
     preset,
-    model: String(r.model || DEFAULT_INFERENCE.model),
+    model: defaultModelForProvider(provider, r.model),
     baseUrl: typeof r.baseUrl === 'string' && r.baseUrl.trim() ? r.baseUrl.trim().replace(/\/$/, '') : null,
     apiKey: typeof r.apiKey === 'string' && r.apiKey.trim() ? r.apiKey.trim() : null,
+    apiKeyRef: typeof r.apiKeyRef === 'string' && r.apiKeyRef.trim() ? r.apiKeyRef.trim() : null,
     timeoutMs: Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : DEFAULT_INFERENCE.timeoutMs,
-    tier: r.tier === 'routed' || r.tier === 'model-led' ? r.tier : null,
+    // Cloud providers are always model-led; local providers default to routed and may be overridden.
+    tier: cloud ? 'model-led' : r.tier === 'routed' || r.tier === 'model-led' ? r.tier : null,
   }
 }
 
@@ -125,6 +145,7 @@ export class SettingsStore {
       url: storedAccount.url || envAccount.url,
       mcpUrl: storedAccount.mcpUrl || envAccount.mcpUrl || (storedAccount.url || envAccount.url ? '' : DEFAULT_MCP_URL),
       apiKey: storedAccount.apiKey || envAccount.apiKey,
+      apiKeyRef: storedAccount.apiKeyRef,
       name: storedAccount.name || envAccount.name,
       email: storedAccount.email || envAccount.email,
     }
@@ -178,24 +199,24 @@ export class SettingsStore {
   /** True when an account has both an API key and an MCP URL. */
   accountConfigured() {
     const a = this.account
-    return Boolean(a.apiKey && a.mcpUrl)
+    return Boolean((a.apiKey || a.apiKeyRef) && a.mcpUrl)
   }
 
   /** Settings safe to return over HTTP: no raw keys. */
   redacted() {
     const { account, inference, voice } = this.read()
     return {
-      configured: Boolean(account.apiKey && account.mcpUrl),
-      needsSetup: !(account.apiKey && account.mcpUrl),
+      configured: Boolean((account.apiKey || account.apiKeyRef) && account.mcpUrl),
+      needsSetup: !((account.apiKey || account.apiKeyRef) && account.mcpUrl),
       account: {
         url: account.url,
         mcpUrl: account.mcpUrl,
         name: account.name,
         email: account.email,
-        hasApiKey: Boolean(account.apiKey),
-        apiKey: redactKey(account.apiKey),
+        hasApiKey: Boolean(account.apiKey || account.apiKeyRef),
+        apiKey: redactKey(account.apiKey || account.apiKeyRef),
       },
-      inference: { ...inference, apiKey: inference.apiKey ? '••••' : null },
+      inference: { ...inference, apiKey: inference.apiKey || inference.apiKeyRef ? '••••' : null },
       voice,
     }
   }

@@ -548,8 +548,15 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
       if (notice) {
         notice.hidden = !cloud
         notice.textContent = cloud
-          ? `Cloud provider: project content (specs, plans, diffs, paths, tool results) is sent to ${choice === 'anthropic' ? 'Anthropic' : 'OpenAI'} and leaves this Mac. Model-led tier by default.`
+          ? `Cloud provider: project content (specs, plans, diffs, paths, tool results) is sent to ${choice === 'anthropic' ? 'Anthropic' : 'OpenAI'} and leaves this Mac. Cloud models always run model-led.`
           : ''
+      }
+      // Claude and OpenAI are always model-led: no routed override is offered.
+      const tierEl = q('infTier')
+      if (tierEl) {
+        tierEl.disabled = cloud
+        if (cloud) tierEl.value = 'model-led'
+        else if (tierEl.value === 'model-led' && !inf.tier) tierEl.value = ''
       }
       if (isBundled || cloud) {
         baseUrlEl.value = ''

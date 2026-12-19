@@ -15,6 +15,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { spawn as nodeSpawn, spawnSync } from 'node:child_process'
 import { defineConnector, defineTool } from './contracts.mjs'
 
 /** Encode a working directory the way Claude Code names its transcript folder. */
@@ -89,6 +90,114 @@ export function summarizeSessionJsonl(text) {
     lastMessage: String(lastMessage || '').slice(0, 500),
     lastTimestamp,
     resultSubtype,
+  }
+}
+
+/**
+ * The real Claude Code runner: starts headless sessions with the documented
+ * CLI (`claude -p --output-format stream-json --verbose --permission-mode
+ * default --allowedTools ...`) and resumes them with `--resume <session-id>`.
+ *
+ * Safety: only `permissionMode: 'default'` is accepted (the harness keeps its
+ * own permission prompts); no skip-permission flag is ever added.
+ */
+export function createClaudeRunner({ bin = 'claude', spawnImpl = nodeSpawn, apiKey = null, env = process.env, detectImpl = null } = {}) {
+  const children = new Map()
+  const ALLOWED_PERMISSION_MODES = new Set(['default'])
+
+  function buildArgs({ prompt, allowedTools = [], sessionId = null, permissionMode = 'default' }) {
+    const mode = permissionMode || 'default'
+    if (!ALLOWED_PERMISSION_MODES.has(mode)) throw new Error(`permission mode "${mode}" is not allowed — Calvin never skips Claude Code's permission prompts`)
+    const args = ['-p', String(prompt || ''), '--output-format', 'stream-json', '--verbose', '--permission-mode', mode]
+    if (Array.isArray(allowedTools) && allowedTools.length) args.push('--allowedTools', allowedTools.join(','))
+    if (sessionId) args.push('--resume', String(sessionId))
+    if (args.some((a) => /dangerously|skip.?permission|bypass/i.test(String(a)))) throw new Error('refusing to pass a permission-skipping flag to Claude Code')
+    return args
+  }
+
+  function run({ cwd, prompt, allowedTools = [], sessionId = null, permissionMode = 'default' }) {
+    const args = buildArgs({ prompt, allowedTools, sessionId, permissionMode })
+    const childEnv = { ...env }
+    if (apiKey) childEnv.ANTHROPIC_API_KEY = apiKey
+    const child = spawnImpl(bin, args, { cwd, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] })
+    let sessionIdOut = sessionId
+    let summary = { status: 'running', tools: [], filesTouched: [], lastMessage: '' }
+    let buffer = ''
+    let settled = false
+    const done = new Promise((resolve) => {
+      const finish = () => {
+        if (settled) return
+        settled = true
+        resolve(summary)
+      }
+      child.stdout?.on?.('data', (chunk) => {
+        buffer += String(chunk)
+        const lines = buffer.split(/\r?\n/)
+        buffer = lines.pop() || ''
+        for (const line of lines) {
+          let m
+          try {
+            m = JSON.parse(line)
+          } catch {
+            continue
+          }
+          if (m.type === 'system' && m.subtype === 'init' && m.session_id) sessionIdOut = m.session_id
+          if (m.type === 'result') {
+            summary = { ...summary, status: m.is_error || m.subtype !== 'success' ? 'error' : 'done', lastMessage: String(m.result || '').slice(0, 500) }
+          }
+          const blocks = Array.isArray(m.message?.content) ? m.message.content : []
+          for (const b of blocks) {
+            if (b?.type === 'tool_use') summary.tools.push({ name: b.name, target: b.input?.file_path || b.input?.path || b.input?.command || null })
+            if (b?.type === 'text' && b.text) summary.lastMessage = String(b.text).slice(0, 500)
+          }
+        }
+      })
+      child.stderr?.on?.('data', () => {})
+      child.on?.('error', (err) => {
+        summary = { ...summary, status: 'error', lastMessage: `Claude Code failed to start: ${err?.message || err}` }
+        finish()
+      })
+      child.on?.('close', () => finish())
+    })
+    const entry = { child, done, sessionId: sessionIdOut }
+    if (sessionIdOut) children.set(sessionIdOut, entry)
+    // Capture the session id from the init event without waiting for the whole run.
+    const initWait = new Promise((resolve) => {
+      const check = () => {
+        if (sessionIdOut) return resolve(sessionIdOut)
+        if (settled) return resolve(sessionIdOut)
+        setTimeout(check, 25)
+      }
+      check()
+      setTimeout(() => resolve(sessionIdOut), 10_000)
+    })
+    return { entry, sessionId: initWait, done }
+  }
+
+  return {
+    detect() {
+      if (detectImpl) return detectImpl()
+      const probe = spawnSync('which', [bin], { encoding: 'utf8' })
+      const found = probe.status === 0 && String(probe.stdout || '').trim()
+      return { available: Boolean(found), detail: found ? `Claude Code found at ${String(probe.stdout).trim()}` : 'Claude Code was not found on PATH' }
+    },
+    async startSession({ cwd, prompt, allowedTools = [], permissionMode = 'default' }) {
+      const { entry, sessionId, done } = run({ cwd, prompt, allowedTools, permissionMode })
+      const id = await sessionId
+      if (id) children.set(id, entry)
+      return { sessionId: id || 'pending', status: 'running', done }
+    },
+    async resumeSession({ cwd, sessionId, prompt, allowedTools = [], permissionMode = 'default' }) {
+      const { entry, done } = run({ cwd, prompt, allowedTools, sessionId, permissionMode })
+      children.set(sessionId, entry)
+      return { sessionId, status: 'running', done }
+    },
+    async stopSession({ sessionId }) {
+      const entry = children.get(sessionId)
+      if (entry?.child?.kill) entry.child.kill()
+      children.delete(sessionId)
+      return { stopped: Boolean(entry), sessionId }
+    },
   }
 }
 

@@ -39,7 +39,7 @@ import { normalizeAccountUrl, testAccountConnection } from './account.mjs'
 import { buildGreeting } from './greeting.mjs'
 import { loadRitualsFromDir } from '../rituals.mjs'
 import { openDatabase, importLegacyConfig, recordDecision, startRitualRun, updateRitualRun, upsertProject, listProjects, setActiveProject, getActiveProject } from '../db/index.mjs'
-import { ConnectorRegistry, createCodePlansRegistryConnector, createClaudeCodeHarnessConnector, createGitHubCodeHostConnector } from '../connectors/index.mjs'
+import { ConnectorRegistry, createCodePlansRegistryConnector, createClaudeCodeHarnessConnector, createGitHubCodeHostConnector, createClaudeRunner, createTranscriptAdapter } from '../connectors/index.mjs'
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -161,9 +161,54 @@ export function createAppServer({
   const keyEntries = DEMO_MODE ? loadKeyEntries(demoKeysFile) : []
   const store = settings || new SettingsStore({ filePath: settingsFile, env })
   const VOICE_HTTP_URL = (env.VOICE_HTTP_URL || `http://127.0.0.1:${env.VOICE_PORT || 4180}`).replace(/\/$/, '')
-  /** Build the configured inference provider from the settings store (env fallback). */
-  function currentInferenceProvider(overrides = null) {
+  // Loopback keychain endpoint provided by the desktop shell (Electron
+  // safeStorage). Absent in dev/browser mode, where keys stay in config.json.
+  const SECRETS_URL = String(env.CALVIN_SECRETS_URL || '').replace(/\/$/, '')
+  const SECRETS_TOKEN = env.CALVIN_SECRETS_TOKEN || ''
+  async function keychainPut(name, value) {
+    if (!SECRETS_URL) return false
+    try {
+      const res = await fetch(`${SECRETS_URL}/secrets`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SECRETS_TOKEN}` },
+        body: JSON.stringify({ name, value }),
+      })
+      return res.ok
+    } catch {
+      return false
+    }
+  }
+  async function keychainGet(name) {
+    if (!SECRETS_URL) return null
+    try {
+      const res = await fetch(`${SECRETS_URL}/secrets/${encodeURIComponent(name)}`, { headers: { Authorization: `Bearer ${SECRETS_TOKEN}` } })
+      if (!res.ok) return null
+      const data = await res.json()
+      return data?.value || null
+    } catch {
+      return null
+    }
+  }
+  /** Settings with secrets resolved from the keychain when only a reference is stored. */
+  async function resolvedInference() {
     const inf = store.inference
+    if (!inf.apiKey && inf.apiKeyRef) {
+      const value = await keychainGet('inference.apiKey')
+      if (value) return { ...inf, apiKey: value }
+    }
+    return inf
+  }
+  async function resolvedAccount() {
+    const account = store.account
+    if (!account.apiKey && account.apiKeyRef) {
+      const value = await keychainGet('codeplans.apiKey')
+      if (value) return { ...account, apiKey: value }
+    }
+    return account
+  }
+  /** Build the configured inference provider from the settings store (env fallback). */
+  async function currentInferenceProvider(overrides = null) {
+    const inf = await resolvedInference()
     const merged = overrides ? { ...inf, ...overrides, enabled: true } : inf
     if (overrides && !overrides.apiKey && merged.apiKey === undefined) merged.apiKey = inf.apiKey
     return createInferenceProvider(merged, { env })
@@ -310,14 +355,20 @@ export function createAppServer({
       }
       const name = String(body.name ?? stored.name ?? '').trim()
       const email = String(body.email ?? stored.email ?? '').trim()
-      store.updateAccount({ url: norm.url, mcpUrl: norm.mcpUrl, apiKey, name, email })
+      // Move the key into the OS keychain at save time when the desktop shell
+      // exposes it; config.json then only keeps a reference.
+      const toKeychain = await keychainPut('codeplans.apiKey', apiKey)
+      const accountPatch = toKeychain
+        ? { url: norm.url, mcpUrl: norm.mcpUrl, apiKey: '', apiKeyRef: 'secret:codeplans.apiKey', name, email }
+        : { url: norm.url, mcpUrl: norm.mcpUrl, apiKey, apiKeyRef: null, name, email }
+      store.updateAccount(accountPatch)
       // Best-effort reachability check + identity resolution; the account is saved either way.
       const test = await testAccountConnection({ url: norm.url, apiKey, name, email })
       let identity = null
       if (test.ok) {
         identity = test.identity
         if ((!name && identity.name) || (!email && identity.email)) {
-          store.updateAccount({ url: norm.url, mcpUrl: norm.mcpUrl, apiKey, name: name || identity.name || '', email: email || identity.email || '' })
+          store.updateAccount({ ...accountPatch, name: name || identity.name || '', email: email || identity.email || '' })
         }
       }
       return sendJson(res, 200, {
@@ -362,9 +413,22 @@ export function createAppServer({
       if (patch.model === undefined) delete patch.model
       if (patch.timeoutMs === undefined || !Number.isFinite(patch.timeoutMs)) delete patch.timeoutMs
       if (patch.tier === undefined) delete patch.tier
+      // A new key goes into the OS keychain at save time (when available);
+      // config.json keeps only the reference. Without a keychain the key stays.
+      if (patch.apiKey) {
+        const stored = await keychainPut('inference.apiKey', patch.apiKey)
+        if (stored) {
+          patch.apiKey = null
+          patch.apiKeyRef = 'secret:inference.apiKey'
+        } else {
+          patch.apiKeyRef = null
+        }
+      } else {
+        delete patch.apiKey
+      }
       store.updateInference(patch)
       // Apply immediately to existing sessions.
-      const providerInstance = currentInferenceProvider()
+      const providerInstance = await currentInferenceProvider()
       const inf = store.inference
       const tier = inf.tier || defaultTierFor({ provider: inf.provider, model: inf.model })
       for (const session of sessions.values()) {
@@ -465,7 +529,7 @@ export function createAppServer({
 
     if (req.method === 'POST' && url.pathname === '/api/settings/inference/probe') {
       const body = await readBody(req)
-      const provider = currentInferenceProvider(body)
+      const provider = await currentInferenceProvider(body)
       if (!provider) return sendJson(res, 200, { ok: false, detail: 'Inference provider is not configured (a base URL or model may be missing).' })
       try {
         const probe = await provider.probe()
@@ -477,7 +541,7 @@ export function createAppServer({
 
     if (req.method === 'POST' && url.pathname === '/api/settings/inference/models') {
       const body = await readBody(req)
-      const provider = currentInferenceProvider(body)
+      const provider = await currentInferenceProvider(body)
       if (!provider) return sendJson(res, 200, { ok: false, error: 'Inference provider is not configured (a base URL may be missing).', models: [] })
       try {
         const models = await provider.listModels()
@@ -489,7 +553,7 @@ export function createAppServer({
 
     if (req.method === 'POST' && url.pathname === '/api/settings/inference/test') {
       const body = await readBody(req)
-      const provider = currentInferenceProvider(body)
+      const provider = await currentInferenceProvider(body)
       if (!provider) return sendJson(res, 200, { ok: false, error: 'Inference provider is not configured (a base URL or model may be missing).' })
       const sampleUtterance = 'Give me a quick overview of my workload'
       const sampleContext = { user: null, lens: 'developer', lenses: ['developer', 'code_owner', 'architect', 'eng_manager'], product: null, asset: null, focusReview: null, lastList: [], pendingConfirmation: false }
@@ -541,7 +605,7 @@ export function createAppServer({
           }
           apiKey = ENV_API_KEY
         } else {
-          const account = store.account
+          const account = await resolvedAccount()
           if (!account.apiKey) return sendJson(res, 404, { error: 'No CodePlans account configured — open Settings to connect one' })
           user = {
             name: account.name || 'CodePlans user',
@@ -564,7 +628,13 @@ export function createAppServer({
       }
       const sessionMcpUrl = DEMO_MODE ? MCP_URL : store.account.mcpUrl || MCP_URL
       const client = new CodePlansClient({ url: sessionMcpUrl, apiKey })
-      const harnessConnector = createClaudeCodeHarnessConnector({ cwd: env.CALVIN_PROJECT_CWD || process.cwd() })
+      // The real Claude Code runner: headless CLI with permissionMode default.
+      // It uses the user's Anthropic key (env or the keychain entry saved for Claude).
+      const resolvedInf = await resolvedInference()
+      const anthropicKey = env.ANTHROPIC_API_KEY || (resolvedInf.provider === 'anthropic' ? resolvedInf.apiKey || (await keychainGet('inference.apiKey')) : null)
+      const harnessRunner = createClaudeRunner({ apiKey: anthropicKey || null })
+      const harnessAdapter = createTranscriptAdapter({ runner: harnessRunner })
+      const harnessConnector = createClaudeCodeHarnessConnector({ adapter: harnessAdapter, cwd: env.CALVIN_PROJECT_CWD || process.cwd() })
       // Writes use /api/mcp/mcp with a key that can create/update (the CodePlans
       // author scope); the voice endpoint stays review-only.
       const writeKey = (env.CODEPLANS_WRITE_API_KEY || '').trim()
@@ -575,7 +645,7 @@ export function createAppServer({
       const connectors = new ConnectorRegistry({ connectors: connectorList })
       const inf = store.inference
       const tier = inf.tier || defaultTierFor({ provider: inf.provider, model: inf.model })
-      const orchestrator = new Orchestrator({ client, user, inference: currentInferenceProvider(), rituals: RITUALS, audit, connectors, tier })
+      const orchestrator = new Orchestrator({ client, user, inference: await currentInferenceProvider(), rituals: RITUALS, audit, connectors, tier })
       const sessionId = crypto.randomUUID()
       sessions.set(sessionId, { orchestrator, user, apiKey, createdAt: Date.now() })
       // Verify the key works before handing back the session.
@@ -605,6 +675,27 @@ export function createAppServer({
       const fallbackModality = url.pathname === '/api/utterance' ? 'voice' : 'text'
       const modality = ['voice', 'text', 'card'].includes(body.modality) ? body.modality : fallbackModality
       const actionId = typeof body.actionId === 'string' && body.actionId.trim() ? body.actionId.trim() : null
+      // Streaming mode (NDJSON): an "ack" line arrives as soon as the model-led
+      // loop starts a tool, then the final "result" line — so the UI can speak
+      // or show the acknowledgement while tools run.
+      if (body.stream === true) {
+        res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' })
+        const writeLine = (obj) => {
+          try {
+            res.write(`${JSON.stringify(obj)}\n`)
+          } catch {
+            /* client went away */
+          }
+        }
+        try {
+          const result = await session.orchestrator.handle(text, { modality, actionId, onAck: (ackText) => writeLine({ type: 'ack', text: ackText }) })
+          writeLine({ type: 'result', result })
+        } catch (err) {
+          writeLine({ type: 'error', error: err?.message || String(err) })
+        }
+        res.end()
+        return
+      }
       const result = await session.orchestrator.handle(text, { modality, actionId })
       return sendJson(res, 200, result)
     }
