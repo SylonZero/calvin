@@ -617,3 +617,23 @@ test('harness status reads Claude Code sessions from the harness connector and d
   assert.equal(none.intent, 'harness_status')
   assert.match(none.spoken, /No coding harness is connected yet/)
 })
+
+test('lenses and pattern cards: attributed lens critique and suggest-only pattern cards', async () => {
+  const o = new Orchestrator({ client: makeClient(), user: USER })
+  await walkToRead(o)
+  const lens = await o.handle("Look at this through Kent Beck's lens")
+  assert.equal(lens.intent, 'lens_critique')
+  assert.match(lens.spoken, /Kent Beck's lens \(Kent Beck, https:\/\/github\.com\/KentBeck\/BPlusTree3\)/)
+  assert.match(lens.spoken, /simplest thing that could possibly work/)
+  assert.match(lens.card.kindLabel, /Lens · Kent Beck's lens/)
+
+  const unknown = await o.handle("Look at this through nobody's lens")
+  assert.equal(unknown.intent, 'lens_critique')
+  assert.match(unknown.spoken, /I have these lenses/)
+
+  const patterns = await o.handle('What patterns fit this?')
+  assert.equal(patterns.intent, 'suggest_patterns')
+  assert.match(patterns.spoken, /I only suggest/)
+  assert.equal(patterns.card.type, 'generic')
+  assert.match(patterns.card.body, /Source:/)
+})

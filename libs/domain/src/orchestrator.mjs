@@ -8,6 +8,8 @@ import { createContext, contextSummary, clearOffer, clearPending, createPendingO
 import { parseIntent } from './intent-router.mjs'
 import { offersFor, suggestionsFor } from './suggestions.mjs'
 import { runModelLedTurn, describeProposal } from './model-led.mjs'
+import { LENSES, findLens } from './lenses.mjs'
+import { suggestPatterns } from './patterns.mjs'
 import {
   NEVER_INFERRED,
   acceptHumanizedSpeech,
@@ -719,6 +721,10 @@ export class Orchestrator {
         return this.#readFocus(deps)
       case 'harness_status':
         return this.#harnessStatus(deps)
+      case 'lens_critique':
+        return this.#lensCritique(args.query)
+      case 'suggest_patterns':
+        return this.#suggestPatterns()
       default: {
         if (/^(hi|hello|hey|good morning|good afternoon|good evening)\b/i.test(String(utterance).trim())) {
           const name = ctx.user?.name ? `, ${ctx.user.name.split(' ')[0]}` : ''
@@ -893,6 +899,52 @@ export class Orchestrator {
         const res = await work.panel(ctx, deps, { panel: step.panel || 'releaseReadiness' })
         return { speech: res.speech, completeStep: true, card: res.card || fallbackCard() }
       }
+      case 'project_setup': {
+        // Propose the project's first product/assets from the registry and the repo name.
+        let products = []
+        try {
+          products = (await deps.callTool('list_products', {})) || []
+        } catch {
+          products = []
+        }
+        const name = this.ctx.activeProduct?.name || products[0]?.name || 'this project'
+        const list = Array.isArray(products) && products.length ? ` You can see ${products.length} product${products.length === 1 ? '' : 's'}: ${products.map((p) => p.name).join(', ')}.` : ' No product exists yet — describe what you are building and I will propose a product and its first assets for you to confirm or edit.'
+        return { speech: `Project setup for ${name}.${list}`, completeStep: false, card: fallbackCard() }
+      }
+      case 'harness_review': {
+        const harness = this.connectors?.resolve('harness', { projectId: ctx.projectId || null })
+        if (!harness || !harness.hasCapability('observe')) return { speech: 'No coding harness is connected yet. Connect Claude Code first.', completeStep: false, card: fallbackCard() }
+        let sessions = []
+        try {
+          sessions = (await deps.callTool('list_sessions', {})) || []
+        } catch (err) {
+          return { speech: `I couldn't reach the harness: ${err?.message || err}`, completeStep: false, card: fallbackCard() }
+        }
+        if (!Array.isArray(sessions) || !sessions.length) return { speech: 'There are no Claude Code sessions for this project yet.', completeStep: false, card: fallbackCard() }
+        const latest = sessions[0]
+        const changes = (await deps.callTool('get_session_changes', { sessionId: latest.sessionId })) || {}
+        const files = changes.filesTouched || []
+        const speech = `Latest Claude Code session ${String(latest.sessionId).slice(0, 8)} is ${changes.status || latest.status || 'idle'}${files.length ? ` and touched ${files.length} file${files.length === 1 ? '' : 's'}: ${files.slice(0, 4).join(', ')}` : ''}. ${changes.lastMessage ? `It said: ${String(changes.lastMessage).slice(0, 160)}` : ''}`.trim()
+        return { speech, detail: JSON.stringify(changes, null, 2), completeStep: true, card: { type: 'generic', kindLabel: 'Harness changes', title: `Session ${String(latest.sessionId).slice(0, 8)}`, meta: changes.status || 'idle', body: files.join('\n') || 'No files touched yet.' } }
+      }
+      case 'handoff': {
+        const harness = this.connectors?.resolve('harness', { projectId: ctx.projectId || null })
+        if (!harness || !harness.hasCapability('hand-off')) return { speech: 'No coding harness with hand-off is connected yet. Connect Claude Code first.', completeStep: false, card: fallbackCard() }
+        const task = ctx.focusReview?.title || ctx.activeAsset?.name || ctx.activeProduct?.name || 'the current task'
+        const proposal = { tool: 'start_session', args: { prompt: `Work on: ${task}. Read the spec context, make the change, and tell me what you changed.`, allowedTools: ['Read', 'Edit'] }, title: `Hand off: ${task}` }
+        const staged = this.#stageWriteProposal(proposal)
+        return { ...staged, completeStep: false }
+      }
+      case 'design_note': {
+        const registry = this.connectors?.resolve('registry', { projectId: ctx.projectId || null })
+        if (!registry || !registry.hasCapability('write-design-note')) {
+          return { speech: 'Your registry connection cannot record design notes yet — connect with an author-scoped key.', completeStep: false, card: fallbackCard() }
+        }
+        const title = `What changed: ${ctx.focusReview?.title || ctx.activeAsset?.name || ctx.activeProduct?.name || 'project'}`
+        const proposal = { tool: 'record_design_note', args: { title, body: 'Summary of what changed structurally and why, drafted from the session and spec context.' }, title }
+        const staged = this.#stageWriteProposal(proposal)
+        return { ...staged, completeStep: false }
+      }
       default:
         return { speech: '', completeStep: false, card: null }
     }
@@ -1004,6 +1056,49 @@ export class Orchestrator {
       return { speech: `"${item.title}" — ${item.subtitle || ''}` }
     }
     return review.readItem(ctx, deps, { index: i })
+  }
+
+  /** Look at the item in focus through a named lens (attributed, pinned source). */
+  #lensCritique(query) {
+    const lens = findLens(query)
+    if (!lens) {
+      return { speech: `I have these lenses: ${LENSES.map((l) => l.name).join(', ')}. Say "look at this through Kent Beck's lens".` }
+    }
+    const focus = this.ctx.focusReview?.title || this.ctx.activeAsset?.name || 'this item'
+    return {
+      speech: `Looking at ${focus} through ${lens.name} (${lens.author}, ${lens.source}): ${lens.questions.join(' ')}`,
+      detail: `${lens.name} — ${lens.author}\nSource: ${lens.source}\nLicense: ${lens.license}\nPin: ${lens.pin}\n\n${lens.questions.map((q, i) => `${i + 1}. ${q}`).join('\n')}`,
+      card: { type: 'generic', kindLabel: `Lens · ${lens.name}`, title: focus, meta: lens.author, body: lens.questions.map((q, i) => `${i + 1}. ${q}`).join('\n') },
+    }
+  }
+
+  /** Suggest pattern cards for the item in focus (suggest only, never apply). */
+  #suggestPatterns() {
+    const focus = this.ctx.focusReview?.title || this.ctx.activeAsset?.name || ''
+    const last = [...(this.ctx.history || [])].reverse().find((h) => h.role === 'assistant')?.text || ''
+    const cards = suggestPatterns(`${focus} ${last}`)
+    const speech = `Pattern cards that may fit ${focus || 'this'}: ${cards.map((c) => `${c.name} (${c.when})`).join('; ')}. I only suggest — say "apply ${cards[0].name}" if you want a draft to confirm.`
+    return {
+      speech,
+      card: { type: 'generic', kindLabel: 'Pattern cards', title: focus || 'Patterns', meta: 'suggest only', body: cards.map((c) => `${c.name} — ${c.when}\nSource: ${c.source}`).join('\n\n') },
+    }
+  }
+
+  /** Stage a write proposal behind the read-back + explicit-yes gate. */
+  #stageWriteProposal(proposal) {
+    const readback = describeProposal(proposal)
+    this.ctx.pendingConfirmation = {
+      kind: 'write_proposal',
+      proposal,
+      title: proposal.args?.title || proposal.args?.name || proposal.tool,
+      readback,
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 120_000,
+    }
+    return {
+      speech: `${readback} Say yes to confirm, or no to cancel.`,
+      card: { type: 'confirm', kindLabel: 'Write read-back', title: proposal.tool, meta: 'proposal', decision: 'write', body: readback },
+    }
   }
 
   /** Read-only harness status: which Claude Code sessions exist and what they are doing. */
