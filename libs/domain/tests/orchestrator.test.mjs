@@ -596,3 +596,24 @@ test('with a connector registry every tool call goes through the curated toolset
   assert.match(refused.message, /not in the codeplans registry toolset/)
   assert.equal(base.calls.length, callsBefore)
 })
+
+test('harness status reads Claude Code sessions from the harness connector and degrades cleanly without one', async () => {
+  const { ConnectorRegistry, createClaudeCodeHarnessConnector } = await import('../../infrastructure/connectors/index.mjs')
+  const adapter = {
+    detect: () => ({ available: true }),
+    listSessions: () => [{ sessionId: 'sess-12345678', status: 'done', lastMessage: 'Added the v2 route.', lastTimestamp: '2026-12-19T20:00:00Z' }],
+    getSession: () => null,
+  }
+  const registry = new ConnectorRegistry({ connectors: [createClaudeCodeHarnessConnector({ adapter, cwd: '/repo/app' })] })
+  const o = new Orchestrator({ client: makeClient(), user: USER, connectors: registry })
+  const res = await o.handle('What is Claude Code doing?')
+  assert.equal(res.intent, 'harness_status')
+  assert.match(res.spoken, /You have 1 Claude Code session/)
+  assert.match(res.spoken, /sess-123 is done/)
+  assert.equal(res.card.type, 'queue')
+
+  const bare = new Orchestrator({ client: makeClient(), user: USER })
+  const none = await bare.handle('What is Claude Code doing?')
+  assert.equal(none.intent, 'harness_status')
+  assert.match(none.spoken, /No coding harness is connected yet/)
+})

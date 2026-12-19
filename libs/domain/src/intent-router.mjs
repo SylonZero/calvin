@@ -375,6 +375,11 @@ export function parseIntent(text, ctx = {}) {
     return { intent: 'read_item', args: { index: -1 } }
   }
 
+  // --- Harness status (Claude Code sessions) ---
+  if (/\b(what('?s| is) (claude( code)?|the harness) (doing|up to)|harness (status|sessions?)|claude code (status|sessions?)|what sessions? (are running|exist))\b/.test(norm)) {
+    return { intent: 'harness_status', args: {} }
+  }
+
   // --- Selection / reading from the last list ---
   if (/^(next|next one|the next one|continue)\b/.test(norm)) return { intent: 'next_item', args: {} }
   if (/\b(tell me about|read|explain|details? (for|on|about)|describe|open|look at|show me|what about)\b/.test(norm)) {

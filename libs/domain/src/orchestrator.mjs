@@ -717,6 +717,8 @@ export class Orchestrator {
         return this.#readFromList(deps, (ctx.lastReadIndex ?? -1) + 1)
       case 'read_focus':
         return this.#readFocus(deps)
+      case 'harness_status':
+        return this.#harnessStatus(deps)
       default: {
         if (/^(hi|hello|hey|good morning|good afternoon|good evening)\b/i.test(String(utterance).trim())) {
           const name = ctx.user?.name ? `, ${ctx.user.name.split(' ')[0]}` : ''
@@ -1002,6 +1004,40 @@ export class Orchestrator {
       return { speech: `"${item.title}" — ${item.subtitle || ''}` }
     }
     return review.readItem(ctx, deps, { index: i })
+  }
+
+  /** Read-only harness status: which Claude Code sessions exist and what they are doing. */
+  async #harnessStatus(deps) {
+    const ctx = this.ctx
+    const harness = this.connectors?.resolve('harness', { projectId: ctx.projectId || null })
+    if (!harness || !harness.hasCapability('observe')) {
+      return { speech: 'No coding harness is connected yet. Connect Claude Code in Settings, then ask me again.' }
+    }
+    let sessions = []
+    try {
+      sessions = (await deps.callTool('list_sessions', {})) || []
+    } catch (err) {
+      return { speech: `I couldn't reach the harness: ${err?.message || err}` }
+    }
+    if (!Array.isArray(sessions) || !sessions.length) {
+      return { speech: 'There are no Claude Code sessions for this project yet.' }
+    }
+    const top = sessions.slice(0, 3)
+    const rows = top.map((s, i) => ({
+      rank: i + 1,
+      title: s.sessionId ? `Session ${String(s.sessionId).slice(0, 8)}` : `Session ${i + 1}`,
+      section: s.status || 'idle',
+      sectionLabel: s.status || 'idle',
+      meta: s.lastTimestamp ? new Date(s.lastTimestamp).toLocaleString() : '',
+      why: s.lastMessage || '',
+    }))
+    ctx.lastList = { kind: 'harnessSessions', items: sessions }
+    const spoken = top.map((s, i) => `${i + 1}, ${String(s.sessionId || 'session').slice(0, 8)} is ${s.status || 'idle'}${s.lastMessage ? `: ${String(s.lastMessage).slice(0, 80)}` : ''}`).join('; ')
+    return {
+      speech: `You have ${sessions.length} Claude Code session${sessions.length === 1 ? '' : 's'}. ${spoken}.`,
+      detail: sessions.map((s) => `${s.sessionId} · ${s.status || 'idle'} · ${s.lastMessage || ''}`).join('\n'),
+      card: { type: 'queue', kindLabel: 'Claude Code sessions', title: 'Harness sessions', rows },
+    }
   }
 
   async #readFocus(deps) {
