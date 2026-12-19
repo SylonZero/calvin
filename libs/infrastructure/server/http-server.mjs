@@ -38,7 +38,7 @@ import { normalizeAccountUrl, testAccountConnection } from './account.mjs'
 import { buildGreeting } from './greeting.mjs'
 import { loadRitualsFromDir } from '../rituals.mjs'
 import { openDatabase, importLegacyConfig, recordDecision, startRitualRun, updateRitualRun } from '../db/index.mjs'
-import { ConnectorRegistry, createCodePlansRegistryConnector, createClaudeCodeHarnessConnector } from '../connectors/index.mjs'
+import { ConnectorRegistry, createCodePlansRegistryConnector, createClaudeCodeHarnessConnector, createGitHubCodeHostConnector } from '../connectors/index.mjs'
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -513,7 +513,9 @@ export function createAppServer({
       const sessionMcpUrl = DEMO_MODE ? MCP_URL : store.account.mcpUrl || MCP_URL
       const client = new CodePlansClient({ url: sessionMcpUrl, apiKey })
       const harnessConnector = createClaudeCodeHarnessConnector({ cwd: env.CALVIN_PROJECT_CWD || process.cwd() })
-      const connectors = new ConnectorRegistry({ connectors: [createCodePlansRegistryConnector({ client, url: sessionMcpUrl }), harnessConnector] })
+      const connectorList = [createCodePlansRegistryConnector({ client, url: sessionMcpUrl }), harnessConnector]
+      if (env.GITHUB_TOKEN) connectorList.push(createGitHubCodeHostConnector({ token: env.GITHUB_TOKEN, repo: env.GITHUB_REPO || null }))
+      const connectors = new ConnectorRegistry({ connectors: connectorList })
       const inf = store.inference
       const tier = inf.tier || defaultTierFor({ provider: inf.provider, model: inf.model })
       const orchestrator = new Orchestrator({ client, user, inference: currentInferenceProvider(), rituals: RITUALS, audit, connectors, tier })
