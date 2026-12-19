@@ -47,6 +47,10 @@ export const CODEPLANS_WRITE_TOOLS = [
   { name: 'update_spec', capability: 'write-spec', title: 'Update a spec' },
   { name: 'create_code_plan', capability: 'write-plan', title: 'Create a code plan (draft)' },
   { name: 'create_task', capability: 'write-task', title: 'Add a task to a code plan' },
+  // Author keys may close out their own work: mark a task done and resolve a work item
+  // (CodePlans v0.7.18). Completing a plan or graduating an item still needs a write key.
+  { name: 'update_task_status', capability: 'write-task', title: 'Mark a task done' },
+  { name: 'update_work_item_status', capability: 'write-work-item', title: 'Resolve a work item' },
   { name: 'record_design_note', capability: 'write-design-note', title: 'Record a design note on an asset' },
 ]
 
@@ -92,7 +96,7 @@ export function createCodePlansRegistryConnector({ client, writeClient = null, i
     'review-decide',
     'search',
     'notifications',
-    ...(writeClient ? ['write-spec', 'write-plan', 'write-task', 'write-design-note'] : []),
+    ...(writeClient ? ['write-spec', 'write-plan', 'write-task', 'write-work-item', 'write-design-note'] : []),
   ]
   const connector = defineConnector({
     id,

@@ -269,3 +269,33 @@ test('the acknowledgement is surfaced immediately through onAck while tools run'
   assert.equal(res.inference.ack, acks[0])
   assert.match(res.spoken, /One review is waiting\./)
 })
+
+test('author close-out writes (mark task done, resolve work item) are proposed, read back and executed on yes', async () => {
+  const { createCodePlansRegistryConnector } = await import('../../infrastructure/connectors/codeplans.mjs')
+  const writeCalls = []
+  const voice = { async callTool() { return { ok: true } } }
+  const write = { async callTool(name, args) { writeCalls.push({ name, args }); return { ok: true, id: args.id } } }
+  const registry = new ConnectorRegistry({ connectors: [createCodePlansRegistryConnector({ client: voice, writeClient: write })] })
+  const provider = scriptedProvider([
+    {
+      content: '',
+      toolCalls: [
+        { id: 'c1', name: 'update_task_status', args: { id: 't1', status: 'done' } },
+        { id: 'c2', name: 'update_work_item_status', args: { id: 'w1', status: 'resolved' } },
+      ],
+    },
+    { content: 'Ready to close them out.', toolCalls: [] },
+  ])
+  const o = new Orchestrator({ client: voice, user: { name: 'Alex' }, inference: provider, connectors: registry, tier: 'model-led' })
+  const turn = await o.handle('Mark the task done and resolve the work item', { modality: 'text' })
+  assert.equal(turn.pending, true)
+  assert.deepEqual(turn.actions.filter((a) => a.type === 'proposal').map((a) => a.name), ['update_task_status', 'update_work_item_status'])
+  assert.equal(writeCalls.length, 0, 'nothing written before yes')
+  // The first proposal is read back; yes executes it once.
+  assert.match(turn.spoken, /update task status/)
+  const yes = await o.handle('Yes', { modality: 'card', actionId: 'confirm' })
+  assert.equal(yes.intent, 'confirm')
+  assert.equal(writeCalls.length, 1)
+  assert.equal(writeCalls[0].name, 'update_task_status')
+  assert.deepEqual(writeCalls[0].args, { id: 't1', status: 'done' })
+})

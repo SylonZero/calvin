@@ -123,3 +123,55 @@ test('saving the CodePlans account key uses the keychain and keeps config.json c
   assert.equal(onDisk.includes('cpk_secret_value'), false, 'no plaintext account key in config.json')
   assert.equal(JSON.parse(onDisk).account.apiKeyRef, 'secret:codeplans.apiKey')
 })
+
+test('the account screen takes both keys: review key (voice) and author key (writes), both in the keychain', async (t) => {
+  const keychain = await startFakeKeychain()
+  t.after(() => keychain.server.close())
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-two-keys-'))
+  const settingsFile = path.join(dir, 'config.json')
+  const mcp = http.createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => (body += c))
+    req.on('end', () => {
+      const msg = JSON.parse(body || '{}')
+      const result = msg.method === 'tools/list' ? { tools: [] } : { content: [{ type: 'text', text: JSON.stringify({ user: { name: 'Alex', email: 'alex@example.com' }, lenses: ['developer'], defaultLens: 'developer' }) }] }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result })}\n\n`)
+    })
+  })
+  await new Promise((r) => mcp.listen(0, '127.0.0.1', r))
+  t.after(() => mcp.close())
+  const { base, app } = await startApp(t, { CALVIN_SECRETS_URL: keychain.url, CALVIN_SECRETS_TOKEN: 'tok' }, settingsFile)
+  const put = await jsonReq(`${base}/api/settings/account`, 'PUT', {
+    url: `http://127.0.0.1:${mcp.address().port}`.replace('127.0.0.1', '127.0.0.1'),
+    apiKey: 'cpk_review_key',
+    writeApiKey: 'cpk_author_key',
+    name: 'Alex',
+  })
+  assert.equal(put.status, 200, JSON.stringify(put.data))
+  assert.equal(keychain.secrets.get('codeplans.apiKey'), 'cpk_review_key')
+  assert.equal(keychain.secrets.get('codeplans.writeApiKey'), 'cpk_author_key')
+  const onDisk = fs.readFileSync(settingsFile, 'utf8')
+  assert.equal(onDisk.includes('cpk_review_key'), false)
+  assert.equal(onDisk.includes('cpk_author_key'), false, 'no plaintext author key in config.json')
+  const account = JSON.parse(onDisk).account
+  assert.equal(account.apiKeyRef, 'secret:codeplans.apiKey')
+  assert.equal(account.writeApiKeyRef, 'secret:codeplans.writeApiKey')
+  assert.equal(put.data.settings.account.hasApiKey, true)
+  assert.equal(put.data.settings.account.hasWriteApiKey, true)
+
+  // Saving again without keys keeps both references; a session resolves both from the keychain.
+  const put2 = await jsonReq(`${base}/api/settings/account`, 'PUT', { url: `http://127.0.0.1:${mcp.address().port}`, name: 'Alex' })
+  assert.equal(put2.status, 200)
+  const after = JSON.parse(fs.readFileSync(settingsFile, 'utf8')).account
+  assert.equal(after.apiKeyRef, 'secret:codeplans.apiKey')
+  assert.equal(after.writeApiKeyRef, 'secret:codeplans.writeApiKey')
+
+  // A session resolves both keys from the keychain: the registry connector gets write capabilities.
+  const session = await jsonReq(`${base}/api/session`, 'POST', { userId: 'api-key' })
+  assert.equal(session.status, 200, JSON.stringify(session.data))
+  const registry = app.sessions.get(session.data.sessionId).orchestrator.connectors.resolve('registry')
+  assert.equal(registry.hasCapability('write-spec'), true)
+  assert.equal(registry.hasCapability('write-work-item'), true)
+  assert.equal(registry.hasCapability('write-task'), true)
+})

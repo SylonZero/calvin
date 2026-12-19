@@ -67,12 +67,19 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
         <label for="${prefix}Url">CodePlans URL
           <input id="${prefix}Url" type="url" autocomplete="off" placeholder="https://codeplans.example.com" value="${esc(a.url || '')}" />
         </label>
-        <label for="${prefix}Key">API key
+        <label for="${prefix}Key">Review key <small class="hint">(review scope — reads and review decisions)</small>
           <span class="key-row">
             <input id="${prefix}Key" type="password" autocomplete="off" placeholder="cpk_… (Settings → API Keys in CodePlans)" value="" />
-            <button type="button" class="btn" id="${prefix}Reveal" aria-label="Show API key">Show</button>
+            <button type="button" class="btn" id="${prefix}Reveal" aria-label="Show review key">Show</button>
           </span>
-          <small class="hint">${a.hasApiKey ? 'A key is saved. Leave blank to keep it.' : 'Create a key in CodePlans under Settings → API Keys.'}</small>
+          <small class="hint">${a.hasApiKey ? 'A review key is saved. Leave blank to keep it.' : 'Create a key with review scope in CodePlans under Settings → API Keys.'}</small>
+        </label>
+        <label for="${prefix}WriteKey">Write key <small class="hint">(author scope — optional; for specs, plans, tasks, design notes)</small>
+          <span class="key-row">
+            <input id="${prefix}WriteKey" type="password" autocomplete="off" placeholder="cpk_… (author-scoped key)" value="" />
+            <button type="button" class="btn" id="${prefix}WriteReveal" aria-label="Show write key">Show</button>
+          </span>
+          <small class="hint">${a.hasWriteApiKey ? 'An author key is saved. Leave blank to keep it.' : 'Author keys create and edit work but never delete, archive, activate or ship. Without it Calvin can read and decide, not write.'}</small>
         </label>
         <div class="form-row">
           <label for="${prefix}Name">Display name <small class="hint">(optional)</small>
@@ -92,6 +99,8 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
   function wireAccountForm(container, prefix, { onChange } = {}) {
     const url = container.querySelector(`#${prefix}Url`)
     const key = container.querySelector(`#${prefix}Key`)
+    const writeKey = container.querySelector(`#${prefix}WriteKey`)
+    const writeReveal = container.querySelector(`#${prefix}WriteReveal`)
     const name = container.querySelector(`#${prefix}Name`)
     const email = container.querySelector(`#${prefix}Email`)
     const reveal = container.querySelector(`#${prefix}Reveal`)
@@ -100,6 +109,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     const values = () => ({
       url: url.value.trim(),
       apiKey: key.value.trim(),
+      writeApiKey: writeKey ? writeKey.value.trim() : '',
       name: name.value.trim(),
       email: email.value.trim(),
     })
@@ -124,7 +134,13 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
       const showing = key.type === 'text'
       key.type = showing ? 'password' : 'text'
       reveal.textContent = showing ? 'Show' : 'Hide'
-      reveal.setAttribute('aria-label', showing ? 'Show API key' : 'Hide API key')
+      reveal.setAttribute('aria-label', showing ? 'Show review key' : 'Hide review key')
+    })
+    writeReveal?.addEventListener('click', () => {
+      const showing = writeKey.type === 'text'
+      writeKey.type = showing ? 'password' : 'text'
+      writeReveal.textContent = showing ? 'Show' : 'Hide'
+      writeReveal.setAttribute('aria-label', showing ? 'Show write key' : 'Hide write key')
     })
     testBtn.addEventListener('click', async () => {
       const v = values()
@@ -146,6 +162,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
   async function saveAccount(values, { requireKey = false } = {}) {
     const body = { url: values.url, name: values.name, email: values.email }
     if (values.apiKey) body.apiKey = values.apiKey
+    if (values.writeApiKey) body.writeApiKey = values.writeApiKey
     if (requireKey && !values.apiKey && !settings?.account?.hasApiKey) {
       toast('Enter your CodePlans API key')
       return { ok: false }
@@ -318,7 +335,11 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
         try {
           const res = await api('/api/local-codeplans/setup', { projectName: wizardProject.name || 'My first project' }, 'POST')
           if (!res.ok) throw new Error(res.error || 'Local CodePlans setup failed')
-          await saveAccount({ url: res.baseUrl, apiKey: res.apiKey, name: settings?.account?.name || '', email: settings?.account?.email || '' }, { requireKey: true })
+          // The local instance mints a review key and an author-scoped write key.
+          await saveAccount(
+            { url: res.baseUrl, apiKey: res.reviewApiKey || res.apiKey, writeApiKey: res.authorApiKey || res.writeApiKey || '', name: settings?.account?.name || '', email: settings?.account?.email || '' },
+            { requireKey: true },
+          )
           resultEl.className = 'test-result ok'
           resultEl.textContent = '✓ Local CodePlans is running and connected'
           wizardAccountState = { status: 'ok' }

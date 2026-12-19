@@ -15,7 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { DEFAULT_VOICE as DEFAULT_KOKORO_VOICE, SPEED_MAX, SPEED_MIN, VALID_VOICE_IDS } from './voice-options.mjs'
 
-export const DEFAULT_ACCOUNT = { url: '', mcpUrl: '', apiKey: '', apiKeyRef: null, name: '', email: '' }
+export const DEFAULT_ACCOUNT = { url: '', mcpUrl: '', apiKey: '', apiKeyRef: null, writeApiKey: '', writeApiKeyRef: null, name: '', email: '' }
 export const DEFAULT_INFERENCE = {
   enabled: false,
   provider: 'bundled-mlx',
@@ -41,6 +41,9 @@ export function normalizeAccount(raw = {}) {
     mcpUrl: String(r.mcpUrl || '').trim(),
     apiKey: String(r.apiKey || '').trim(),
     apiKeyRef: typeof r.apiKeyRef === 'string' && r.apiKeyRef.trim() ? r.apiKeyRef.trim() : null,
+    // Author-scoped key for writes on /api/mcp/mcp (never used for review decisions).
+    writeApiKey: String(r.writeApiKey || '').trim(),
+    writeApiKeyRef: typeof r.writeApiKeyRef === 'string' && r.writeApiKeyRef.trim() ? r.writeApiKeyRef.trim() : null,
     name: String(r.name || '').trim(),
     email: String(r.email || '').trim(),
   }
@@ -138,6 +141,7 @@ export class SettingsStore {
       url: env.CODEPLANS_URL || '',
       mcpUrl: env.CODEPLANS_MCP_URL || '',
       apiKey: env.CODEPLANS_API_KEY || '',
+      writeApiKey: env.CODEPLANS_WRITE_API_KEY || '',
       name: env.CODEPLANS_USER_NAME || '',
       email: env.CODEPLANS_USER_EMAIL || '',
     })
@@ -146,6 +150,8 @@ export class SettingsStore {
       mcpUrl: storedAccount.mcpUrl || envAccount.mcpUrl || (storedAccount.url || envAccount.url ? '' : DEFAULT_MCP_URL),
       apiKey: storedAccount.apiKey || envAccount.apiKey,
       apiKeyRef: storedAccount.apiKeyRef,
+      writeApiKey: storedAccount.writeApiKey || envAccount.writeApiKey,
+      writeApiKeyRef: storedAccount.writeApiKeyRef,
       name: storedAccount.name || envAccount.name,
       email: storedAccount.email || envAccount.email,
     }
@@ -215,6 +221,8 @@ export class SettingsStore {
         email: account.email,
         hasApiKey: Boolean(account.apiKey || account.apiKeyRef),
         apiKey: redactKey(account.apiKey || account.apiKeyRef),
+        hasWriteApiKey: Boolean(account.writeApiKey || account.writeApiKeyRef),
+        writeApiKey: redactKey(account.writeApiKey || account.writeApiKeyRef),
       },
       inference: { ...inference, apiKey: inference.apiKey || inference.apiKeyRef ? '••••' : null },
       voice,
@@ -231,7 +239,7 @@ export class SettingsStore {
     const current = this.#readFile()
     const next = { ...current }
     if (next.account) {
-      next.account = { ...normalizeAccount(next.account), apiKey: '' }
+      next.account = { ...normalizeAccount(next.account), apiKey: '', apiKeyRef: null, writeApiKey: '', writeApiKeyRef: null }
     }
     if (!this.filePath) this.memory = next
     else this.#writeFile(next)
