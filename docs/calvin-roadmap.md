@@ -6,13 +6,14 @@ Calvin (named after Susan Calvin, Asimov's robopsychologist) is a desktop assist
 
 ## Where it stands
 
-The repo (currently [SylonZero/calvin](https://github.com/SylonZero/calvin), proposed rename to **`calvin`**) is at **v0.8.0** plus two merges since:
+The repo (renaming to [SylonZero/calvin](https://github.com/SylonZero/calvin); the owner renames on GitHub) is at **v0.9.0**:
 
 - **v0.8.0** — wired to the CodePlans voice endpoint, new mockup UI, rituals engine (action-driven, inference review brief).
 - **PR #18** — local inference baseline moved to **Gemma 4 12B** (`mlx-community/gemma-4-12B-it-OptiQ-4bit`), default timeout 12 s → 20 s; routing eval 51/51.
 - **PR #19** — **pending offers**: a reply's closing yes/no question is deterministic and stored as the intent + args a "yes" runs; offers never mutate; bare yes/no asks a clarifying question; repeat guard; 51/51 eval.
+- **v0.9.0 (plan 1)** — **rename to Calvin**: workspace, packages (`@calvin/*`), desktop identity, UI copy, docs and links; one-time import of the old desktop `config.json`. No behaviour change.
 
-The design round for the Calvin round is in CodePlans (product **Calvin**): 9 specs and 10 draft code plans with tasks, target assets and dependency edges, waiting for review.
+The design round for the Calvin round is in CodePlans (product **Calvin**): 9 specs (v2, review decisions recorded) and 10 code plans with tasks, target assets and dependency edges. Plan 1 is delivered; plans 2–10 are next.
 
 ## Who it is for now
 
@@ -35,7 +36,7 @@ Each plan is its own branch, PR, tests + eval, design notes, release and journey
 
 | # | Plan | Type | Depends on | Release |
 | --- | --- | --- | --- | --- |
-| 1 | Rename to Calvin | refactor | — | v0.9.0 |
+| 1 | Rename to Calvin — **done (PR #20)** | refactor | — | v0.9.0 |
 | 2 | One conversation engine: three ways in | feature | 1 | v0.10.0 |
 | 3 | Calvin's own database and secrets | feature | 1, 2 | v0.11.0 |
 | 4 | Connector model + CodePlans registry connector | refactor | 2, 3 | v0.12.0 |
@@ -46,7 +47,7 @@ Each plan is its own branch, PR, tests + eval, design notes, release and journey
 | 9 | Beginner setup wizard and local CodePlans runtime | feature | 3, 4, 5, 6 + PyInstaller voice packaging | v0.17.0 |
 | 10 | Beginner rituals, lenses and patterns + done-when walkthrough | feature | 5, 6, 7, 8, 9 | v1.0.0 |
 
-**Prerequisite:** CodePlans **v0.7.16** is shipped, pinned and live on Railway. It includes the voice endpoint (`/api/mcp/voice/mcp`, review-only) and the write tools (`create_spec`, `update_spec`, `create_code_plan`, `create_task`, `record_design_note`) on `/api/mcp/mcp`. Still needed for plan 9: pin the v0.7.16 standalone tarball URL and SHA-256 for the local runtime.
+**Prerequisite (met):** CodePlans **v0.7.16** is shipped, pinned and live on Railway. It includes the voice endpoint (`/api/mcp/voice/mcp`, review-only) and the write tools (`create_spec`, `update_spec`, `create_code_plan`, `create_task`, `record_design_note`) on `/api/mcp/mcp`. Still needed for plan 9: pin the v0.7.16 standalone tarball URL and SHA-256 for the local runtime.
 
 **Carried-over work:** the open plan *Final packaging work for the desktop app* (PyInstaller voice bundling, work item `b5b5c4c0`) is a prerequisite for the "once by voice" clean-machine walkthrough; the open follow-up work item `3d690168` (8 refinements) stays open for review.
 
