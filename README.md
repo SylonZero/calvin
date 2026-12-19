@@ -40,13 +40,13 @@ pnpm desktop          # desktop app around jarvis (spawns both sidecars itself �
 | `pnpm setup:voice` | Create `services/voice/.venv` and install Pipecat deps (`PYTHON_BIN` picks the interpreter, 3.11 recommended) |
 | `pnpm dev` / `pnpm dev:mvp` | Start **jarvis-mvp** (orchestrator :4177 + speech service :4180) with prefixed logs; Ctrl+C stops both (text-only if no venv) |
 | `pnpm dev:jarvis` | Start **jarvis** (orchestrator :4177 + speech service :4180) |
-| `pnpm dev:inference` | `dev` with optional local MLX inference enabled (defaults to Gemma 4 E2B in the harness; override with `INFERENCE_MODEL`) |
+| `pnpm dev:inference` | `dev` with optional local MLX inference enabled (defaults to Gemma 4 12B; override with `INFERENCE_MODEL`) |
 | `pnpm dev:assistant` / `pnpm dev:voice` | Start one service on its own (jarvis-mvp server / speech service) |
 | `pnpm dev:codeplans` | Start the local seeded CodePlans test instance on :4123 (needs `codeplans-local/` clone; seeds on first run) |
 | `pnpm desktop` | Launch the Electron desktop app around **jarvis** (owns its own sidecars) |
 | `pnpm desktop:inference` | Launch the desktop app with optional local MLX inference turned on (`--inference`) |
 | `pnpm desktop:smoke` / `desktop:smoke:inference` | `electron . --smoke-test` (with/without inference) — sidecars healthy → window loaded → SMOKE OK |
-| `pnpm desktop:harness` / `desktop:harness:inference` | Launch the desktop app in **test-harness mode** (`--harness`): the shell wraps **jarvis-mvp** (demo keys + demo-user picker) instead of jarvis; with inference on, the harness defaults to Gemma 4 E2B (`mlx-community/gemma-4-e2b-it-4bit`); dev-only, ignored when packaged |
+| `pnpm desktop:harness` / `desktop:harness:inference` | Launch the desktop app in **test-harness mode** (`--harness`): the shell wraps **jarvis-mvp** (demo keys + demo-user picker) instead of jarvis; with inference on, the harness defaults to Gemma 4 12B (`mlx-community/gemma-4-12B-it-OptiQ-4bit`; set `INFERENCE_MODEL=mlx-community/gemma-4-e2b-it-4bit` for the faster 3.6 GB variant); dev-only, ignored when packaged |
 | `pnpm desktop:smoke:harness` | `electron . --smoke-test --harness` — harness-mode smoke check |
 | `pnpm desktop:build` | electron-builder unsigned macOS `.app` → `apps/desktop/dist/` |
 | Account settings / wizard | In Jarvis: **Settings** (topbar) or the automatic first-run wizard; stored in `config.json` `account` block (0600) — see [apps/jarvis/README.md](apps/jarvis/README.md) |

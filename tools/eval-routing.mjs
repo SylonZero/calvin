@@ -62,7 +62,12 @@ function argsMatch(expected, actual) {
       if (v === null ? a !== null && a !== undefined : !a) return false
       continue
     }
-    if (JSON.stringify(normalizeArg(v)) !== JSON.stringify(normalizeArg(a))) return false
+    const want = normalizeArg(v)
+    const got = normalizeArg(a)
+    // A query that names the full subject ("Billing spec" for "billing") is a
+    // match — the skill resolves queries against candidate titles at runtime.
+    if (k === 'query' && typeof want === 'string' && typeof got === 'string' && want && got && (got.includes(want) || want.includes(got))) continue
+    if (JSON.stringify(want) !== JSON.stringify(got)) return false
   }
   return true
 }

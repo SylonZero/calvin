@@ -94,7 +94,7 @@ export function cleanReply(content) {
 }
 
 export class OpenAiCompatibleProvider {
-  constructor({ baseUrl, apiKey = null, model = '', preset = null, timeoutMs = 12000 } = {}) {
+  constructor({ baseUrl, apiKey = null, model = '', preset = null, timeoutMs = 20000 } = {}) {
     if (!baseUrl) throw new Error('OpenAiCompatibleProvider requires baseUrl')
     this.id = 'openai-compatible'
     this.preset = preset || null

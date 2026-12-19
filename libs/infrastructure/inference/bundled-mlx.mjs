@@ -14,13 +14,14 @@ export const BUNDLED_MLX_MODELS = [
   { id: 'mlx-community/Qwen2.5-3B-Instruct-4bit', label: 'Qwen2.5 3B Instruct (4-bit) — default', size: '~1.8 GB' },
   { id: 'mlx-community/Qwen2.5-7B-Instruct-4bit', label: 'Qwen2.5 7B Instruct (4-bit)', size: '~4.3 GB' },
   { id: 'mlx-community/gemma-2-9b-it-4bit', label: 'Gemma 2 9B Instruct (4-bit)', size: '~5.5 GB' },
-  { id: 'mlx-community/gemma-4-e2b-it-4bit', label: 'Gemma 4 E2B Instruct (4-bit) — recommended for the harness', size: '~3.6 GB' },
+  { id: 'mlx-community/gemma-4-12B-it-OptiQ-4bit', label: 'Gemma 4 12B Instruct (4-bit) — recommended for the harness', size: '~9.0 GB' },
+  { id: 'mlx-community/gemma-4-e2b-it-4bit', label: 'Gemma 4 E2B Instruct (4-bit) — fast, low memory', size: '~3.6 GB' },
 ]
 
 export const DEFAULT_BUNDLED_MODEL = BUNDLED_MLX_MODELS[0].id
 
 export class BundledMlxProvider {
-  constructor({ url, model = DEFAULT_BUNDLED_MODEL, timeoutMs = 12000 } = {}) {
+  constructor({ url, model = DEFAULT_BUNDLED_MODEL, timeoutMs = 20000 } = {}) {
     if (!url) throw new Error('BundledMlxProvider requires url')
     this.id = 'bundled-mlx'
     this.label = 'Bundled MLX'

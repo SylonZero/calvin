@@ -23,7 +23,7 @@ export const DEFAULT_INFERENCE = {
   model: 'mlx-community/Qwen2.5-3B-Instruct-4bit',
   baseUrl: null,
   apiKey: null,
-  timeoutMs: 12000,
+  timeoutMs: 20000,
 }
 export const DEFAULT_VOICE = { voice: DEFAULT_KOKORO_VOICE, speed: 1.0, language: 'en' }
 export const DEFAULT_MCP_URL = 'http://localhost:4123/api/mcp/voice/mcp'

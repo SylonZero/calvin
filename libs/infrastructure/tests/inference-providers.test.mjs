@@ -160,7 +160,7 @@ test('describeInference returns public provider info', () => {
     preset: 'ollama',
     model: 'llama3',
     baseUrl: 'http://localhost:11434/v1',
-    timeoutMs: 12000,
+    timeoutMs: 20000,
     label: 'Ollama',
   })
 })
