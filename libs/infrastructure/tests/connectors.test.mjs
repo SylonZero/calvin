@@ -1,0 +1,87 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { defineTool, defineConnector, ConnectorRegistry, isForbiddenToolName } from '../connectors/contracts.mjs'
+import { createCodePlansRegistryConnector } from '../connectors/codeplans.mjs'
+
+test('forbidden tool names are rejected at declaration', () => {
+  for (const bad of ['delete_spec', 'archive_asset', 'activate_spec', 'ship_release', 'skip-permissions', 'shell_exec', 'raw_mcp']) {
+    assert.equal(isForbiddenToolName(bad), true, bad)
+    assert.throws(() => defineTool({ name: bad, kind: 'registry', capability: 'read', handler: () => {} }), /forbidden/, bad)
+  }
+  for (const ok of ['get_spec', 'create_spec', 'record_design_note']) {
+    assert.equal(isForbiddenToolName(ok), false, ok)
+  }
+})
+
+test('defineTool validates kind, capability, mode and handler', () => {
+  assert.throws(() => defineTool({ name: 'x', kind: 'nope', capability: 'read', handler: () => {} }), /kind/)
+  assert.throws(() => defineTool({ name: 'x', kind: 'registry', capability: 'teleport', handler: () => {} }), /capability/)
+  assert.throws(() => defineTool({ name: 'x', kind: 'registry', capability: 'read', mode: 'mutate', handler: () => {} }), /read or write/)
+  assert.throws(() => defineTool({ name: 'x', kind: 'registry', capability: 'read', mode: 'write', handler: () => {} }), /write capability/)
+  assert.throws(() => defineTool({ name: 'x', kind: 'registry', capability: 'read' }), /handler/)
+  const t = defineTool({ name: 'get_spec', kind: 'registry', capability: 'read', handler: () => ({ ok: true }) })
+  assert.equal(t.mode, 'read')
+})
+
+test('a connector degrades cleanly when a capability is missing', async () => {
+  const readOnly = defineConnector({
+    id: 'ro',
+    kind: 'registry',
+    provider: 'test',
+    capabilities: ['read'],
+    tools: [
+      defineTool({ name: 'get_spec', kind: 'registry', capability: 'read', handler: () => ({ title: 'Spec' }) }),
+      defineTool({ name: 'create_spec', kind: 'registry', capability: 'write-spec', mode: 'write', handler: () => ({ created: true }) }),
+    ],
+  })
+  const registry = new ConnectorRegistry({ connectors: [readOnly] })
+  assert.deepEqual(registry.tools('registry').map((t) => t.name), ['get_spec'])
+  assert.equal(registry.hasCapability('registry', 'write-spec'), false)
+  assert.equal(registry.hasCapability('registry', 'read'), true)
+  await assert.rejects(() => readOnly.callTool('create_spec', {}), /lacks the "write-spec" capability/)
+  assert.match(registry.explainMissingCapability('registry', 'write-spec'), /does not offer "write-spec"/)
+  assert.match(registry.explainMissingCapability('harness', 'hand-off'), /No harness connection is configured/)
+})
+
+test('registry resolves a project-bound connector over the default and filters by allow list', () => {
+  const mk = (id, projectId) => defineConnector({
+    id,
+    kind: 'registry',
+    provider: 'test',
+    capabilities: ['read', 'search'],
+    tools: [
+      defineTool({ name: 'get_spec', kind: 'registry', capability: 'read', handler: () => {} }),
+      defineTool({ name: 'search', kind: 'registry', capability: 'search', handler: () => {} }),
+    ],
+  })
+  const registry = new ConnectorRegistry({ connectors: [Object.assign(mk('default', null), { projectId: null }), Object.assign(mk('p1', 'p1'), { projectId: 'p1' })] })
+  assert.equal(registry.resolve('registry').id, 'default')
+  assert.equal(registry.resolve('registry', { projectId: 'p1' }).id, 'p1')
+  assert.equal(registry.connectorForTool('search').id, 'default')
+  assert.deepEqual(registry.tools('registry', { capabilities: ['search'] }).map((t) => t.name), ['search'])
+  assert.deepEqual(registry.tools('registry', { allowed: ['get_spec'] }).map((t) => t.name), ['get_spec'])
+  assert.equal(registry.resolve('harness'), null)
+})
+
+test('CodePlans registry connector exposes a curated toolset and never delete/archive/activate/ship', async () => {
+  const calls = []
+  const client = { async callTool(name, args) { calls.push({ name, args }); return { ok: true } } }
+  const connector = createCodePlansRegistryConnector({ client, url: 'http://localhost:4123/api/mcp/voice/mcp' })
+  assert.equal(connector.kind, 'registry')
+  assert.equal(connector.provider, 'codeplans')
+  for (const cap of ['read', 'review-decide', 'search', 'notifications']) assert.equal(connector.hasCapability(cap), true, cap)
+  assert.equal(connector.hasCapability('write-spec'), false, 'writes are added in the write phase')
+  const names = connector.tools.map((t) => t.name)
+  for (const expected of ['get_my_work', 'get_review_queue', 'get_spec', 'diff_spec', 'search', 'decide_review', 'approve_spec', 'defer_review_item']) {
+    assert.ok(names.includes(expected), expected)
+  }
+  for (const forbidden of ['delete_spec', 'archive_asset', 'activate_spec', 'ship_release', 'complete_plan']) {
+    assert.equal(names.includes(forbidden), false, forbidden)
+  }
+  assert.equal(connector.tool('decide_review').mode, 'write')
+  assert.equal(connector.tool('get_spec').mode, 'read')
+  const res = await connector.callTool('get_spec', { id: 's1' })
+  assert.deepEqual(res, { ok: true })
+  assert.deepEqual(calls, [{ name: 'get_spec', args: { id: 's1' } }])
+  await assert.rejects(() => connector.callTool('delete_spec', {}), /not in the codeplans registry toolset/)
+})

@@ -114,7 +114,7 @@ function previewResult(value) {
 }
 
 export class Orchestrator {
-  constructor({ client, user = null, context = null, inference = null, rituals = [], audit = null } = {}) {
+  constructor({ client, user = null, context = null, inference = null, rituals = [], audit = null, connectors = null } = {}) {
     this.client = client
     this.ctx = context || createContext({ user })
     if (user && !this.ctx.user) this.ctx.user = user
@@ -126,6 +126,9 @@ export class Orchestrator {
     // Optional audit sink (the Local Database): confirmed decisions and ritual
     // runs with their modality and timestamp. Failures never break a turn.
     this.audit = audit
+    // Optional ConnectorRegistry: when present, every tool call goes through the
+    // resolved connector's curated toolset and capability checks.
+    this.connectors = connectors
   }
 
   #auditDecision(entry) {
@@ -175,7 +178,18 @@ export class Orchestrator {
           throw err
         }
         try {
-          const result = await this.client.callTool(name, args)
+          let result
+          if (this.connectors) {
+            const connector = this.connectors.connectorForTool(name, { projectId: this.ctx.projectId || null })
+            if (!connector) {
+              const err = new Error(`"${name}" is not in the curated connector toolset.`)
+              toolCalls.push({ name, args, ok: false, durationMs: Date.now() - started, summary: err.message })
+              throw err
+            }
+            result = await connector.callTool(name, args)
+          } else {
+            result = await this.client.callTool(name, args)
+          }
           toolCalls.push({ name, args, ok: true, durationMs: Date.now() - started, summary: previewResult(result) })
           return result
         } catch (err) {
