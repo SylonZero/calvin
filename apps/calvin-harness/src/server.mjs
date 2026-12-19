@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Jarvis MVP test harness — HTTP server entry.
+ * Calvin MVP test harness — HTTP server entry.
  *
  * Serves the shared UI (libs/ui/public + this app's index.html) and the shared
  * orchestrator API on PORT (default 4177) in demo mode: demo keys file and the
@@ -24,8 +24,8 @@ const PORT = Number(process.env.PORT || 4177)
 const KEYS_FILE = process.env.CODEPLANS_KEYS_FILE || path.resolve(REPO_ROOT, 'codeplans-local', 'local-api-keys.json')
 
 const app = createAppServer({
-  appId: 'jarvis-mvp',
-  appName: 'CodePlans Voice Assistant — MVP test harness',
+  appId: 'calvin-harness',
+  appName: 'Calvin — MVP test harness',
   publicDirs: [path.join(APP_ROOT, 'public'), path.join(REPO_ROOT, 'libs', 'ui', 'public')],
   demoKeysFile: KEYS_FILE,
   ritualsDir: path.join(REPO_ROOT, 'rituals'),
@@ -34,7 +34,7 @@ const app = createAppServer({
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   app.server.listen(PORT, () => {
-    console.log(`CodePlans Voice Assistant (jarvis-mvp test harness) → http://localhost:${PORT}`)
+    console.log(`Calvin (calvin-harness test harness) → http://localhost:${PORT}`)
     console.log(`CodePlans MCP: ${app.config.mcpUrl}`)
   })
 }

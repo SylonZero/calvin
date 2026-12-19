@@ -1,5 +1,5 @@
 {
-  "name": "@jarvis/domain",
+  "name": "@calvin/domain",
   "sourceRoot": "libs/domain/src",
   "projectType": "library",
   "targets": {

@@ -26,7 +26,7 @@ test('normalizeVoice falls back to af_heart for unknown voices and clamps speed'
 })
 
 test('settings store persists voice settings and reads env fallbacks', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-voice-test-'))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-voice-test-'))
   const file = path.join(dir, 'config.json')
   const store = new SettingsStore({ filePath: file, env: { KOKORO_VOICE: 'bm_george', KOKORO_SPEED: '1.15' } })
   assert.equal(store.voice.voice, 'bm_george')

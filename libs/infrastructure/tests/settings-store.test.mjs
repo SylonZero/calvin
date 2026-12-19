@@ -13,7 +13,7 @@ import {
 } from '../config/settings-store.mjs'
 
 function tmpFile() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-settings-test-'))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-settings-test-'))
   return path.join(dir, 'config.json')
 }
 

@@ -31,7 +31,7 @@ function startFakeMcp() {
       let result
       if (msg.method === 'tools/list') result = { tools: [] }
       else if (msg.method === 'tools/call' && msg.params.name === 'get_my_work') {
-        result = { content: [{ type: 'text', text: JSON.stringify({ user: { name: 'Alex Chen', email: 'alex@example.com' }, lenses: ['developer'], defaultLens: 'developer', needsYou: [{ verb: 'Review', title: 'API Gateway v2 contract', detail: 'Spec', reason: 'architect' }], inFlight: { taskGroups: [{ planTitle: 'Desktop app', productName: 'CodePlans Voice Assistant', tasks: [{ title: 'Task', status: 'in_progress' }] }], plans: [], specs: [] }, watching: [], panels: {} }) }] }
+        result = { content: [{ type: 'text', text: JSON.stringify({ user: { name: 'Alex Chen', email: 'alex@example.com' }, lenses: ['developer'], defaultLens: 'developer', needsYou: [{ verb: 'Review', title: 'API Gateway v2 contract', detail: 'Spec', reason: 'architect' }], inFlight: { taskGroups: [{ planTitle: 'Desktop app', productName: 'Calvin', tasks: [{ title: 'Task', status: 'in_progress' }] }], plans: [], specs: [] }, watching: [], panels: {} }) }] }
       } else result = { content: [{ type: 'text', text: '[]' }] }
       res.writeHead(200, { 'Content-Type': 'text/event-stream' })
       res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result })}\n\n`)
@@ -95,12 +95,12 @@ test('inference provider settings: save, probe, models, sample test, and live se
   const openaiBase = `http://127.0.0.1:${openai.address().port}/v1`
   const port = await freePort()
   const voicePort = await freePort()
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-inference-test-'))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-inference-test-'))
   const settingsFile = path.join(dir, 'config.json')
   fs.writeFileSync(settingsFile, JSON.stringify({ nodePort: port, voicePort, voiceEnabled: true }))
 
   const child = spawn(process.execPath, [path.join(ROOT, 'src', 'server.mjs')], {
-    env: { ...process.env, PORT: String(port), VOICE_PORT: String(voicePort), CODEPLANS_MCP_URL: `${mcpBase}/api/mcp/mcp`, CODEPLANS_API_KEY: '', CODEPLANS_KEYS_FILE: '/nonexistent/keys.json', INFERENCE_ENABLED: '', JARVIS_SETTINGS_FILE: settingsFile },
+    env: { ...process.env, PORT: String(port), VOICE_PORT: String(voicePort), CODEPLANS_MCP_URL: `${mcpBase}/api/mcp/mcp`, CODEPLANS_API_KEY: '', CODEPLANS_KEYS_FILE: '/nonexistent/keys.json', INFERENCE_ENABLED: '', CALVIN_SETTINGS_FILE: settingsFile },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   t.after(() => {

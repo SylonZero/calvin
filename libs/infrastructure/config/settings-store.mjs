@@ -1,8 +1,8 @@
 /**
- * Settings store — account, inference and voice configuration for Jarvis.
+ * Settings store — account, inference and voice configuration for Calvin.
  *
  * Persists to a JSON file (mode 0600): in the desktop app that is the same
- * config.json the Electron shell owns; in dev it is JARVIS_SETTINGS_FILE (or
+ * config.json the Electron shell owns; in dev it is CALVIN_SETTINGS_FILE (or
  * in-memory when unset). Environment variables are a fallback for dev and the
  * MVP harness; stored values win over env so saving in the UI takes effect
  * immediately without a restart.
@@ -126,7 +126,7 @@ export class SettingsStore {
       name: storedAccount.name || envAccount.name,
       email: storedAccount.email || envAccount.email,
     }
-    // Jarvis talks to the voice toolset endpoint. Upgrade the legacy default
+    // Calvin talks to the voice toolset endpoint. Upgrade the legacy default
     // and base-URL-derived paths to it.
     if (account.mcpUrl === LEGACY_MCP_URL) account.mcpUrl = DEFAULT_MCP_URL
     if (!account.mcpUrl && account.url) account.mcpUrl = `${account.url.replace(/\/$/, '')}${VOICE_MCP_PATH}`
@@ -143,7 +143,7 @@ export class SettingsStore {
     })
     // Stored inference wins (the settings file is the source of truth); an
     // explicit session override (desktop --inference) or a missing block uses env.
-    const override = truthy(env.JARVIS_INFERENCE_OVERRIDE)
+    const override = truthy(env.CALVIN_INFERENCE_OVERRIDE)
     const inference = file.inference && !override
       ? storedInference
       : { ...envInference, model: envInference.model || DEFAULT_INFERENCE.model }

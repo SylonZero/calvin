@@ -46,6 +46,30 @@ export const DEFAULT_CONFIG = {
   inference: { ...DEFAULT_INFERENCE },
 }
 
+/** userData folder name used before the Calvin rename (kept for the one-time config import). */
+export const LEGACY_USER_DATA_DIR = 'codeplans-voice-assistant-desktop'
+
+/**
+ * Copy an existing config.json from the old app's userData folder into the new
+ * one, once, if the new folder has no config yet. The original is left in
+ * place. Returns true when a copy was made.
+ */
+export function migrateLegacyConfig(dir, { appDataDir } = {}) {
+  if (!appDataDir) return false
+  const target = path.join(dir, 'config.json')
+  if (fs.existsSync(target)) return false
+  const legacy = path.join(appDataDir, LEGACY_USER_DATA_DIR, 'config.json')
+  if (!fs.existsSync(legacy)) return false
+  fs.mkdirSync(dir, { recursive: true })
+  fs.copyFileSync(legacy, target)
+  try {
+    fs.chmodSync(target, 0o600)
+  } catch {
+    /* best effort */
+  }
+  return true
+}
+
 export function configFile(dir) {
   return path.join(dir, 'config.json')
 }
@@ -104,7 +128,7 @@ export function loadConfig(dir) {
     if (cfg.userEmail) cfg.account.email = cfg.account.email || cfg.userEmail
   }
   if (cfg.account.url && !cfg.account.mcpUrl) cfg.account.mcpUrl = `${cfg.account.url.replace(/\/$/, '')}/api/mcp/voice/mcp`
-  // Jarvis talks to the voice toolset endpoint.
+  // Calvin talks to the voice toolset endpoint.
   if (cfg.mcpUrl === 'http://localhost:4123/api/mcp/mcp') cfg.mcpUrl = DEFAULT_CONFIG.mcpUrl
   if (cfg.account.mcpUrl && cfg.account.mcpUrl.endsWith('/api/mcp/mcp')) cfg.account.mcpUrl = cfg.account.mcpUrl.replace(/\/api\/mcp\/mcp$/, '/api/mcp/voice/mcp')
   if (cfg.mcpUrl && cfg.mcpUrl.endsWith('/api/mcp/mcp')) cfg.mcpUrl = cfg.mcpUrl.replace(/\/api\/mcp\/mcp$/, '/api/mcp/voice/mcp')
@@ -138,10 +162,10 @@ export function loadConfig(dir) {
  * Build the commands and environments for the two sidecars.
  *
  * Dev mode resolves everything from the monorepo (appRoot = apps/desktop):
- *   orchestrator: process.execPath + ELECTRON_RUN_AS_NODE=1 → apps/jarvis/src/server.mjs
+ *   orchestrator: process.execPath + ELECTRON_RUN_AS_NODE=1 → apps/calvin/src/server.mjs
  *   speech:       services/voice/.venv/bin/python → services/voice/server.py
  * Packaged mode resolves from extraResources:
- *   orchestrator: resourcesPath/app/apps/jarvis/src/server.mjs (with libs under resourcesPath/app/libs)
+ *   orchestrator: resourcesPath/app/apps/calvin/src/server.mjs (with libs under resourcesPath/app/libs)
  *   speech:       resourcesPath/voice/bin/codeplans-voice (or resourcesPath/voice/venv/bin/python → server.py)
  */
 export function buildSidecarSpecs({
@@ -157,12 +181,12 @@ export function buildSidecarSpecs({
   const baseEnv = { ...env }
   delete baseEnv.ELECTRON_RUN_AS_NODE
 
-  // Test-harness mode (jarvis-mvp: demo keys file + demo-user picker) is a
-  // dev-only affordance; the packaged app always ships the jarvis product app.
+  // Test-harness mode (calvin-harness: demo keys file + demo-user picker) is a
+  // dev-only affordance; the packaged app always ships the calvin product app.
   const harness = !isPackaged && config.harness === true
-  const devApp = harness ? 'jarvis-mvp' : 'jarvis'
+  const devApp = harness ? 'calvin-harness' : 'calvin'
   const orchestratorScript = isPackaged
-    ? path.join(resourcesPath, 'app', 'apps', 'jarvis', 'src', 'server.mjs')
+    ? path.join(resourcesPath, 'app', 'apps', 'calvin', 'src', 'server.mjs')
     : path.resolve(appRoot, '..', devApp, 'src', 'server.mjs')
 
   const account = config.account || DEFAULT_ACCOUNT
@@ -176,7 +200,7 @@ export function buildSidecarSpecs({
     VOICE_WS_URL: `ws://127.0.0.1:${config.voicePort}`,
     VOICE_HTTP_URL: `http://127.0.0.1:${config.voicePort}`,
   }
-  if (configFile) orchestratorEnv.JARVIS_SETTINGS_FILE = configFile
+  if (configFile) orchestratorEnv.CALVIN_SETTINGS_FILE = configFile
   if (accountKey) {
     orchestratorEnv.CODEPLANS_API_KEY = accountKey
     const name = account.name || config.userName
@@ -184,7 +208,7 @@ export function buildSidecarSpecs({
     if (name) orchestratorEnv.CODEPLANS_USER_NAME = name
     if (email) orchestratorEnv.CODEPLANS_USER_EMAIL = email
   }
-  // Demo keys are a dev-only convenience for jarvis-mvp; the packaged jarvis app ships none.
+  // Demo keys are a dev-only convenience for calvin-harness; the packaged calvin app ships none.
   const keysFile = config.keysFile || path.resolve(appRoot, '..', '..', 'codeplans-local', 'local-api-keys.json')
   if (!isPackaged && existsSync(keysFile)) orchestratorEnv.CODEPLANS_KEYS_FILE = keysFile
 
@@ -195,7 +219,7 @@ export function buildSidecarSpecs({
     // the fallback and the override channel when the session forces inference on.
     if (inference.forced) {
       orchestratorEnv.INFERENCE_ENABLED = '1'
-      orchestratorEnv.JARVIS_INFERENCE_OVERRIDE = '1'
+      orchestratorEnv.CALVIN_INFERENCE_OVERRIDE = '1'
     }
     orchestratorEnv.INFERENCE_PROVIDER = provider
     if (inference.preset) orchestratorEnv.INFERENCE_PRESET = String(inference.preset)

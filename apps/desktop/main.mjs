@@ -1,5 +1,5 @@
 /**
- * CodePlans Voice Assistant — Electron desktop shell.
+ * Calvin — Electron desktop shell.
  *
  * The main process owns the lifecycle of the two sidecars the assistant needs
  * (the Node orchestrator on nodePort and the Python speech service on
@@ -16,7 +16,7 @@ import { app, BrowserWindow, Menu, dialog, session, shell } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildSidecarSpecs, configFile, ensureConfigFile, harnessInferenceModel, loadConfig, logsDir } from './lib/config.mjs'
+import { buildSidecarSpecs, configFile, ensureConfigFile, harnessInferenceModel, loadConfig, logsDir, migrateLegacyConfig } from './lib/config.mjs'
 import { SidecarManager, waitForHttp } from './lib/sidecars.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -45,6 +45,10 @@ if (!app.requestSingleInstanceLock()) {
 
 async function bootstrap() {
   const dir = process.env.DESKTOP_CONFIG_DIR || app.getPath('userData')
+  // One-time import of the pre-Calvin config.json (the original is kept).
+  if (!process.env.DESKTOP_CONFIG_DIR && migrateLegacyConfig(dir, { appDataDir: app.getPath('appData') })) {
+    log('imported config.json from the previous app folder')
+  }
   ensureConfigFile(dir)
   const config = loadConfig(dir)
   // Start with local inference on without editing config.json:
@@ -60,21 +64,21 @@ async function bootstrap() {
       model: process.env.INFERENCE_MODEL || config.inference.model,
     }
   }
-  // Run the MVP test harness (jarvis-mvp: demo keys file + demo-user picker)
-  // inside the desktop shell instead of the jarvis product app:
+  // Run the MVP test harness (calvin-harness: demo keys file + demo-user picker)
+  // inside the desktop shell instead of the calvin product app:
   //   electron . --harness   (or CODEPLANS_DESKTOP_HARNESS=1, or "harness": true in config.json)
   const harnessFlag =
     process.argv.includes('--harness') ||
     ['1', 'true', 'yes', 'on'].includes((process.env.CODEPLANS_DESKTOP_HARNESS || '').trim().toLowerCase())
   if (harnessFlag) config.harness = true
   if (config.harness && IS_PACKAGED) {
-    log('harness mode is dev-only — the packaged app always runs jarvis')
+    log('harness mode is dev-only — the packaged app always runs calvin')
     config.harness = false
   }
   if (config.harness && config.inference.enabled) {
     config.inference = { ...config.inference, model: harnessInferenceModel({ model: config.inference.model, env: process.env }) }
   }
-  log('mode:', config.harness ? 'test harness (jarvis-mvp)' : 'jarvis')
+  log('mode:', config.harness ? 'test harness (calvin-harness)' : 'calvin')
   log('local inference:', config.inference.enabled ? `ON (${config.inference.model})` : 'off')
   const logs = logsDir(dir)
   const specs = buildSidecarSpecs({
@@ -96,7 +100,7 @@ async function bootstrap() {
       const file = manager?.logFileOf(name) || path.join(logs, `${name}.log`)
       const message = `The ${name} sidecar stopped unexpectedly (${reason}).\n\nLog: ${file}\n\n${manager?.tailOf(name).slice(-1200) || ''}`
       log('unexpected sidecar exit', name, reason)
-      if (!SMOKE) dialog.showErrorBox('CodePlans Voice Assistant', message)
+      if (!SMOKE) dialog.showErrorBox('Calvin', message)
     },
   })
 
@@ -142,7 +146,7 @@ function createWindow({ baseUrl, origin, voiceHealthy, inferenceEnabled = false,
     height: 820,
     minWidth: 900,
     minHeight: 640,
-    title: harness ? 'CodePlans Voice Assistant — Test Harness' : 'CodePlans Voice Assistant',
+    title: harness ? 'Calvin — Test Harness' : 'Calvin',
     backgroundColor: '#0e1116',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -262,7 +266,7 @@ async function shutdown(code = 0) {
 function failAndQuit(message) {
   log('FAIL:', message)
   if (SMOKE) log('SMOKE FAIL', message.split('\n')[0])
-  else dialog.showErrorBox('CodePlans Voice Assistant could not start', message)
+  else dialog.showErrorBox('Calvin could not start', message)
   shutdown(1)
 }
 

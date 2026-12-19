@@ -1,5 +1,5 @@
 {
-  "name": "@jarvis/infrastructure",
+  "name": "@calvin/infrastructure",
   "sourceRoot": "libs/infrastructure",
   "projectType": "library",
   "targets": {

@@ -4,8 +4,8 @@
  *   - Node app server + UI on :4177  (apps/<APP>/src/server.mjs)
  *   - Python Pipecat speech service on :4180  (services/voice/server.py)
  *
- * APP selects the app: jarvis-mvp (default — the test harness) or jarvis
- * (the product app). Set APP=jarvis or run `pnpm dev:jarvis`.
+ * APP selects the app: calvin-harness (default — the test harness) or calvin
+ * (the product app). Set APP=calvin or run `pnpm dev:calvin`.
  *
  * Prefixed output; Ctrl+C stops both. If the Python venv is missing the
  * orchestrator still starts (text-only mode). Refuses to start if a port is
@@ -20,7 +20,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const APP_NAME = process.env.APP || 'jarvis-mvp'
+const APP_NAME = process.env.APP || 'calvin-harness'
 const APP_DIR = path.join(ROOT, 'apps', APP_NAME)
 const SERVER_SCRIPT = path.join(APP_DIR, 'src', 'server.mjs')
 const VOICE_DIR = path.join(ROOT, 'services', 'voice')

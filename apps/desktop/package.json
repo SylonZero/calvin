@@ -1,8 +1,8 @@
 {
-  "name": "codeplans-voice-assistant-desktop",
+  "name": "calvin-desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "Desktop shell for Jarvis (CodePlans voice assistant): Electron main process, sidecar lifecycle (Node orchestrator + Python speech service), desktop config, mic permissions, packaging.",
+  "description": "Desktop shell for Calvin (CodePlans voice assistant): Electron main process, sidecar lifecycle (Node orchestrator + Python speech service), desktop config, mic permissions, packaging.",
   "author": "Sai Prakash",
   "type": "module",
   "main": "main.mjs",
@@ -22,8 +22,8 @@
     "electron-builder": "^26.18.0"
   },
   "build": {
-    "appId": "com.codeplans.voice-assistant",
-    "productName": "CodePlans Voice Assistant",
+    "appId": "ai.calvin.desktop",
+    "productName": "Calvin",
     "directories": {
       "output": "dist"
     },
@@ -35,8 +35,8 @@
     ],
     "extraResources": [
       {
-        "from": "../../apps/jarvis",
-        "to": "app/apps/jarvis",
+        "from": "../../apps/calvin",
+        "to": "app/apps/calvin",
         "filter": [
           "src/**",
           "public/**",
@@ -84,7 +84,7 @@
         }
       ],
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "CodePlans Voice Assistant uses the microphone to capture your voice commands."
+        "NSMicrophoneUsageDescription": "Calvin uses the microphone to capture your voice commands."
       },
       "entitlements": "entitlements.mac.plist",
       "entitlementsInherit": "entitlements.mac.plist",

@@ -1,9 +1,9 @@
 {
-  "name": "@jarvis/domain",
+  "name": "@calvin/domain",
   "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "@jarvis/domain \u2014 Jarvis monorepo library",
+  "description": "@calvin/domain \u2014 Calvin monorepo library",
   "exports": {
     ".": "./src/index.mjs",
     "./*": "./src/*.mjs"

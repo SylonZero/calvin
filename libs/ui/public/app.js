@@ -1,6 +1,6 @@
-/* CodePlans Voice Assistant — browser front-end (Jarvis shell).
+/* Calvin — browser front-end (Calvin shell).
  *
- * Layout and states follow docs/jarvis-mockup-1.html: a single reactive ring
+ * Layout and states follow docs/calvin-mockup-1.html: a single reactive ring
  * (idle / listening / thinking / tool call / speaking / confirm), a card that
  * follows the conversation, captions with word-by-word highlighting, and an
  * "up next" panel fed by the orchestrator's own suggestions.
@@ -16,7 +16,7 @@ import { createSettingsUi } from '/settings.js'
 const $ = (id) => document.getElementById(id)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 
-const APP_MODE = document.body.dataset.app || 'jarvis-mvp'
+const APP_MODE = document.body.dataset.app || 'calvin-harness'
 
 let sessionId = null
 let busy = false
@@ -615,8 +615,8 @@ async function speakGreeting(text) {
 }
 
 async function startSession() {
-  const userId = APP_MODE === 'jarvis' ? (appConfig?.users?.[0]?.id || 'api-key') : els.userSelect?.value
-  if (!userId) return toast(APP_MODE === 'jarvis' ? 'Configure your CodePlans account in Settings first' : 'Pick a demo user first')
+  const userId = APP_MODE === 'calvin' ? (appConfig?.users?.[0]?.id || 'api-key') : els.userSelect?.value
+  if (!userId) return toast(APP_MODE === 'calvin' ? 'Configure your CodePlans account in Settings first' : 'Pick a demo user first')
   els.startBtn.disabled = true
   try {
     if (voiceConnected) stopVoice()
@@ -734,7 +734,7 @@ function applyConfig(cfg) {
   inferenceConfig = cfg.inference || inferenceConfig
   voiceSettings = cfg.voice || voiceSettings
   renderStatus()
-  if (APP_MODE === 'jarvis') {
+  if (APP_MODE === 'calvin') {
     if (els.userSelect) {
       els.userSelect.hidden = true
       els.userSelect.closest('label')?.setAttribute('hidden', '')
@@ -779,9 +779,9 @@ async function init() {
       }
     },
   })
-  window.jarvisOpenSettings = () => settingsUi.openSettings()
-  window.jarvisOpenWizard = () => settingsUi.openWizard()
-  if (APP_MODE === 'jarvis' && appConfig?.needsSetup) {
+  window.calvinOpenSettings = () => settingsUi.openSettings()
+  window.calvinOpenWizard = () => settingsUi.openWizard()
+  if (APP_MODE === 'calvin' && appConfig?.needsSetup) {
     settingsUi.maybeAutoWizard()
   }
 

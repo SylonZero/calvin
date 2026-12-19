@@ -12,9 +12,9 @@ importers:
         specifier: ^24.1.1
         version: 24.1.1
 
-  apps/jarvis: {}
+  apps/calvin: {}
 
-  apps/jarvis-mvp: {}
+  apps/calvin-harness: {}
 
   libs/domain: {}
 

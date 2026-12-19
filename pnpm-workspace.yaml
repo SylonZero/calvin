@@ -1,6 +1,6 @@
 packages:
-  - apps/jarvis
-  - apps/jarvis-mvp
+  - apps/calvin
+  - apps/calvin-harness
   - libs/*
 onlyBuiltDependencies:
   - nx

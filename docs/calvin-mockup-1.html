@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Jarvis — assistant interface</title>
+<title>Calvin — assistant interface</title>
 <style>
   :root {
     --bg: #0f1216;
@@ -211,7 +211,7 @@
 
 <div class="app">
   <header class="top">
-    <div class="brand"><span class="dot" aria-hidden="true"></span>Jarvis</div>
+    <div class="brand"><span class="dot" aria-hidden="true"></span>Calvin</div>
     <nav class="crumbs" aria-label="Current context" id="crumbs"></nav>
     <div class="status">
       <span>CodePlans · review key</span>
@@ -254,7 +254,7 @@
   </main>
 
   <div class="dock" style="grid-column: 2;">
-    <button class="mic" id="mic" aria-label="Talk to Jarvis">
+    <button class="mic" id="mic" aria-label="Talk to Calvin">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
     </button>
     <label for="utter" class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Type an utterance</label>
@@ -291,22 +291,22 @@
         <div class="chips" id="products"></div>
       </section>
     </div>
-    <div class="foot" id="foot">Click an item while Jarvis is talking. It finishes the sentence, then switches.</div>
+    <div class="foot" id="foot">Click an item while Calvin is talking. It finishes the sentence, then switches.</div>
   </aside>
 </div>
 
 <section class="notes" aria-label="Design notes">
   <div>
     <h4>One signal, six states</h4>
-    <p>The ring is the only animated element. Its shape tells you the state, even with the sound off. Bars point outward when Jarvis is listening and form a smooth wave when it speaks. Thinking shows orbiting arcs. A tool call splits the ring into one segment per MCP call. The confirm gate turns it into a solid amber band. Amber always means something is touching CodePlans.</p>
+    <p>The ring is the only animated element. Its shape tells you the state, even with the sound off. Bars point outward when Calvin is listening and form a smooth wave when it speaks. Thinking shows orbiting arcs. A tool call splits the ring into one segment per MCP call. The confirm gate turns it into a solid amber band. Amber always means something is touching CodePlans.</p>
   </div>
   <div>
     <h4>The card follows the conversation</h4>
-    <p>Whatever Jarvis is reading slides in next to the ring, and the ring shrinks to make room. When Jarvis reads a section aloud, each sentence lights up as it's spoken. Lens and pattern badges carry their source, license and pinned commit, so a critique is never presented as a person speaking.</p>
+    <p>Whatever Calvin is reading slides in next to the ring, and the ring shrinks to make room. When Calvin reads a section aloud, each sentence lights up as it's spoken. Lens and pattern badges carry their source, license and pinned commit, so a critique is never presented as a person speaking.</p>
   </div>
   <div>
     <h4>Switch topics without stopping</h4>
-    <p>If you click a panel item while Jarvis is speaking, the switch is queued and the current sentence finishes. Press Now (or Esc) to interrupt instead. If you click while you're still talking, the item gets pinned to your sentence, so a phrase like “summarize this” applies to what you clicked. Suggested next steps come from the ritual's own skill file.</p>
+    <p>If you click a panel item while Calvin is speaking, the switch is queued and the current sentence finishes. Press Now (or Esc) to interrupt instead. If you click while you're still talking, the item gets pinned to your sentence, so a phrase like “summarize this” applies to what you clicked. Suggested next steps come from the ritual's own skill file.</p>
   </div>
 </section>
 
@@ -560,8 +560,8 @@
   function updateFoot() {
     const f = $('foot');
     if (S.mode === 'listening') f.textContent = 'Click an item while you talk and it gets attached to what you\u2019re saying.';
-    else if (S.mode === 'speaking') f.textContent = 'Jarvis will finish this sentence, then switch. Press Now to interrupt.';
-    else f.textContent = 'Click an item while Jarvis is talking. It finishes the sentence, then switches.';
+    else if (S.mode === 'speaking') f.textContent = 'Calvin will finish this sentence, then switch. Press Now to interrupt.';
+    else f.textContent = 'Click an item while Calvin is talking. It finishes the sentence, then switches.';
   }
   function setPivotTag(text) {
     $('pivotTag').textContent = text || '';
@@ -645,7 +645,7 @@
   let gateResolve = null;
   async function runBeat(beat, tok) {
     if (beat.user) await listen(beat.user, tok);
-    else if (!beat._fromPivot) { $('you').innerHTML = beat.active ? `<span class="who">From panel</span><span>${esc(QUEUE.find(q => q.id === beat.active)?.title || '')}</span>` : '<span class="who">Jarvis noticed</span>'; }
+    else if (!beat._fromPivot) { $('you').innerHTML = beat.active ? `<span class="who">From panel</span><span>${esc(QUEUE.find(q => q.id === beat.active)?.title || '')}</span>` : '<span class="who">Calvin noticed</span>'; }
 
     // a topic clicked while the user was speaking re-targets the utterance
     if (S.pin) {
