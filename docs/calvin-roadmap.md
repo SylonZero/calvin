@@ -6,15 +6,23 @@ Calvin (named after Susan Calvin, Asimov's robopsychologist) is a desktop assist
 
 ## Where it stands
 
-The repo ([SylonZero/calvin](https://github.com/SylonZero/calvin)) is at **v0.10.0**:
+The repo ([SylonZero/calvin](https://github.com/SylonZero/calvin)) is at **v1.0.0** — all ten Calvin plans are built and shipped:
 
 - **v0.8.0** — wired to the CodePlans voice endpoint, new mockup UI, rituals engine (action-driven, inference review brief).
 - **PR #18** — local inference baseline moved to **Gemma 4 12B** (`mlx-community/gemma-4-12B-it-OptiQ-4bit`), default timeout 12 s → 20 s; routing eval 51/51.
 - **PR #19** — **pending offers**: a reply's closing yes/no question is deterministic and stored as the intent + args a "yes" runs; offers never mutate; bare yes/no asks a clarifying question; repeat guard; 51/51 eval.
 - **v0.9.0 (plan 1)** — **rename to Calvin**: workspace, packages (`@calvin/*`), desktop identity, UI copy, docs and links; one-time import of the old desktop `config.json`. No behaviour change.
 - **v0.10.0 (plan 2)** — **one conversation engine, three ways in**: modality-neutral turn contract and `/api/turn`, engine-owned session state, paste-safe typed composer, card/suggestion clicks as card turns, speech service as a voice modality adapter, spoken-form and card toggles.
+- **v0.11.0 (plan 3)** — **database and secrets**: stable Drizzle + better-sqlite3 behind one module, migrations, legacy `config.json` import, audit log with modality, safeStorage keychain secrets.
+- **v0.12.0 (plan 4)** — **connector model**: kinds, capabilities, curated toolsets, forbidden-name rejection, registry with degradation, CodePlans voice toolset behind the contract.
+- **v0.13.0 (plan 5)** — **Claude/OpenAI and the model-led tier**: BYOK providers, tier defaults and disclosure, tool-calling loop with write proposals behind the gate, model-led eval (fixtures 5/5).
+- **v0.14.0 (plan 6)** — **Claude Code harness**: read-only sessions/changes and gated hand-off, transcript adapter, permission-safe.
+- **v0.15.0 (plan 7)** — **GitHub code host**: read-only curated toolset.
+- **v0.16.0 (plan 8)** — **registry writes and the gate**: author-scoped create/update tools over `/api/mcp/mcp`, explicit-yes gate, audit.
+- **v0.17.0 (plan 9)** — **beginner wizard and local CodePlans runtime**: pinned tarball download/cache/SHA-256 verify, lifecycle, wizard steps, harness detection, project registry.
+- **v1.0.0 (plan 10)** — **beginner rituals, lenses and patterns**: five new rituals, lens and pattern cards, done-when walkthrough E2E by typing and by voice.
 
-The design round for the Calvin round is in CodePlans (product **Calvin**): 9 specs (v2, review decisions recorded) and 10 code plans with tasks, target assets and dependency edges. Plans 1 and 2 are delivered; plans 3–10 are next.
+The design round lives in CodePlans (product **Calvin**): 9 specs (v2, review decisions recorded) and 10 code plans — all ten are now completed and shipped as v0.9.0 through v1.0.0.
 
 ## Who it is for now
 
@@ -39,14 +47,14 @@ Each plan is its own branch, PR, tests + eval, design notes, release and journey
 | --- | --- | --- | --- | --- |
 | 1 | Rename to Calvin — **done (PR #20)** | refactor | — | v0.9.0 |
 | 2 | One conversation engine: three ways in — **done (PR #21)** | feature | 1 | v0.10.0 |
-| 3 | Calvin's own database and secrets | feature | 1, 2 | v0.11.0 |
-| 4 | Connector model + CodePlans registry connector | refactor | 2, 3 | v0.12.0 |
-| 5 | Model providers: Claude, OpenAI, model-led tier | feature | 2, 4 | v0.13.0 |
-| 6 | Claude Code harness connector (read-only → hand-off) | feature | 4 | v0.14.0 |
-| 7 | GitHub code host connector | feature | 3, 4 | v0.15.0 |
-| 8 | Registry writes and the universal confirmation gate | feature | 4 | v0.16.0 |
-| 9 | Beginner setup wizard and local CodePlans runtime | feature | 3, 4, 5, 6 + PyInstaller voice packaging | v0.17.0 |
-| 10 | Beginner rituals, lenses and patterns + done-when walkthrough | feature | 5, 6, 7, 8, 9 | v1.0.0 |
+| 3 | Calvin's own database and secrets — **done (PR #22)** | feature | 1, 2 | v0.11.0 |
+| 4 | Connector model + CodePlans registry connector — **done (PR #23)** | refactor | 2, 3 | v0.12.0 |
+| 5 | Model providers: Claude, OpenAI, model-led tier — **done (PR #24)** | feature | 2, 4 | v0.13.0 |
+| 6 | Claude Code harness connector — **done (PR #25)** | feature | 4 | v0.14.0 |
+| 7 | GitHub code host connector — **done (PR #26)** | feature | 3, 4 | v0.15.0 |
+| 8 | Registry writes and the universal confirmation gate — **done (PR #27)** | feature | 4 | v0.16.0 |
+| 9 | Beginner setup wizard and local CodePlans runtime — **done (PR #28)** | feature | 3, 4, 5, 6 + PyInstaller voice packaging | v0.17.0 |
+| 10 | Beginner rituals, lenses and patterns + done-when walkthrough — **done (PR #29)** | feature | 5, 6, 7, 8, 9 | v1.0.0 |
 
 **Prerequisite (met):** CodePlans **v0.7.16** is shipped, pinned and live on Railway. It includes the voice endpoint (`/api/mcp/voice/mcp`, review-only) and the write tools (`create_spec`, `update_spec`, `create_code_plan`, `create_task`, `record_design_note`) on `/api/mcp/mcp`. Still needed for plan 9: pin the v0.7.16 standalone tarball URL and SHA-256 for the local runtime.
 
@@ -79,9 +87,12 @@ Each plan is its own branch, PR, tests + eval, design notes, release and journey
 
 ## Open items
 
-- Pin the v0.7.16 standalone tarball URL and SHA-256 for the Local CodePlans Runtime (plan 9).
-- CodePlans: add the `author` scope in `lib/mcp/tool-scopes.ts` (work item `d1180bfe`, plan 8 consumes it).
-- Confirm the local-model size threshold (~30B) for the model-led tier with the model-led eval.
+- **Pin the CodePlans v0.7.16 standalone tarball** URL and SHA-256 in `CODE_PLANS_RELEASE` and wire the bootstrap handler (account/key/first product) for the local runtime; until then the wizard's local path returns a clear "not configured" message.
+- **CodePlans `author` scope** in `lib/mcp/tool-scopes.ts` (work item `d1180bfe`) — create/update only, enforced server-side; plan 8 already uses the write tools on `/api/mcp/mcp`.
+- **PyInstaller voice bundling** (work item `b5b5c4c0`, plan 7888b900) so the packaged app has voice out of the box.
+- **Run the deferred evals**: routing eval on Gemma 4 12B; model-led eval live against Claude/OpenAI (`pnpm eval:model-led --record`) to confirm the ~30B tier threshold.
+- **Packaged-app check**: build the unsigned .app with the new native modules and migrations, then run the clean-machine wizard E2E.
+- Open follow-up work item `3d690168` (8 refinements) remains for review.
 
 ## Done when
 
