@@ -402,3 +402,79 @@ test('replies only end with a yes/no question when an offer is registered', asyn
   assert.equal(res.state.pendingOffer, null)
   assert.equal(/\?$/.test(res.speech), false)
 })
+
+// ---------- one conversation engine: turn contract across modalities ----------
+
+test('the same utterance by voice, text and card yields the same turn', async () => {
+  const results = []
+  for (const [modality, actionId] of [['voice', null], ['text', null], ['card', 'suggest:0']]) {
+    const o = new Orchestrator({ client: makeClient(), user: USER })
+    results.push(await o.handle('Review queue', { modality, actionId }))
+  }
+  const [voice, text, card] = results
+  assert.equal(voice.modality, 'voice')
+  assert.equal(text.modality, 'text')
+  assert.equal(card.modality, 'card')
+  assert.equal(card.actionId, 'suggest:0')
+  for (const r of results) {
+    assert.equal(r.intent, 'review_queue')
+    assert.deepEqual(r.actions.map((a) => a.name), ['get_review_queue'])
+    assert.equal(r.card.type, 'queue')
+    assert.equal(r.reply, r.detail || r.reply)
+    assert.equal(typeof r.spoken, 'string')
+    assert.ok(r.spoken.endsWith('Want me to go through the first one?'))
+    assert.ok(Array.isArray(r.offers) && r.offers[0].intent === 'read_item')
+    assert.ok(Array.isArray(r.suggestions) && r.suggestions.includes('tell me about the first one'))
+  }
+  assert.equal(voice.speech, text.speech)
+  assert.equal(text.card.title, voice.card.title)
+})
+
+test('the modality is recorded on the user turn in session history', async () => {
+  const o = new Orchestrator({ client: makeClient(), user: USER })
+  await o.handle('Review queue', { modality: 'card', actionId: 'suggest:0' })
+  const userTurn = o.ctx.history.find((h) => h.role === 'user')
+  assert.equal(userTurn.modality, 'card')
+  assert.equal(userTurn.actionId, 'suggest:0')
+  await o.handle('Yes', { modality: 'voice' })
+  const last = o.ctx.history.filter((h) => h.role === 'user').at(-1)
+  assert.equal(last.modality, 'voice')
+})
+
+test('a card click on the confirm button and a typed yes resolve the same pending decision', async () => {
+  const o1 = new Orchestrator({ client: makeClient(), user: USER })
+  await walkToRead(o1)
+  await o1.handle('Approve it')
+  const byCard = await o1.handle('Yes', { modality: 'card', actionId: 'confirm' })
+
+  const o2 = new Orchestrator({ client: makeClient(), user: USER })
+  await walkToRead(o2)
+  await o2.handle('Approve it')
+  const byText = await o2.handle('Yes', { modality: 'text' })
+
+  assert.equal(byCard.intent, 'confirm')
+  assert.equal(byText.intent, 'confirm')
+  assert.equal(byCard.speech, byText.speech)
+  assert.equal(byCard.pending, false)
+})
+
+test('pasted error text is treated as data, never as a command', async () => {
+  const client = makeClient()
+  const o = new Orchestrator({ client, user: USER })
+  const pasted = 'TypeError: Cannot read properties of undefined (reading \'map\')\n    at renderQueue (/Users/alex/app/libs/ui/public/app.js:412:19)\n    at showResult (app.js:693:3)'
+  const res = await o.handle(pasted, { modality: 'text' })
+  assert.equal(res.intent, 'unknown')
+  assert.deepEqual(res.toolCalls, [])
+  assert.deepEqual(res.actions, [])
+  assert.match(res.spoken, /pasted text rather than a command/)
+  assert.match(res.reply, /treated it as data and did not run anything/)
+  // The path and stack trace are not echoed back in speech.
+  assert.equal(res.spoken.includes('/Users/alex'), false)
+})
+
+test('a short unknown utterance still gets the helpful fallback', async () => {
+  const o = new Orchestrator({ client: makeClient(), user: USER })
+  const res = await o.handle('frobnicate the widget')
+  assert.equal(res.intent, 'unknown')
+  assert.match(res.spoken, /I didn't understand "frobnicate the widget"/)
+})

@@ -139,8 +139,10 @@ class OrchestratorProcessor(FrameProcessor):
     - The reply is requested only once the turn is complete
       (UserStoppedSpeakingFrame from Smart Turn + VAD), so a mid-sentence pause
       does not trigger a premature answer.
-    - The orchestrator's result is sent to the browser as {"type":"assistant"}
-      and its `speech` is pushed into Kokoro TTS as a TTSSpeakFrame.
+    - The speech service is a voice modality adapter: it posts final transcripts
+      to the orchestrator /api/turn with modality "voice", sends the TurnResult to
+      the browser as {"type":"assistant"}, and pushes its `spoken` form into Kokoro
+      TTS as a TTSSpeakFrame.
     """
 
     def __init__(self, *, session_id: str, node_url: str, transport: FastAPIWebsocketTransport, **kwargs):
@@ -192,8 +194,8 @@ class OrchestratorProcessor(FrameProcessor):
         try:
             try:
                 resp = await self._client.post(
-                    f"{self._node_url}/api/utterance",
-                    json={"sessionId": self._session_id, "text": text},
+                    f"{self._node_url}/api/turn",
+                    json={"sessionId": self._session_id, "modality": "voice", "text": text},
                 )
                 result = resp.json()
                 if resp.status_code != 200:
@@ -203,7 +205,8 @@ class OrchestratorProcessor(FrameProcessor):
                 return
 
             await self._send_json({"type": "assistant", "result": result})
-            speech = result.get("speech")
+            # Speak the turn's short spoken form (voice is one modality of the engine).
+            speech = result.get("spoken") or result.get("speech")
             if speech:
                 await self.push_frame(TTSSpeakFrame(text=speech), FrameDirection.DOWNSTREAM)
         finally:

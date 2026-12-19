@@ -5,9 +5,11 @@
  * follows the conversation, captions with word-by-word highlighting, and an
  * "up next" panel fed by the orchestrator's own suggestions.
  *
- * Voice: microphone audio streams to the Pipecat speech service over WebSocket
- * (voice-client.js). Text: the input and suggestion chips call the Node
- * orchestrator over HTTP.
+ * One conversation engine, three ways in: voice transcripts (via the speech
+ * service), typed text (the composer) and card/suggestion clicks all POST the
+ * same turn to /api/turn and render the same TurnResult (reply, spoken form,
+ * card, offers, suggestions). The spoken form and the card can each be
+ * switched off in the header.
  */
 
 import { VoiceClient } from '/voice-client.js'
@@ -28,6 +30,7 @@ let voiceSettings = { voice: 'af_heart', speed: 1.0, label: '' }
 let appConfig = null
 let settingsUi = null
 let sessionState = null
+let lastCard = null
 let seenIntents = new Set()
 let lastQueueRows = []
 let sayTimer = null
@@ -60,6 +63,7 @@ const els = {
   textInput: $('textInput'),
   sendBtn: $('sendBtn'),
   ttsToggle: $('ttsToggle'),
+  cardToggle: $('cardToggle'),
   toast: $('toast'),
   sugg: $('sugg'),
   queue: $('queue'),
@@ -69,6 +73,10 @@ const els = {
   products: $('products'),
   foot: $('foot'),
 }
+
+/** Spoken form and card can each be switched off. */
+const spokenOn = () => els.ttsToggle?.checked !== false
+const cardOn = () => els.cardToggle?.checked !== false
 
 function toast(message, ms = 4000) {
   els.toast.textContent = message
@@ -337,7 +345,7 @@ function renderCard(card) {
       const choices = card.choices || []
       html = `${kind}<h3>${esc(card.title || '')}</h3>
         <div class="meta">${esc(card.meta || '')}</div>
-        ${choices.length ? `<div class="sugg" style="margin-bottom:12px">${choices.map((c) => `<button data-say="${esc(c.utterance || c.label)}"><span class="q">›</span>${esc(c.label || c.utterance)}</button>`).join('')}</div>` : ''}
+        ${choices.length ? `<div class="sugg" style="margin-bottom:12px">${choices.map((c, i) => `<button data-say="${esc(c.utterance || c.label)}" data-action="choice:${i}"><span class="q">›</span>${esc(c.label || c.utterance)}</button>`).join('')}</div>` : ''}
         <ul class="outline">${(card.steps || []).map((s, i) => `<li class="${s.status === 'now' ? 'cur' : ''}"><span>${i + 1}. ${esc(s.title)}</span><span class="d${s.status === 'done' ? ' add' : s.status === 'now' ? ' chg' : ''}">${s.status === 'done' ? 'done' : s.status === 'now' ? 'now' : ''}</span></li>`).join('')}</ul>`
       break
     }
@@ -351,7 +359,7 @@ function renderCard(card) {
           ${card.until ? `<dt>Until</dt><dd>${esc(new Date(card.until).toLocaleString())}</dd>` : ''}
           <dt>Channel</dt><dd>Voice</dd>
         </dl>
-        <div class="gateBtns"><button class="btn pri" data-say="Yes">Yes</button><button class="btn" data-say="Cancel">Cancel</button></div>`
+        <div class="gateBtns"><button class="btn pri" data-say="Yes" data-action="confirm">Yes</button><button class="btn" data-say="Cancel" data-action="cancel">Cancel</button></div>`
       break
     }
     default: {
@@ -385,7 +393,7 @@ function renderSuggestions(list) {
     els.sugg.innerHTML = '<span class="empty">No suggestions yet.</span>'
     return
   }
-  els.sugg.innerHTML = items.map((s) => `<button data-say="${esc(s)}"><span class="q">›</span>${esc(s)}</button>`).join('')
+  els.sugg.innerHTML = items.map((s, i) => `<button data-say="${esc(s)}" data-action="suggest:${i}"><span class="q">›</span>${esc(s)}</button>`).join('')
 }
 
 function renderQueue(card) {
@@ -635,11 +643,16 @@ async function startSession() {
     const greeting = res.greeting || `Session started as ${res.user.name}.`
     setUserCaption('')
     renderCard({ type: 'generic', kindLabel: 'Session', title: `Hello, ${res.user.name.split(' ')[0]}`, meta: 'Ready', body: 'Ask “what needs me”, “review queue”, or name a spec to review.' })
-    setMode('speaking')
-    say(greeting)
     els.textInput.focus()
-    await speakGreeting(greeting)
-    startVoice()
+    if (spokenOn()) {
+      setMode('speaking')
+      say(greeting)
+      await speakGreeting(greeting)
+      startVoice()
+    } else {
+      setMode('idle')
+      say(greeting, { instant: true })
+    }
   } catch (err) {
     toast(`Could not start session: ${err.message}`, 5000)
   } finally {
@@ -688,44 +701,69 @@ async function resetSession() {
 function showResult(result) {
   if (!result) return
   if (result.intent) seenIntents.add(result.intent)
-  renderTrace(result.toolCalls || [])
+  lastCard = result.card || null
+  renderTrace(result.actions || result.toolCalls || [])
   if (result.state) renderState(result.state)
-  renderCard(result.card)
-  renderQueue(result.card)
+  if (cardOn()) {
+    renderCard(result.card)
+    renderQueue(result.card)
+  } else {
+    els.cardIn && (els.cardIn.innerHTML = '')
+    els.stage?.classList.remove('hasCard')
+  }
   renderSuggestions(result.suggestions)
+  const spoken = result.spoken ?? result.speech ?? ''
+  const reply = result.reply ?? spoken
   if (result.pending) {
     setMode('confirm')
-  } else if (result.toolCalls?.length) {
-    ringSegments = result.toolCalls.length
-    setMode('tool')
-  } else {
+    say(spoken || reply, { instant: true })
+    return
+  }
+  if (result.toolCalls?.length || result.actions?.length) {
+    ringSegments = (result.actions || result.toolCalls).length
+    if (spokenOn()) setMode('tool')
+  } else if (spokenOn()) {
     setMode('speaking')
-  }
-  if (result.pending) {
-    say(result.speech, { instant: true })
-    setMode('confirm')
   } else {
-    say(result.speech)
+    setMode('idle')
   }
+  if (spokenOn()) say(spoken || reply)
+  else say(reply || spoken, { instant: true })
 }
 
-async function sendUtterance(text) {
-  const utterance = String(text || '').trim()
+/**
+ * Send one turn to the engine. modality is 'text' (composer), 'card' (a card
+ * button, choice, suggestion or queue row — with the actionId it answered) or
+ * 'voice' (handled by the speech service).
+ */
+async function sendUtterance(text, { modality = 'text', actionId = null } = {}) {
+  const utterance = String(text ?? '').trim()
   if (!utterance || !sessionId || busy) return
   busy = true
   setUserCaption(utterance)
-  els.textInput.value = ''
+  if (modality === 'text') {
+    els.textInput.value = ''
+    autoGrow()
+  }
   setMode('thinking')
   try {
-    const result = await api('/api/utterance', { sessionId, text: utterance })
+    const result = await api('/api/turn', { sessionId, modality, text: utterance, ...(actionId ? { actionId } : {}) })
     showResult(result)
   } catch (err) {
-    renderCard({ type: 'generic', kindLabel: 'Error', title: 'Something went wrong', meta: '', body: err.message })
+    if (cardOn()) renderCard({ type: 'generic', kindLabel: 'Error', title: 'Something went wrong', meta: '', body: err.message })
     say(`Error: ${err.message}`, { instant: true })
   } finally {
     busy = false
     els.textInput.focus()
   }
+}
+
+/** Grow the multiline composer to fit pasted text (up to its max height). */
+function autoGrow() {
+  const el = els.textInput
+  if (!el || el.tagName !== 'TEXTAREA') return
+  el.style.height = 'auto'
+  el.style.height = `${Math.min(el.scrollHeight, 140)}px`
 }
 
 // ---------- config / wiring ----------
@@ -800,21 +838,39 @@ async function init() {
   })
   els.textForm.addEventListener('submit', (e) => {
     e.preventDefault()
-    sendUtterance(els.textInput.value)
+    sendUtterance(els.textInput.value, { modality: 'text' })
+  })
+  els.textInput.addEventListener('input', autoGrow)
+  // Enter sends; Shift+Enter inserts a newline (paste-safe multiline composer).
+  els.textInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      sendUtterance(els.textInput.value, { modality: 'text' })
+    }
+  })
+  els.cardToggle?.addEventListener('change', () => {
+    if (cardOn()) {
+      renderCard(lastCard)
+      renderQueue(lastCard)
+    } else {
+      els.cardIn && (els.cardIn.innerHTML = '')
+      els.stage?.classList.remove('hasCard')
+    }
   })
 
-  // Click delegation: suggestions, chips, queue rows, card buttons.
+  // Click delegation: suggestions, chips, queue rows, card buttons. Every click
+  // is a 'card' turn carrying the same canonical utterance plus its actionId.
   document.addEventListener('click', (e) => {
     const sayBtn = e.target.closest('[data-say]')
     if (sayBtn) {
-      sendUtterance(sayBtn.dataset.say)
+      sendUtterance(sayBtn.dataset.say, { modality: 'card', actionId: sayBtn.dataset.action || `say:${sayBtn.dataset.say}` })
       return
     }
     const queueEl = e.target.closest('[data-queue]')
     if (queueEl) {
       const idx = Number(queueEl.dataset.queue)
       const row = lastQueueRows[idx]
-      if (row?.title) sendUtterance(`Tell me about ${row.title}`)
+      if (row?.title) sendUtterance(`Tell me about ${row.title}`, { modality: 'card', actionId: `queue:${idx}` })
       return
     }
     const tab = e.target.closest('[data-tab]')

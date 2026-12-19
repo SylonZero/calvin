@@ -133,7 +133,17 @@ export class Orchestrator {
     this.ctx = fresh
   }
 
-  async handle(utterance) {
+  /**
+   * Run one turn. Every modality (voice transcript, typed text, card click)
+   * comes through here and gets the same turn contract back:
+   *   { modality, intent, actions, reply, spoken, card, offers, suggestions,
+   *     pending, state, trace, ... }
+   * Card clicks send the same canonical utterance the user could say plus an
+   * actionId that references the offer, choice or row they answered.
+   */
+  async handle(utterance, { modality = 'text', actionId = null } = {}) {
+    const turnModality = ['voice', 'text', 'card'].includes(modality) ? modality : 'text'
+    const turnActionId = typeof actionId === 'string' && actionId.trim() ? actionId.trim().slice(0, 120) : null
     const toolCalls = []
     const traced = {
       callTool: async (name, args = {}) => {
@@ -156,7 +166,7 @@ export class Orchestrator {
     }
 
     const ctx = this.ctx
-    ctx.history.push({ role: 'user', text: utterance, at: new Date().toISOString() })
+    ctx.history.push({ role: 'user', text: utterance, modality: turnModality, ...(turnActionId ? { actionId: turnActionId } : {}), at: new Date().toISOString() })
     const deterministic = parseIntent(utterance, ctx)
     let intent = deterministic
     // A "yes" answered a pending offer: the router already resolved it to the
@@ -385,15 +395,24 @@ export class Orchestrator {
     const card = out.card || defaultCard(intent, out, ctx)
     ctx.lastIntent = { intent: intent.intent, args: intent.args || {} }
     if (!repeated) ctx.lastTurn = { key: repeatKey, intent: intent.intent, args: intent.args || {} }
-    ctx.history.push({ role: 'assistant', text: out.speech, at: new Date().toISOString() })
+    ctx.history.push({ role: 'assistant', text: out.speech, modality: turnModality, at: new Date().toISOString() })
+    const actions = toolCalls.map((t) => ({ type: 'tool', name: t.name, ok: t.ok, durationMs: t.durationMs }))
     return {
       utterance,
+      modality: turnModality,
+      actionId: turnActionId || undefined,
       intent: intent.intent,
-      speech: out.speech,
+      // Turn contract: a rich reply for the transcript, a short spoken form,
+      // a card, and the offers/suggestions for the next step.
+      reply: out.reply || out.detail || out.speech,
+      spoken: out.speech,
+      speech: out.speech, // kept for existing callers
       templateSpeech: out.templateSpeech || null,
       detail: out.detail || null,
       card,
       suggestions,
+      offers: offers.map((o) => ({ say: o.say, question: o.question, intent: o.intent, args: o.args })),
+      actions,
       toolCalls,
       state: contextSummary(ctx),
       pending: Boolean(ctx.pendingConfirmation),
@@ -522,8 +541,17 @@ export class Orchestrator {
           const name = ctx.user?.name ? `, ${ctx.user.name.split(' ')[0]}` : ''
           return { speech: `Hi${name}. Ask me "what's on my plate" or say "switch to" and a product name. Say "help" for everything I can do.` }
         }
+        const trimmed = String(utterance).trim()
+        // Pasted text (stack traces, error messages, paths) is data, never a command.
+        if (trimmed.length > 160 || trimmed.includes('\n')) {
+          return {
+            speech: 'That looks like pasted text rather than a command. I can search for it if you give me a topic, or say "help" to see what I can do.',
+            reply: 'That looks like pasted text rather than a command. I treated it as data and did not run anything.\n\nI can search for it if you give me a topic, or say "help" to see what I can do.',
+          }
+        }
+        const snippet = trimmed.length > 80 ? `${trimmed.slice(0, 77)}…` : trimmed
         return {
-          speech: `I didn't understand "${String(utterance).trim()}". Say "help" to hear what I can do, or try "what needs me" or "review queue".`,
+          speech: `I didn't understand "${snippet}". Say "help" to hear what I can do, or try "what needs me" or "review queue".`,
         }
       }
     }
