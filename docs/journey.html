@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CodePlans voice assistant journey</title>
-<meta name="claude:search" content="A vertical timeline documenting the build of the CodePlans Voice Assistant: the design round, the MVP build, the Pipecat speech stack, the Electron desktop shell, local MLX inference, the design round for the NX monorepo and product expansion, the iteration-5 build that shipped the monorepo, account settings, inference providers and voice settings as releases v0.3.0–v0.6.0, the pnpm migration, desktop test-harness mode and grounded conversational inference routing that shipped v0.7.0, and the voice-endpoint wiring with the new mockup-based Jarvis UI that shipped v0.8.0, and the Calvin design round with the Gemma 4 12B baseline and the pending-offer fix, with token spend, tool calls, work items and commits for each phase. Read top to bottom. Build log, project journey, timeline.">
+<title>Calvin (formerly Jarvis) journey</title>
+<meta name="claude:search" content="A vertical timeline documenting the build of Calvin (formerly the CodePlans Voice Assistant / Jarvis): the design round, the MVP build, the Pipecat speech stack, the Electron desktop shell, local MLX inference, the design round for the NX monorepo and product expansion, the iteration-5 build that shipped the monorepo, account settings, inference providers and voice settings as releases v0.3.0–v0.6.0, the pnpm migration, desktop test-harness mode and grounded conversational inference routing that shipped v0.7.0, and the voice-endpoint wiring with the new mockup-based Jarvis UI that shipped v0.8.0, and the Calvin design round with the Gemma 4 12B baseline and the pending-offer fix, and the rename to Calvin shipped as v0.9.0, with token spend, tool calls, work items and commits for each phase. Read top to bottom. Build log, project journey, timeline.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -312,16 +312,18 @@
 <body>
 <main>
   <header class="hero">
-    <p class="eyebrow">Build log · fireworks buildathon · 15–16 Dec 2026</p>
-    <h1>CodePlans Voice Assistant, phase by phase</h1>
-    <p class="lede">From a design conversation to a merged Electron desktop app with optional on-device MLX inference, then the design round and the fast iteration-5 build that turned the single package into an NX monorepo with a real product app (<em>jarvis</em>), a test harness (<em>jarvis-mvp</em>) and shared UI, domain and infrastructure libraries — shipping account settings, pluggable local inference providers and voice settings as releases <strong>v0.3.0</strong> through <strong>v0.6.0</strong> — then a pnpm migration, a dev-only test-harness mode for the desktop shell, and grounded conversational inference routing shipped as <strong>v0.7.0</strong> after user feedback that the conversation felt wooden, then Jarvis wired to the CodePlans voice toolset endpoint with the new mockup UI shipped as <strong>v0.8.0</strong>, then the local baseline moved to <strong>Gemma 4 12B</strong>, the pending-offer fix that stopped a “yes” from re-running the last reply, and the design round that renames and reshapes the product as <strong>Calvin</strong>: twelve phases of work recorded as CodePlans work items, tracked with per-phase token spend and tool calls, and shipped to GitHub as we went.</p>
-    <div class="kpis" role="list" aria-label="Totals across the twelve phases">
-      <div class="kpi" role="listitem"><span class="v">12</span><span class="l">phases logged</span></div>
-      <div class="kpi" role="listitem"><span class="v">85</span><span class="l">CodePlans work items</span></div>
-      <div class="kpi" role="listitem"><span class="v">1,590</span><span class="l">tool calls</span></div>
-      <div class="kpi" role="listitem"><span class="v">826.6M</span><span class="l">tokens total (98.5% cache reads)</span></div>
-      <div class="kpi" role="listitem"><span class="v">163</span><span class="l">tests passing at the end (+20 Python)</span></div>
-      <div class="kpi" role="listitem"><span class="v">8</span><span class="l">releases shipped: v0.1.0 → v0.8.0</span></div>
+    <p class="eyebrow">Build log · fireworks buildathon · 15–19 Dec 2026</p>
+    <h1>Calvin, phase by phase</h1>
+    <p class="lede">From a design conversation to a merged Electron desktop app with optional on-device MLX inference, then the design round and the fast iteration-5 build that turned the single package into an NX monorepo with a real product app (<em>jarvis</em>), a test harness (<em>jarvis-mvp</em>) and shared UI, domain and infrastructure libraries — shipping account settings, pluggable local inference providers and voice settings as releases <strong>v0.3.0</strong> through <strong>v0.6.0</strong> — then a pnpm migration, a dev-only test-harness mode for the desktop shell, and grounded conversational inference routing shipped as <strong>v0.7.0</strong> after user feedback that the conversation felt wooden, then Jarvis wired to the CodePlans voice toolset endpoint with the new mockup UI shipped as <strong>v0.8.0</strong>, then the local baseline moved to <strong>Gemma 4 12B</strong>, the pending-offer fix that stopped a “yes” from re-running the last reply, the design round that reshapes the product as <strong>Calvin</strong>, and the rename itself shipped as <strong>v0.9.0</strong>: thirteen phases of work recorded as CodePlans work items, tracked with per-phase token spend and tool calls, and shipped to GitHub as we went.</p>
+    <p class="lede">Phases 1–11 were written under the product’s original name, Jarvis (CodePlans Voice Assistant); it was renamed to Calvin in phase 13, and the earlier text keeps the names as they were at the time.</p>
+    <div class="kpis" role="list" aria-label="Totals across the thirteen phases">
+      <div class="kpi" role="listitem"><span class="v">13</span><span class="l">phases logged</span></div>
+      <div class="kpi" role="listitem"><span class="v">87</span><span class="l">CodePlans work items</span></div>
+      
+      <div class="kpi" role="listitem"><span class="v">1,645</span><span class="l">tool calls</span></div>
+      <div class="kpi" role="listitem"><span class="v">870.3M</span><span class="l">tokens total (98.6% cache reads)</span></div>
+      <div class="kpi" role="listitem"><span class="v">164</span><span class="l">tests passing at the end (+20 Python)</span></div>
+      <div class="kpi" role="listitem"><span class="v">9</span><span class="l">releases shipped: v0.1.0 → v0.9.0</span></div>
     </div>
     <nav class="jump" aria-label="Jump to a phase">
       <a href="#design">1 · Design</a>
@@ -336,6 +338,7 @@
       <a href="#routing">10 · Grounded routing</a>
       <a href="#voiceui">11 · Voice endpoint &amp; UI</a>
       <a href="#calvin">12 · Calvin design round</a>
+      <a href="#rename">13 · Rename to Calvin</a>
     </nav>
   </header>
 
@@ -471,8 +474,18 @@
         <div class="val">290.04M</div>
         <div class="bar-sub">fresh 5.14M · output 785.1K · cache read 284.12M</div>
       </div>
+      <div class="bar-row">
+        <div class="name">13 · Rename to Calvin (v0.9.0)<small>21:05–21:15 (19 Dec)</small></div>
+        <div class="bar-track" title="43.74M total">
+          <span class="seg fresh" style="width:0.06%"></span>
+          <span class="seg output" style="width:0.02%"></span>
+          <span class="seg cache" style="width:15.00%"></span>
+        </div>
+        <div class="val">43.74M</div>
+        <div class="bar-sub">fresh 165.1K · output 63.4K · cache read 43.51M</div>
+      </div>
     </div>
-    <p class="chart-note">Totals come from the assistant-message <code>usage</code> blocks in the Claude Code session transcript, grouped by each phase’s UTC window. Cache reads dominate the total (814.3M of 826.6M) and cost far less than fresh input; fresh input across all twelve phases was 9.56M and output 2.73M.</p>
+    <p class="chart-note">Totals come from the assistant-message <code>usage</code> blocks in the Claude Code session transcript, grouped by each phase’s UTC window. Cache reads dominate the total (857.8M of 870.3M) and cost far less than fresh input; fresh input across all thirteen phases was 9.73M and output 2.79M.</p>
   </section>
 
   <div class="section-head">
@@ -870,6 +883,40 @@
           </div>
         </article>
       </li>
+
+      <!-- 13. RENAME TO CALVIN -->
+      <li class="phase" id="rename">
+        <div class="marker" aria-hidden="true">13</div>
+        <article class="card">
+          <div class="phase-head">
+            <h3>Rename to Calvin (v0.9.0)</h3>
+            <span class="when"><strong>21:05–21:15 UTC (19 Dec)</strong> · 10 min</span>
+          </div>
+          <p class="summary">Plan 1 of the Calvin round, built right after the review answers: rename the product from Jarvis to Calvin everywhere with no behaviour change — workspace, packages, desktop identity, UI copy, docs and repo links — on its own branch, PR and release.</p>
+          <ul class="bullets">
+            <li><strong>Workspace:</strong> <code>apps/jarvis</code> → <code>apps/calvin</code>, <code>apps/jarvis-mvp</code> → <code>apps/calvin-harness</code>; packages <code>@jarvis/*</code> → <code>@calvin/*</code> (<code>@calvin/calvin</code>, <code>@calvin/calvin-harness</code>, <code>@calvin/desktop</code>, <code>@calvin/ui</code>, <code>@calvin/domain</code>, <code>@calvin/infrastructure</code>, <code>@calvin/voice</code>), root <code>calvin-workspace</code>; scripts <code>dev:calvin</code> and <code>dev:harness</code>; nx project names, pnpm workspace and lockfile, boundary-lint labels, tool paths.</li>
+            <li><strong>Desktop:</strong> productName <code>Calvin</code>, appId <code>ai.calvin.desktop</code>, window titles (<code>Calvin</code>, <code>Calvin — Test Harness</code>), dialog strings, microphone usage description, and a one-time <code>migrateLegacyConfig()</code> that copies the old <code>codeplans-voice-assistant-desktop/config.json</code> into the new userData folder (original kept, never overwrites an existing config) with a test.</li>
+            <li><strong>Runtime and UI:</strong> <code>JARVIS_*</code> env vars → <code>CALVIN_*</code>; <code>jarvis.css</code> → <code>calvin.css</code>; window globals <code>calvinOpenSettings</code> / <code>calvinOpenWizard</code>; <code>X-Calvin-Voice</code> header; <code>data-app</code> values <code>calvin</code> / <code>calvin-harness</code>; all user-facing copy now says Calvin.</li>
+            <li><strong>Docs and links:</strong> READMEs, <code>docs/calvin-mockup-1.html</code>, <code>docs/calvin-demo.html</code>, links point at <code>SylonZero/calvin</code> (the owner renames the GitHub repo); roadmap decisions from the review recorded in <code>docs/calvin-roadmap.md</code>.</li>
+            <li><strong>Verification:</strong> 164 JS tests across 6 projects, 20 Python checks, boundary lint clean (32 files, 70 imports). The routing eval re-run was put on hold at the user’s request to keep the coding tasks moving — it runs at the end of the coding batch.</li>
+            <li><strong>Release:</strong> PR #20 merged; CodePlans release <strong>v0.9.0</strong> created with plan 1 attached, eight assets stamped and three design notes recorded (release awaiting ship approval).</li>
+          </ul>
+          <div class="chips" aria-label="Key tools used in this phase">
+            <span class="chip">Bash ×30</span><span class="chip">set_release_asset ×8</span><span class="chip">record_design_note ×3</span><span class="chip">update_task_status ×5</span>
+          </div>
+          <div class="metrics">
+            <div class="metric"><span class="m-v">43.74M</span><span class="m-l">tokens</span><span class="m-s">165.1K fresh · 63.4K out</span></div>
+            <div class="metric"><span class="m-v">55</span><span class="m-l">tool calls</span><span class="m-s">85 assistant turns</span></div>
+            <div class="metric"><span class="m-v">1 PR</span><span class="m-l">merged</span><span class="m-s">PR #20 rename to Calvin</span></div>
+            <div class="metric"><span class="m-v">v0.9.0</span><span class="m-l">release created</span><span class="m-s">164 JS tests · 20 Python checks</span></div>
+          </div>
+          <div class="links">
+            <a href="https://github.com/SylonZero/calvin/pull/20" target="_blank" rel="noopener">PR #20</a>
+            <a href="https://github.com/SylonZero/calvin/commit/b939290" target="_blank" rel="noopener">merge b939290</a>
+            <span style="color:var(--muted)">release v0.9.0 · plan 1 Rename to Calvin</span>
+          </div>
+        </article>
+      </li>
     </ol>
   </section>
 
@@ -878,27 +925,28 @@
       <h2>Where it stands</h2>
       <ul>
         <li>An NX monorepo on <code>main</code> with the product app, the test harness, the Electron desktop shell wrapping the product app only, shared <code>libs/ui</code> / <code>libs/domain</code> / <code>libs/infrastructure</code>, and the Pipecat speech service in <code>services/voice</code> — now being renamed and reshaped as <strong>Calvin</strong>.</li>
-        <li>Seventeen specs, nineteen code plans (eight completed, one active packaging plan, ten new draft Calvin plans with tasks), fifteen assets (four renamed, six new), ten new dependency edges, 85 work items (82 resolved; two open: the 8-refinement follow-up and the CodePlans release prerequisite), 32 design notes, 58 commits.</li>
-        <li>Eight releases shipped in CodePlans: <strong>v0.1.0</strong> (MVP + desktop), <strong>v0.2.0</strong> (local MLX inference), <strong>v0.3.0</strong> (monorepo), <strong>v0.4.0</strong> (account settings + wizard), <strong>v0.5.0</strong> (inference providers), <strong>v0.6.0</strong> (voice &amp; language settings), <strong>v0.7.0</strong> (grounded conversational inference routing), <strong>v0.8.0</strong> (voice endpoint, new tools &amp; Jarvis UI); repo on <a href="https://github.com/SylonZero/codeplans-voice-assistant" target="_blank" rel="noopener">GitHub</a>.</li>
+        <li>Seventeen specs, nineteen code plans (plan 1 <em>Rename to Calvin</em> delivered; eight earlier completed; one active packaging plan; nine Calvin plans pending), fifteen assets (four renamed, six new), ten new dependency edges, 87 work items (83 resolved; open: the 8-refinement follow-up and the CodePlans <code>author</code> scope), 35 design notes, 62 commits.</li>
+        <li>Nine releases in CodePlans: <strong>v0.1.0</strong> (MVP + desktop), <strong>v0.2.0</strong> (local MLX inference), <strong>v0.3.0</strong> (monorepo), <strong>v0.4.0</strong> (account settings + wizard), <strong>v0.5.0</strong> (inference providers), <strong>v0.6.0</strong> (voice &amp; language settings), <strong>v0.7.0</strong> (grounded conversational inference routing), <strong>v0.8.0</strong> (voice endpoint, new tools &amp; Jarvis UI), <strong>v0.9.0</strong> (rename to Calvin — created, awaiting ship approval); repo on <a href="https://github.com/SylonZero/calvin" target="_blank" rel="noopener">GitHub</a> (rename pending on the owner’s side).</li>
         <li><strong>Local inference baseline (PR #18):</strong> Gemma 4 12B OptiQ 4-bit (~9 GB) is the harness default; inference timeout raised to 20 s; E2B cache removed. 12B routing is as accurate as E2B but ~13× slower (median 13.7 s vs 1.05 s) on this 24 GB M4 Pro.</li>
         <li><strong>Pending offers (PR #19):</strong> the closing yes/no question is deterministic and stored with the intent + args a “yes” runs; offers never mutate; bare yes/no asks a clarifying question; repeat guard in place. 163 JS tests, 20 Python checks, clean boundary lint.</li>
-        <li><strong>Routing eval (19 Dec):</strong> 51 golden cases including a new <code>offers</code> category — <strong>100% intent (51/51)</strong> and <strong>100% args (51/51)</strong> on Gemma 4 12B at <strong>~13.7 s median</strong> (13.5 s first call, model already loaded). Keep watching: it is a small golden set and 12B latency is the open UX question; a two-tier design (small model routes, larger model summarizes) is part of the Calvin plan.</li>
+        <li><strong>Routing eval (19 Dec):</strong> 51 golden cases including a new <code>offers</code> category — <strong>100% intent (51/51)</strong> and <strong>100% args (51/51)</strong> on Gemma 4 12B at <strong>~13.7 s median</strong> (13.5 s first call, model already loaded). The eval after the rename was put on hold to keep coding moving; it runs at the end of the coding batch. Keep watching: it is a small golden set and 12B latency is the open UX question; the two-tier design is part of the Calvin plan.</li>
         <li><strong>Calvin design round (in CodePlans for review):</strong> nine specs and ten draft plans — rename to Calvin, one conversation engine (voice/typing/cards), local SQLite database + keychain secrets, connector model (registry, code host, harness), Claude/OpenAI providers and the model-led tier, Claude Code harness (read-only then hand-off), GitHub code host, registry writes and the universal confirmation gate, beginner wizard + local CodePlans runtime, beginner rituals — ending in a clean-machine walkthrough and v1.0.0. See <code>docs/calvin-roadmap.md</code> for the plan map and open questions.</li>
       </ul>
     </div>
     <div class="panel">
       <h2>Next up</h2>
       <ul>
-        <li>Review the Calvin design round (specs, plans, assets and edges in CodePlans; open questions in <code>docs/calvin-roadmap.md</code>) and answer the open questions — repo name, CodePlans release version, local CodePlans distribution, SQLite driver, harness auth, tier defaults, write keys, model-led eval mode, project assets, old data.</li>
-        <li>Cut the prerequisite CodePlans release that includes the voice endpoint (PR #136 is merged to master; latest tag is still v0.7.15; work item <code>e1b77503</code>).</li>
-        <li>Then build one plan at a time: plan 1 rename to Calvin (branch, PR, release v0.9.0) through plan 10 (v1.0.0), each with tests, boundary lint, the routing eval at 100%, a model-led eval, design notes and a release.</li>
+        <li>The Calvin review answers are recorded (specs v2, roadmap decisions): repo <code>calvin</code>; CodePlans v0.7.16; download+verify the local CodePlans tarball; stable Drizzle + better-sqlite3; Anthropic API key + best-effort external session observation; routed under ~30B, model-led for Claude/OpenAI; <code>author</code> scope; fixtures in CI + nightly live model-led eval; repo-derived asset proposal; one-time config.json import.</li>
+        <li>Plan 1 (rename to Calvin) is merged as PR #20; release v0.9.0 awaits ship approval. Next: plan 2 — one conversation engine, three ways in.</li>
+        <li>Build one plan at a time through plan 10 (v1.0.0), each with tests, boundary lint, design notes and a release; evals are on hold until the coding tasks are done.</li>
+        <li>Owner actions: rename the GitHub repo to <code>calvin</code> (then <code>git remote set-url origin git@github.com:SylonZero/calvin.git</code>), and add the <code>author</code> scope to CodePlans <code>lib/mcp/tool-scopes.ts</code> (work item <code>d1180bfe</code>).</li>
         <li>Bundle the Python speech service with PyInstaller so the packaged app has voice out of the box (active plan <em>Final packaging work for the desktop app</em>; open work item <code>b5b5c4c0</code>) — a prerequisite for the “once by voice” walkthrough.</li>
       </ul>
     </div>
   </section>
 
   <footer>
-    <p>Sources: CodePlans fireworks instance — 85 work items, 17 specs, 19 code plans, 15 assets, 32 design notes, 8 shipped releases; Claude Code session transcript usage blocks for token and tool-call counts; git history on <a href="https://github.com/SylonZero/codeplans-voice-assistant" target="_blank" rel="noopener">github.com/SylonZero/codeplans-voice-assistant</a>.</p>
+    <p>Sources: CodePlans fireworks instance — 87 work items, 17 specs, 19 code plans, 15 assets, 35 design notes, 8 shipped releases + v0.9.0 awaiting ship; Claude Code session transcript usage blocks for token and tool-call counts; git history on <a href="https://github.com/SylonZero/calvin" target="_blank" rel="noopener">github.com/SylonZero/calvin</a>.</p>
     <p>Times are UTC on 15–19 Dec 2026. Phase windows follow the CodePlans timestamps; idle gaps between phases were user testing and review.</p>
   </footer>
 </main>
