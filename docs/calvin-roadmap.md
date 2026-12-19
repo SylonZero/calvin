@@ -6,7 +6,7 @@ Calvin (named after Susan Calvin, Asimov's robopsychologist) is a desktop assist
 
 ## Where it stands
 
-The repo ([SylonZero/calvin](https://github.com/SylonZero/calvin)) is at **v1.1.0** — all ten Calvin plans are built and shipped, and BYOK inference is integrated end to end:
+The repo ([SylonZero/calvin](https://github.com/SylonZero/calvin)) is at **v1.3.0** — all ten Calvin plans are built and shipped, BYOK inference is integrated end to end, and Calvin now walks the review queue like a chief of staff:
 
 - **v0.8.0** — wired to the CodePlans voice endpoint, new mockup UI, rituals engine (action-driven, inference review brief).
 - **PR #18** — local inference baseline moved to **Gemma 4 12B** (`mlx-community/gemma-4-12B-it-OptiQ-4bit`), default timeout 12 s → 20 s; routing eval 51/51.
@@ -21,6 +21,8 @@ The repo ([SylonZero/calvin](https://github.com/SylonZero/calvin)) is at **v1.1.
 - **v0.16.0 (plan 8)** — **registry writes and the gate**: author-scoped create/update tools over `/api/mcp/mcp`, explicit-yes gate, audit.
 - **v0.17.0 (plan 9)** — **beginner wizard and local CodePlans runtime**: pinned tarball download/cache/SHA-256 verify, lifecycle, wizard steps, harness detection, project registry.
 - **v1.0.0 (plan 10)** — **beginner rituals, lenses and patterns**: five new rituals, lens and pattern cards, done-when walkthrough E2E by typing and by voice.
+- **v1.2.0** — **author-scope close-out**: `update_task_status` and `update_work_item_status` in the gated write toolset, `CODEPLANS_API_KEY` review-scoped and `CODEPLANS_WRITE_API_KEY` author-scoped, Settings and the wizard take both keys.
+- **v1.3.0** — **queue walkthrough and sitting eval**: new `queue-walkthrough` ritual (engine-owned agenda from `suggestedPass`, cursor, outcomes, `checkedAt`; model-led conversation per item; read-back + explicit yes with `expectedVersion` and `channel`; `untilChanged` deferral default; next-item offers; interruption/resume; closing summary), modality-aware decision channel, and `pnpm eval:sitting` (typed + voice sittings over a seeded 12-item queue scoring brief, order, momentum, change awareness, safety, defer, close, and turns/tokens per item; fixtures for CI, `--live`/`--record` with Claude or OpenAI). Fixture sitting 2/2; live run pending an API key.
 - **v1.1.0** — **BYOK integration**: model-led turns share the engine post-processing (rituals, offers, audit, repeat guard), cloud providers default to their own model and are always model-led, keys move into the OS keychain at save time, the real Claude Code CLI runner is wired for hand-off, and `/api/turn` streams acknowledgement lines (token-level reply streaming still open).
 
 The design round lives in CodePlans (product **Calvin**): 9 specs (v2, review decisions recorded) and 10 code plans — all ten are now completed and shipped as v0.9.0 through v1.0.0.

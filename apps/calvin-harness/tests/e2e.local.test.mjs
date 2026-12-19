@@ -60,10 +60,11 @@ test('local instance: Alex can read My Work and review queue (read-only)', { ski
 test('local instance: product and asset switching', { skip }, async () => {
   const { client, user } = userClient('Alex')
   const o = new Orchestrator({ client, user })
-  const sw = await o.handle('Switch to Codeplans API')
-  assert.equal(sw.state.product?.name, 'Codeplans API')
-  const open = await o.handle('Open API Gateway')
-  assert.equal(open.state.asset?.name, 'API Gateway')
+  // The local instance carries the walkthrough data set (Tally and Fieldkit).
+  const sw = await o.handle('Switch to Tally')
+  assert.equal(sw.state.product?.name, 'Tally')
+  const open = await o.handle('Open billing-api')
+  assert.equal(open.state.asset?.name, 'billing-api')
 })
 
 test('local instance: Mike is in the code owner lens and cannot use architect lens', { skip }, async () => {

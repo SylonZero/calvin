@@ -7,7 +7,7 @@
 import { createContext, contextSummary, clearOffer, clearPending, createPendingOffer, pendingIsExpired, setLens, setActiveProduct, setActiveAsset } from './context.mjs'
 import { parseIntent } from './intent-router.mjs'
 import { offersFor, suggestionsFor } from './suggestions.mjs'
-import { runModelLedTurn, describeProposal } from './model-led.mjs'
+import { runModelLedTurn, describeProposal, MODEL_LED_SYSTEM_PROMPT } from './model-led.mjs'
 import { LENSES, findLens } from './lenses.mjs'
 import { suggestPatterns } from './patterns.mjs'
 import {
@@ -23,6 +23,7 @@ import { currentRitualStep, findRitual, ritualAllows, ritualView } from '../../i
 import * as nav from './skills/navigation.mjs'
 import * as work from './skills/my-work.mjs'
 import * as review from './skills/review.mjs'
+import * as walkthrough from './walkthrough.mjs'
 
 function focusMatchesQuery(focus, query) {
   const q = String(query || '').trim().toLowerCase()
@@ -38,6 +39,7 @@ const REPEAT_GUARD_EXEMPT = new Set([
   'unknown', 'empty', 'confirm', 'cancel', 'propose_decision', 'provide_note', 'defer_item',
   'reset', 'help', 'greeting', 'repeat', 'affirm', 'decline', 'decline_offer',
   'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual', 'model_led',
+  'walkthrough_next', 'walkthrough_resume', 'walkthrough_skip',
 ])
 const NO_OFFER_INTENTS = new Set(['clarify', 'unknown', 'help', 'greeting', 'repeat', 'provide_note', 'empty', 'reset', 'confirm', 'cancel'])
 
@@ -160,6 +162,7 @@ export class Orchestrator {
     const fresh = createContext({ user })
     fresh.sessionId = this.ctx.sessionId
     fresh.productsCache = this.ctx.productsCache
+    fresh.walkthroughCheckedAt = this.ctx.walkthroughCheckedAt || null
     this.ctx = fresh
   }
 
@@ -217,7 +220,7 @@ export class Orchestrator {
     // --- Model-led tier: the model runs a tool-calling loop over the curated
     // toolsets. Gate-owned turns (confirm/cancel/affirm/decline/reset/help/...)
     // stay deterministic so the read-back gate is identical in both tiers.
-    const MODEL_LED_DELEGATED = new Set(['confirm', 'cancel', 'affirm', 'decline', 'decline_offer', 'decide', 'propose_decision', 'defer_item', 'provide_note', 'reset', 'help', 'greeting', 'repeat', 'empty', 'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual'])
+    const MODEL_LED_DELEGATED = new Set(['confirm', 'cancel', 'affirm', 'decline', 'decline_offer', 'decide', 'propose_decision', 'defer_item', 'provide_note', 'reset', 'help', 'greeting', 'repeat', 'empty', 'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual', 'walkthrough_next', 'walkthrough_resume', 'walkthrough_skip'])
     const modelLedEligible =
       this.tier === 'model-led' &&
       Boolean(this.connectors) &&
@@ -311,7 +314,7 @@ export class Orchestrator {
     if (modelLedEligible) {
       // Model-led tier: produce the turn's output, then go through the same
       // post-processing as every other turn (ritual progress, offers, audit).
-      modelLedTurn = await this.#modelLedHandle(utterance, { toolCalls, traced, onAck })
+      modelLedTurn = await this.#modelLedHandle(utterance, { toolCalls, traced, onAck, modality: turnModality })
       out = modelLedTurn.out
       intent = { intent: 'model_led', args: {} }
       repeatKey = turnKey(intent)
@@ -404,6 +407,7 @@ export class Orchestrator {
       ctx.ritual &&
       !ctx.ritual.completed &&
       !repeated &&
+      !ctx.ritual.walk && // the queue walkthrough drives its own steps (one per item)
       !['start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual'].includes(intent.intent)
     ) {
       const step = currentRitualStep(ctx.ritual)
@@ -419,6 +423,50 @@ export class Orchestrator {
           const auto = await this.#runRitualActions(traced)
           ritualNotice = auto.speech
           ritualCard = auto.card
+        }
+      }
+    }
+
+    // --- Queue walkthrough: engine-owned outcomes, cursor and momentum offer ---
+    // A confirmed decision/deferral/comment (deterministic or model-led) or a skip
+    // records the outcome, moves the cursor, and either offers the next item
+    // ("Next: <headline>. Go on?") or closes the sitting.
+    let walkOffer = null
+    let walkClosed = false
+    {
+      const walk = ctx.ritual?.walk
+      if (walk && !repeated) {
+        let outcome = null
+        const confirmedSpeech = /^(Done\.|Recorded\.|Deferred\.)/.test(String(out.speech || ''))
+        if (intent.intent === 'confirm' && pendingBefore && confirmedSpeech) {
+          outcome = walkthrough.outcomeFromConfirmation(pendingBefore)
+        } else if (out.walkSkip && walk.phase === 'item') {
+          outcome = { outcome: 'skipped', detail: null }
+        }
+        if (outcome && walk.phase === 'item') {
+          const idx = walkthrough.agendaIndexFor(walk, outcome)
+          const res = await this.#walkthroughAfterOutcome(traced, { outcome: outcome.outcome, detail: outcome.detail, index: idx })
+          if (res.closeSpeech) {
+            out = { ...out, speech: `${out.speech} ${res.closeSpeech}`.trim() }
+            walkClosed = true
+          }
+          if (res.offer) walkOffer = res.offer
+        } else if (!ctx.pendingConfirmation && !out.pending && !ctx.awaitingNote) {
+          if (walk.phase === 'brief' && intent.intent !== 'walkthrough_next') {
+            const first = walk.agenda?.[0]
+            if (first) walkOffer = { intent: 'walkthrough_next', args: {}, say: 'start', question: `Start with "${first.title}"?` }
+          } else if (walk.phase === 'between' && intent.intent !== 'walkthrough_next') {
+            const next = walk.agenda?.[walk.cursor]
+            if (next) walkOffer = { intent: 'walkthrough_next', args: {}, say: 'go on', question: `Next: ${next.headline} Go on?` }
+          } else if (walk.phase === 'item' && intent.intent === 'model_led') {
+            // An off-agenda question mid-item: offer to return to the current item.
+            const used = toolCalls.filter((t) => t.ok).map((t) => t.name)
+            const onItem = used.some((n) => ['diff_spec', 'get_spec', 'get_spec_outline', 'get_spec_section', 'get_code_plan', 'list_comments', 'get_review'].includes(n))
+            if (!onItem) {
+              const item = walk.agenda?.[walk.cursor]
+              if (item) walkOffer = { intent: 'walkthrough_resume', args: {}, say: 'back to it', question: `Back to ${item.title}?` }
+            }
+          }
         }
       }
     }
@@ -443,7 +491,8 @@ export class Orchestrator {
     // Two forms: user-voice suggestions for the panel, assistant-voice offers
     // for the closing question. Only the offer goes to the reply model.
     const suggestions = suggestionsFor(intent.intent, ctx, out)
-    const offers = NO_OFFER_INTENTS.has(intent.intent) ? [] : offersFor(intent.intent, ctx, out)
+    const baseOffers = walkClosed || NO_OFFER_INTENTS.has(intent.intent) ? [] : offersFor(intent.intent, ctx, out)
+    const offers = walkOffer ? [walkOffer, ...baseOffers.filter((o) => o.intent !== walkOffer.intent)] : baseOffers
     const primaryOffer = offers[0] || null
     if (respondEligible) {
       const started = Date.now()
@@ -534,7 +583,7 @@ export class Orchestrator {
    * output only — the caller runs the shared post-processing (ritual progress,
    * offers, audit, repeat guard) so both tiers behave the same.
    */
-  async #modelLedHandle(utterance, { toolCalls, traced, onAck = null }) {
+  async #modelLedHandle(utterance, { toolCalls, traced, onAck = null, modality = 'text' }) {
     const ctx = this.ctx
     const tools = []
     for (const kind of ['registry', 'code_host', 'harness']) {
@@ -547,9 +596,17 @@ export class Orchestrator {
     let result
     let error = null
     const toolResults = []
+    // In a queue walkthrough the engine hands the model the current item, what
+    // is left, the outcomes so far and the walkthrough instructions.
+    const walk = ctx.ritual?.walk
+    const system =
+      walk && walk.phase === 'item'
+        ? `${MODEL_LED_SYSTEM_PROMPT}\n\n${walkthrough.walkthroughModelContext(walk, ctx)}`
+        : MODEL_LED_SYSTEM_PROMPT
     try {
       result = await runModelLedTurn({
         provider: this.inference,
+        system,
         tools,
         messages: [...history, { role: 'user', content: utterance }],
         callTool: async (name, args) => {
@@ -599,17 +656,31 @@ export class Orchestrator {
     let pending = false
     if (result.proposals.length) {
       const proposal = result.proposals[0]
-      const readback = describeProposal(proposal)
+      const prepared =
+        walk && walk.phase === 'item'
+          ? walkthrough.prepareWalkthroughProposal(walk, proposal, modality)
+          : { proposal: walkthrough.withChannel(proposal, modality) }
+      if (prepared.refused) {
+        // The engine refuses a decision the user cannot make (e.g. their own spec).
+        const refused = prepared.refused
+        return {
+          out: { speech: refused, detail: refused, card: { type: 'generic', kindLabel: 'Queue walkthrough', title: ctx.ritual?.title || 'Queue walkthrough', meta: 'no decision', body: refused }, pending: false, extraActions },
+          ack,
+          error,
+        }
+      }
+      const shaped = prepared.proposal
+      const readback = walkthrough.readbackForProposal(shaped) || describeProposal(shaped)
       ctx.pendingConfirmation = {
         kind: 'write_proposal',
-        proposal,
-        title: proposal.args?.title || proposal.args?.name || proposal.tool,
+        proposal: shaped,
+        title: shaped.args?.title || shaped.args?.name || shaped.title || shaped.tool,
         readback,
         createdAt: Date.now(),
         expiresAt: Date.now() + 120_000,
       }
-      speech = `${readback} Say yes to confirm, or no to cancel.`
-      card = { type: 'confirm', kindLabel: 'Write read-back', title: proposal.tool, meta: 'proposal', decision: 'write', body: readback }
+      speech = /Say yes to confirm, or no to cancel\.?$/.test(readback) ? readback : `${readback} Say yes to confirm, or no to cancel.`
+      card = { type: 'confirm', kindLabel: 'Write read-back', title: shaped.tool, meta: 'proposal', decision: 'write', body: readback }
       pending = true
     }
     const out = {
@@ -656,6 +727,12 @@ export class Orchestrator {
         return this.#ritualStatus()
       case 'stop_ritual':
         return this.#stopRitual()
+      case 'walkthrough_next':
+        return this.#walkthroughNext(deps, args)
+      case 'walkthrough_resume':
+        return this.#walkthroughResume()
+      case 'walkthrough_skip':
+        return this.#walkthroughSkip()
       case 'help':
         return {
           speech: 'I can switch products and assets, summarize your My Work, walk your review queue, and record a review decision after you confirm. Try: "what\'s on my plate", "switch to Codeplans API", "open API Gateway", "review queue", "what\'s blocking", "tell me about the first one", "approve it".',
@@ -817,6 +894,10 @@ export class Orchestrator {
       stepIndex: 0,
       completed: false,
       startedAt: new Date().toISOString(),
+    }
+    if (ritual.id === 'queue-walkthrough') {
+      // The engine owns the sitting: agenda, cursor, outcomes, checkedAt.
+      ctx.ritual.walk = { phase: 'brief', agenda: [], cursor: 0, outcomes: [], checkedAt: null, lastCheckedAt: ctx.walkthroughCheckedAt || null, currentBrief: null }
     }
     // The first step executes straight away — a ritual opens with real work.
     const auto = await this.#runRitualActions(deps)
@@ -982,9 +1063,246 @@ export class Orchestrator {
         const staged = this.#stageWriteProposal(proposal)
         return { ...staged, completeStep: false }
       }
+      case 'walkthrough_brief':
+        return this.#walkthroughBrief(deps)
+      case 'walkthrough_item':
+        return this.#walkthroughOpenItem(deps)
+      case 'walkthrough_close':
+        return this.#walkthroughCloseAction()
       default:
         return { speech: '', completeStep: false, card: null }
     }
+  }
+
+  // ---------- queue walkthrough ----------
+  // The engine owns the sitting's state (agenda, cursor, outcomes, checkedAt);
+  // the model-led tier handles the conversation for one item at a time.
+
+  async #walkthroughBrief(deps) {
+    const ctx = this.ctx
+    const walk = ctx.ritual?.walk
+    if (!walk) return { speech: '', completeStep: false, card: null }
+    const summary = await deps.callTool('get_review_queue', {})
+    const passSections = [
+      ...new Set([
+        ...((summary.suggestedPass || []).map((p) => p.section)),
+        ...((summary.sections || []).filter((s) => s.count > 0).map((s) => s.section)),
+      ]),
+    ]
+    const rowsBySection = {}
+    for (const section of passSections) {
+      try {
+        const res = await deps.callTool('get_review_queue', { section, limit: 25 })
+        rowsBySection[section] = res?.items || []
+      } catch {
+        rowsBySection[section] = []
+      }
+    }
+    const agenda = walkthrough.buildAgenda({ summary, rowsBySection })
+    let myWork = null
+    try {
+      myWork = await deps.callTool('get_my_work', ctx.walkthroughCheckedAt ? { since: ctx.walkthroughCheckedAt } : {})
+    } catch {
+      myWork = null
+    }
+    walk.agenda = agenda
+    walk.cursor = 0
+    walk.outcomes = []
+    walk.checkedAt = myWork?.checkedAt || null
+    walk.lastCheckedAt = ctx.walkthroughCheckedAt || null
+    walk.currentBrief = null
+    ctx.lastList = { kind: 'reviewQueue', items: agenda }
+    if (!agenda.length) {
+      walk.phase = 'closed'
+      return { speech: 'Your review queue is empty right now — nothing to walk through.', completeStep: true, card: this.#ritualCard(ctx.ritual, 'Ritual complete') }
+    }
+    walk.phase = 'brief'
+    const brief = walkthrough.composeBrief({ agenda, summary, myWork, lastCheckedAt: ctx.walkthroughCheckedAt || null })
+    walk.brief = brief
+    const card = {
+      type: 'queue',
+      kindLabel: 'Walkthrough · brief',
+      title: 'Your queue',
+      meta: `${agenda.length} item${agenda.length === 1 ? '' : 's'}`,
+      rows: agenda.map((r, i) => ({
+        rank: i + 1,
+        title: r.title,
+        section: r.section,
+        sectionLabel: walkthrough.sectionLabel(r.section),
+        meta: `${r.productName || ''}${r.canDecide || r.canRatify ? '' : ' · no decision'}`,
+        why: r.headline,
+      })),
+    }
+    return { speech: brief.speech, detail: brief.detail, card, completeStep: false }
+  }
+
+  async #walkthroughOpenItem(deps) {
+    const ctx = this.ctx
+    const r = ctx.ritual
+    const walk = r?.walk
+    if (!walk) return { speech: '', completeStep: false, card: null }
+    const item = walk.agenda?.[walk.cursor]
+    if (!item) return { speech: 'There are no items left in this sitting.', completeStep: false, card: this.#ritualCard(r) }
+    walk.phase = 'item'
+    ctx.focusReview = {
+      subjectType: item.subjectType,
+      subjectId: item.subjectId,
+      title: item.title,
+      version: item.version,
+      reviewId: item.reviewId,
+      canDecide: item.canDecide,
+      canRatify: item.canRatify,
+      why: item.why,
+      section: item.section,
+      rank: item.rank,
+      productName: item.productName,
+      reviewState: item.section === 'look_again' ? 'stale' : null,
+    }
+    let diff = null
+    let diffError = null
+    let outline = null
+    let plan = null
+    let comments = []
+    if (item.subjectType === 'spec') {
+      try {
+        diff = await deps.callTool('diff_spec', { id: item.subjectId })
+      } catch (err) {
+        diffError = err?.message || String(err)
+        // Never decided on this spec: compare from the last version the user approved,
+        // else from version 1, so the sections still show; fall back to the outline.
+        let from = 1
+        try {
+          const rv = await deps.callTool('get_review', { subjectType: 'spec', subjectId: item.subjectId })
+          if (rv?.lastApprovedVersion) from = rv.lastApprovedVersion
+        } catch {
+          /* keep v1 */
+        }
+        try {
+          diff = await deps.callTool('diff_spec', { id: item.subjectId, fromVersion: from })
+        } catch {
+          try {
+            outline = await deps.callTool('get_spec_outline', { id: item.subjectId })
+          } catch {
+            outline = null
+          }
+        }
+      }
+    } else {
+      try {
+        plan = await deps.callTool('get_code_plan', { id: item.subjectId })
+      } catch {
+        plan = null
+      }
+    }
+    try {
+      comments = (await deps.callTool('list_comments', { subjectType: item.subjectType, subjectId: item.subjectId })) || []
+    } catch {
+      comments = []
+    }
+    const brief = walkthrough.composeItemBrief({ item, index: walk.cursor, total: walk.agenda.length, diff, diffError, outline, plan, comments })
+    walk.currentBrief = { speech: brief.speech }
+    return { speech: brief.speech, detail: brief.detail, card: brief.card, completeStep: false }
+  }
+
+  async #walkthroughNext(deps, args = {}) {
+    const ctx = this.ctx
+    const r = ctx.ritual
+    const walk = r?.walk
+    if (!r || !walk) return { speech: 'No queue walkthrough is running. Say "start the queue walkthrough" to begin one.' }
+    if (walk.phase === 'item') {
+      const item = walk.agenda?.[walk.cursor]
+      return { speech: item ? `You're on "${item.title}". Approve it, request changes, comment, defer, or skip.` : 'There are no items left.', card: this.#ritualCard(r) }
+    }
+    if (walk.phase === 'closed' || r.completed) {
+      return { speech: 'The walkthrough is complete. Say "start the queue walkthrough" to begin another sitting.' }
+    }
+    // Reorder: "start with the second one" brings that item to the front of what is left.
+    const start = walk.phase === 'between' ? walk.cursor : 0
+    const remaining = walk.agenda.slice(start)
+    const pick = Number.isInteger(args.index) ? args.index : null
+    if (pick !== null && pick > 0 && pick < remaining.length) {
+      const chosen = remaining[pick]
+      walk.agenda = [...walk.agenda.slice(0, start), chosen, ...remaining.slice(0, pick), ...remaining.slice(pick + 1)]
+      walk.cursor = start
+    }
+    if (walk.phase === 'brief') {
+      r.steps[0].status = 'done'
+      r.stepIndex = 1
+    }
+    walk.phase = 'item'
+    const itemStep = r.steps[1]
+    if (itemStep) itemStep.autoRan = false
+    const auto = await this.#runRitualActions(deps)
+    return { speech: auto.speech || `${itemStep?.title || 'Next item'}.`, detail: `${r.title} · item ${walk.cursor + 1}/${walk.agenda.length}`, card: auto.card || this.#ritualCard(r) }
+  }
+
+  async #walkthroughResume() {
+    const ctx = this.ctx
+    const r = ctx.ritual
+    const walk = r?.walk
+    if (!r || !walk) return { speech: 'No queue walkthrough is running.' }
+    return { speech: walkthrough.composeResume(walk), card: this.#ritualCard(r) }
+  }
+
+  async #walkthroughSkip() {
+    const ctx = this.ctx
+    const walk = ctx.ritual?.walk
+    if (!walk || walk.phase !== 'item') return { speech: 'Nothing is open to skip right now.' }
+    const item = walk.agenda?.[walk.cursor]
+    if (!item) return { speech: 'There are no items left.' }
+    return { speech: `Skipped "${item.title}".`, walkSkip: true }
+  }
+
+  /** Record an outcome for the current item, move the cursor, and offer the next item or close. */
+  async #walkthroughAfterOutcome(deps, { outcome, detail, index }) {
+    const ctx = this.ctx
+    const r = ctx.ritual
+    const walk = r?.walk
+    if (!walk) return {}
+    const idx = Number.isInteger(index) ? index : walk.cursor
+    const item = walk.agenda?.[idx]
+    if (!item) return {}
+    walk.outcomes.push({ index: idx, key: item.key, title: item.title, outcome, detail: detail || null, at: new Date().toISOString() })
+    if (walk.cursor <= idx) walk.cursor = idx + 1
+    ctx.focusReview = null
+    walk.currentBrief = null
+    const next = walk.agenda?.[walk.cursor]
+    if (next) {
+      walk.phase = 'between'
+      return { offer: { intent: 'walkthrough_next', args: {}, say: 'go on', question: `Next: ${next.headline} Go on?` } }
+    }
+    const closeSpeech = await this.#walkthroughFinish(deps)
+    return { closeSpeech }
+  }
+
+  async #walkthroughFinish(deps) {
+    const ctx = this.ctx
+    const r = ctx.ritual
+    const walk = r?.walk
+    if (!walk) return ''
+    walk.phase = 'closed'
+    walk.checkedAt = new Date().toISOString()
+    ctx.walkthroughCheckedAt = walk.checkedAt
+    ctx.focusReview = null
+    const closeIdx = r.steps.findIndex((s) => s.action === 'walkthrough_close')
+    if (closeIdx >= 0) {
+      for (let i = 0; i < closeIdx; i++) r.steps[i].status = 'done'
+      r.stepIndex = closeIdx
+      r.steps[closeIdx].autoRan = false
+    }
+    const auto = await this.#runRitualActions(deps)
+    return auto.speech || walkthrough.composeClose(walk)
+  }
+
+  async #walkthroughCloseAction() {
+    const ctx = this.ctx
+    const r = ctx.ritual
+    const walk = r?.walk
+    if (!walk) return { speech: '', completeStep: true, card: null }
+    if (!walk.checkedAt) walk.checkedAt = new Date().toISOString()
+    ctx.walkthroughCheckedAt = walk.checkedAt
+    const summary = walkthrough.composeClose(walk)
+    return { speech: summary, completeStep: true, card: this.#ritualCard(r, 'Ritual complete') }
   }
 
   async #advanceRitual(deps) {

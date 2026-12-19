@@ -617,8 +617,15 @@ export async function deferItem(ctx, { callTool }, { query = null, until = null 
   return { speech: readback, pending: true, pendingConfirmation: ctx.pendingConfirmation }
 }
 
+/** The channel a confirmation was given on: voice for voice turns, chat for typed and card turns. */
+function confirmationChannel(ctx) {
+  const last = [...(ctx.history || [])].reverse().find((h) => h.role === 'user')
+  return last?.modality === 'voice' ? 'voice' : 'chat'
+}
+
 export async function confirmPending(ctx, { callTool }) {
   const pending = ctx.pendingConfirmation
+  const channel = confirmationChannel(ctx)
   if (!pending) return { speech: 'There is nothing waiting for confirmation.' }
   if (pendingIsExpired(pending)) {
     clearPending(ctx)
@@ -645,7 +652,7 @@ export async function confirmPending(ctx, { callTool }) {
   if (decision === 'approved' && !reviewId && subjectType === 'spec') {
     result = await callTool('approve_spec', {
       items: [{ specId: subjectId, expectedVersion: version, ...(note ? { note } : {}) }],
-      channel: 'voice',
+      channel,
     })
     how = 'approve_spec'
   } else if (reviewId) {
@@ -653,7 +660,7 @@ export async function confirmPending(ctx, { callTool }) {
       reviewId,
       decision,
       expectedVersion: version,
-      channel: 'voice',
+      channel,
       ...(note ? { note } : {}),
     })
     how = 'decide_review'

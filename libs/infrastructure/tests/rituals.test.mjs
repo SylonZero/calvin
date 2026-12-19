@@ -40,7 +40,7 @@ test('parseRituals skips malformed files and loadRitualsFromDir loads the bundle
   assert.equal(parsed[0].id, 'ok')
 
   const rituals = loadRitualsFromDir(path.join(ROOT, 'rituals'))
-  assert.deepEqual(rituals.map((r) => r.id).sort(), ['hand-off-to-harness', 'morning-triage', 'plan-a-feature', 'record-a-design-note', 'release-check', 'review-what-the-harness-did', 'spec-review', 'start-a-project'])
+  assert.deepEqual(rituals.map((r) => r.id).sort(), ['hand-off-to-harness', 'morning-triage', 'plan-a-feature', 'queue-walkthrough', 'record-a-design-note', 'release-check', 'review-what-the-harness-did', 'spec-review', 'start-a-project'])
   for (const r of rituals) {
     assert.ok(r.steps.length >= 1, `${r.id} has steps`)
     assert.ok(r.allowedTools.length > 0, `${r.id} lists allowed tools`)
