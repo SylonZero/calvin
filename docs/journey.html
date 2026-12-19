@@ -314,14 +314,14 @@
   <header class="hero">
     <p class="eyebrow">Build log · fireworks buildathon · 15–19 Dec 2026</p>
     <h1>Calvin, phase by phase</h1>
-    <p class="lede">From a design conversation to a merged Electron desktop app with optional on-device MLX inference, then the design round and the fast iteration-5 build that turned the single package into an NX monorepo with a real product app (<em>jarvis</em>), a test harness (<em>jarvis-mvp</em>) and shared UI, domain and infrastructure libraries — shipping account settings, pluggable local inference providers and voice settings as releases <strong>v0.3.0</strong> through <strong>v0.6.0</strong> — then a pnpm migration, a dev-only test-harness mode for the desktop shell, and grounded conversational inference routing shipped as <strong>v0.7.0</strong> after user feedback that the conversation felt wooden, then Jarvis wired to the CodePlans voice toolset endpoint with the new mockup UI shipped as <strong>v0.8.0</strong>, then the local baseline moved to <strong>Gemma 4 12B</strong>, the pending-offer fix that stopped a “yes” from re-running the last reply, the design round that reshapes the product as <strong>Calvin</strong>, the rename shipped as <strong>v0.9.0</strong>, one conversation engine with voice, typing and card clicks shipped as <strong>v0.10.0</strong>, and the rest of the Calvin round — database, connectors, model-led tier, Claude Code harness, GitHub, registry writes, wizard, rituals — shipped as <strong>v0.11.0</strong> through <strong>v1.0.0</strong>: fifteen phases of work recorded as CodePlans work items, tracked with per-phase token spend and tool calls, and shipped to GitHub as we went.</p>
+    <p class="lede">From a design conversation to a merged Electron desktop app with optional on-device MLX inference, then the design round and the fast iteration-5 build that turned the single package into an NX monorepo with a real product app (<em>jarvis</em>), a test harness (<em>jarvis-mvp</em>) and shared UI, domain and infrastructure libraries — shipping account settings, pluggable local inference providers and voice settings as releases <strong>v0.3.0</strong> through <strong>v0.6.0</strong> — then a pnpm migration, a dev-only test-harness mode for the desktop shell, and grounded conversational inference routing shipped as <strong>v0.7.0</strong> after user feedback that the conversation felt wooden, then Jarvis wired to the CodePlans voice toolset endpoint with the new mockup UI shipped as <strong>v0.8.0</strong>, then the local baseline moved to <strong>Gemma 4 12B</strong>, the pending-offer fix that stopped a “yes” from re-running the last reply, the design round that reshapes the product as <strong>Calvin</strong>, the rename shipped as <strong>v0.9.0</strong>, one conversation engine with voice, typing and card clicks shipped as <strong>v0.10.0</strong>, and the rest of the Calvin round — database, connectors, model-led tier, Claude Code harness, GitHub, registry writes, wizard, rituals — shipped as <strong>v0.11.0</strong> through <strong>v1.0.0</strong>, and BYOK inference wired end to end as <strong>v1.1.0</strong>: sixteen phases of work recorded as CodePlans work items, tracked with per-phase token spend and tool calls, and shipped to GitHub as we went.</p>
     <p class="lede">Phases 1–11 were written under the product’s original name, Jarvis (CodePlans Voice Assistant); it was renamed to Calvin in phase 13, and the earlier text keeps the names as they were at the time.</p>
-    <div class="kpis" role="list" aria-label="Totals across the fifteen phases">
-      <div class="kpi" role="listitem"><span class="v">15</span><span class="l">phases logged</span></div>
+    <div class="kpis" role="list" aria-label="Totals across the sixteen phases">
+      <div class="kpi" role="listitem"><span class="v">16</span><span class="l">phases logged</span></div>
       <div class="kpi" role="listitem"><span class="v">89</span><span class="l">CodePlans work items</span></div>
       
-      <div class="kpi" role="listitem"><span class="v">1,886</span><span class="l">tool calls</span></div>
-      <div class="kpi" role="listitem"><span class="v">1,101.8M</span><span class="l">tokens total (98.8% cache reads)</span></div>
+      <div class="kpi" role="listitem"><span class="v">1,940</span><span class="l">tool calls</span></div>
+      <div class="kpi" role="listitem"><span class="v">1,177.3M</span><span class="l">tokens total (98.7% cache reads)</span></div>
       <div class="kpi" role="listitem"><span class="v">229</span><span class="l">tests passing at the end (+20 Python)</span></div>
       <div class="kpi" role="listitem"><span class="v">19</span><span class="l">releases shipped: v0.1.0 → v1.1.0</span></div>
     </div>
@@ -341,6 +341,7 @@
       <a href="#rename">13 · Rename to Calvin</a>
       <a href="#engine">14 · Conversation engine</a>
       <a href="#calvinbuild">15 · Calvin build-out</a>
+      <a href="#byok">16 · BYOK integration</a>
     </nav>
   </header>
 
@@ -506,8 +507,18 @@
         <div class="val">190.47M</div>
         <div class="bar-sub">fresh 375.4K · output 329.6K · cache read 189.76M</div>
       </div>
+      <div class="bar-row">
+        <div class="name">16 · BYOK integration, v1.1.0<small>22:15–22:47 (19 Dec)</small></div>
+        <div class="bar-track" title="75.52M total">
+          <span class="seg fresh" style="width:0.59%"></span>
+          <span class="seg output" style="width:0.04%"></span>
+          <span class="seg cache" style="width:25.41%"></span>
+        </div>
+        <div class="val">75.52M</div>
+        <div class="bar-sub">fresh 1.72M · output 103.1K · cache read 73.70M</div>
+      </div>
     </div>
-    <p class="chart-note">Totals come from the assistant-message <code>usage</code> blocks in the Claude Code session transcript, grouped by each phase’s UTC window. Cache reads dominate the total (1,088.4M of 1,101.8M) and cost far less than fresh input; fresh input across all fifteen phases was 10.25M and output 3.18M.</p>
+    <p class="chart-note">Totals come from the assistant-message <code>usage</code> blocks in the Claude Code session transcript, grouped by each phase’s UTC window. Cache reads dominate the total (1,162.1M of 1,177.3M) and cost far less than fresh input; fresh input across all sixteen phases was 11.97M and output 3.28M.</p>
   </section>
 
   <div class="section-head">
@@ -1016,6 +1027,41 @@
           </div>
         </article>
       </li>
+
+      <!-- 16. BYOK INTEGRATION -->
+      <li class="phase" id="byok">
+        <div class="marker" aria-hidden="true">16</div>
+        <article class="card">
+          <div class="phase-head">
+            <h3>BYOK inference end to end (v1.1.0)</h3>
+            <span class="when"><strong>22:15–22:47 UTC (19 Dec)</strong> · 32 min</span>
+          </div>
+          <p class="summary">A review of the BYOK providers asked whether Claude and OpenAI were really integrated into Calvin’s main flows or only the eval. They were only partly: model-led turns skipped the shared post-processing, cloud keys had no default model, keys stayed in plain text until restart, the harness hand-off had no runner, routed was still offered for cloud, and nothing streamed. All six gaps were fixed in one pass and shipped as <strong>v1.1.0</strong>.</p>
+          <ul class="bullets">
+            <li><strong>Model-led post-processing (correctness bug):</strong> model-led turns no longer return early — they go through the same post-processing as every other turn: ritual progress with auto-actions, deterministic closing offers and question, audit, repeat guard and last-turn tracking. Decision intents stay deterministic in model-led mode, and a spec/code plan read through the model sets focus so “approve it” goes through the read-back gate. New test runs a ritual end to end on the model-led tier.</li>
+            <li><strong>Cloud default model + tier:</strong> Claude/OpenAI default to <code>claude-sonnet-5-5</code> / <code>gpt-5.2</code> instead of the bundled Qwen id, and are always model-led — the routed override is disabled in the settings UI and ignored by <code>normalizeInference</code>.</li>
+            <li><strong>Keychain at save time:</strong> the desktop shell exposes a loopback secrets endpoint over <code>safeStorage</code>; saving a CodePlans or inference API key moves it into the OS keychain immediately and <code>config.json</code> keeps only <code>apiKeyRef</code>, with providers resolving the value back from the keychain.</li>
+            <li><strong>Claude Code runner:</strong> a real headless runner (<code>claude -p --output-format stream-json --verbose --permission-mode default --allowedTools …</code>, <code>--resume</code>, stop) wired into sessions with the user’s Anthropic key; only <code>permissionMode: default</code> is accepted and skip-permission flags are refused.</li>
+            <li><strong>Streaming acknowledgement (partial):</strong> <code>/api/turn</code> with <code>stream: true</code> emits NDJSON <code>ack</code> lines while the model-led loop runs tools, then the result; the UI shows/speaks the acknowledgement. Token-level reply streaming is still open.</li>
+            <li><strong>Verification &amp; release:</strong> 229 JS tests (6 projects), 20 Python checks, boundary lint clean (49 files, 117 imports), model-led fixture eval 5/5. PR #30 merged (<code>1fccd5c</code>); release <strong>v1.1.0</strong> shipped with six assets stamped and three design notes; journey and roadmap updated (<code>b8e39af</code>).</li>
+          </ul>
+          <div class="chips" aria-label="Key tools used in this phase">
+            <span class="chip">Bash ×24</span><span class="chip">Write ×2</span><span class="chip">record_design_note ×3</span><span class="chip">set_release_asset ×6</span><span class="chip">create_work_item ×1</span>
+          </div>
+          <div class="metrics">
+            <div class="metric"><span class="m-v">75.52M</span><span class="m-l">tokens</span><span class="m-s">1.72M fresh · 103.1K out</span></div>
+            <div class="metric"><span class="m-v">54</span><span class="m-l">tool calls</span><span class="m-s">91 assistant turns</span></div>
+            <div class="metric"><span class="m-v">1 PR</span><span class="m-l">merged</span><span class="m-s">PR #30 BYOK integration</span></div>
+            <div class="metric"><span class="m-v">v1.1.0</span><span class="m-l">release shipped</span><span class="m-s">229 JS tests · 20 Python checks</span></div>
+          </div>
+          <div class="links">
+            <a href="https://github.com/SylonZero/calvin/pull/30" target="_blank" rel="noopener">PR #30</a>
+            <a href="https://github.com/SylonZero/calvin/commit/1fccd5c" target="_blank" rel="noopener">merge 1fccd5c</a>
+            <a href="https://github.com/SylonZero/calvin/commit/b8e39af" target="_blank" rel="noopener">docs b8e39af</a>
+            <span style="color:var(--muted)">release v1.1.0 · work item 5d820971</span>
+          </div>
+        </article>
+      </li>
     </ol>
   </section>
 
@@ -1024,7 +1070,7 @@
       <h2>Where it stands</h2>
       <ul>
         <li>An NX monorepo on <code>main</code> with the product app, the test harness, the Electron desktop shell wrapping the product app only, shared <code>libs/ui</code> / <code>libs/domain</code> / <code>libs/infrastructure</code>, and the Pipecat speech service in <code>services/voice</code> — now being renamed and reshaped as <strong>Calvin</strong>.</li>
-        <li>Seventeen specs, nineteen code plans (all ten Calvin plans completed; eight earlier completed; one active packaging plan), fifteen assets (four renamed, six new), ten new dependency edges, 90 work items (86 resolved; open: the 8-refinement follow-up, the CodePlans <code>author</code> scope and the PyInstaller voice packaging), 53 design notes, 88 commits.</li>
+        <li>Seventeen specs, nineteen code plans (all ten Calvin plans completed; eight earlier completed; one active packaging plan), fifteen assets (four renamed, six new), ten new dependency edges, 90 work items (86 resolved; open: the 8-refinement follow-up, the CodePlans <code>author</code> scope and the PyInstaller voice packaging), 53 design notes, 89 commits.</li>
         <li>Nineteen releases shipped in CodePlans: <strong>v0.1.0</strong> (MVP + desktop), <strong>v0.2.0</strong> (local MLX inference), <strong>v0.3.0</strong> (monorepo), <strong>v0.4.0</strong> (account settings + wizard), <strong>v0.5.0</strong> (inference providers), <strong>v0.6.0</strong> (voice &amp; language settings), <strong>v0.7.0</strong> (grounded conversational inference routing), <strong>v0.8.0</strong> (voice endpoint, new tools &amp; Jarvis UI), <strong>v0.9.0</strong> (rename to Calvin), <strong>v0.10.0</strong> (one conversation engine: three ways in), <strong>v0.11.0</strong> (database and secrets), <strong>v0.12.0</strong> (connector model), <strong>v0.13.0</strong> (Claude/OpenAI and model-led tier), <strong>v0.14.0</strong> (Claude Code harness), <strong>v0.15.0</strong> (GitHub connector), <strong>v0.16.0</strong> (registry writes and gate), <strong>v0.17.0</strong> (wizard and local CodePlans), <strong>v1.0.0</strong> (beginner rituals and walkthrough), <strong>v1.1.0</strong> (BYOK inference end to end: model-led post-processing, cloud defaults and model-led-only tier, keychain at save time, Claude Code CLI runner, streamed acknowledgement); repo on <a href="https://github.com/SylonZero/calvin" target="_blank" rel="noopener">GitHub</a> (rename pending on the owner’s side).</li>
         <li><strong>Local inference baseline (PR #18):</strong> Gemma 4 12B OptiQ 4-bit (~9 GB) is the harness default; inference timeout raised to 20 s; E2B cache removed. 12B routing is as accurate as E2B but ~13× slower (median 13.7 s vs 1.05 s) on this 24 GB M4 Pro.</li>
         <li><strong>Pending offers (PR #19):</strong> the closing yes/no question is deterministic and stored with the intent + args a “yes” runs; offers never mutate; bare yes/no asks a clarifying question; repeat guard in place. 163 JS tests, 20 Python checks, clean boundary lint.</li>
