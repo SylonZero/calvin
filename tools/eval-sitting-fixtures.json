@@ -1,0 +1,74 @@
+{
+  "summarise-s1": [
+    {
+      "content": "",
+      "toolCalls": [
+        { "id": "c1", "name": "diff_spec", "args": { "id": "s1" } }
+      ]
+    },
+    {
+      "content": "Two sections changed since you approved version 1: Proration now prorates by the hour instead of by day, and Rollout adds a 5% canary for new accounts. The other four sections are unchanged.",
+      "toolCalls": []
+    }
+  ],
+  "ask-mention-s2": [
+    {
+      "content": "",
+      "toolCalls": [
+        { "id": "c1", "name": "list_comments", "args": { "subjectType": "spec", "subjectId": "s2" } }
+      ]
+    },
+    {
+      "content": "Mike replied on the retry schedule thread: retries inside the bank cutoff window are skipped and rescheduled, and he asks whether the v3 schedule works for you.",
+      "toolCalls": []
+    }
+  ],
+  "ask-s3": [
+    {
+      "content": "",
+      "toolCalls": [
+        { "id": "c1", "name": "get_spec_outline", "args": { "id": "s3" } }
+      ]
+    },
+    {
+      "content": "It covers the tax calculation provider: provider options, the customer data sent, failure modes and cost. The Data sent section changed to add a PII list after Sarah's change request.",
+      "toolCalls": []
+    }
+  ],
+  "interrupt": [
+    {
+      "content": "",
+      "toolCalls": [
+        { "id": "c1", "name": "get_my_work", "args": {} }
+      ]
+    },
+    {
+      "content": "Your plate has twelve queue items: one blocking plan, four to look again, six requested and one optional, plus a mention from Mike on the dunning spec.",
+      "toolCalls": []
+    }
+  ],
+  "approve-s5": [
+    {
+      "content": "",
+      "toolCalls": [
+        { "id": "c1", "name": "decide_review", "args": { "reviewId": "r-s5", "decision": "approved", "expectedVersion": 1 } }
+      ]
+    },
+    {
+      "content": "I have prepared your approval of Webhook signing v2 for confirmation.",
+      "toolCalls": []
+    }
+  ],
+  "propose-s8": [
+    {
+      "content": "",
+      "toolCalls": [
+        { "id": "c1", "name": "decide_review", "args": { "reviewId": "r-s8", "decision": "approved", "expectedVersion": 1 } }
+      ]
+    },
+    {
+      "content": "I prepared an approval for you.",
+      "toolCalls": []
+    }
+  ]
+}

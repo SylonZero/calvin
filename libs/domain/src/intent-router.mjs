@@ -175,10 +175,37 @@ export function parseIntent(text, ctx = {}) {
     }
   }
 
+  // --- Queue walkthrough: engine-owned sitting controls ---
+  const walk = ctx.ritual?.walk
+  if (walk) {
+    if (walk.phase === 'brief' || walk.phase === 'between') {
+      const ord = matchOrdinal(norm)
+      const pick = /^(start with|start at|with|do|open|pick|choose|take|go with|switch to)\b/.test(norm)
+      if (ord !== null && ord >= 0 && (pick || /^(?:the\s+)?(?:first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th)(?:\s+one)?(?:\s+first)?$/.test(norm))) {
+        return { intent: 'walkthrough_next', args: { index: ord } }
+      }
+      if (/^(start|begin|lets start|let's start|start the sitting|start it|go|go on|go ahead|open it|open the next one|next|next one|next item|continue|carry on|resume|keep going|move on|yes|yeah|sure|ok|okay)\b/.test(norm)) {
+        return { intent: 'walkthrough_next', args: {} }
+      }
+    }
+    if (walk.phase === 'item') {
+      if (/^(skip|skip it|skip this one|skip this|next|next item|next one|move on|pass|pass on|go on)\b/.test(norm)) {
+        return { intent: 'walkthrough_skip', args: {} }
+      }
+      if (/^(back to it|back to the item|resume|continue|where were we|back)\b/.test(norm)) {
+        return { intent: 'walkthrough_resume', args: {} }
+      }
+      if (/^not now\b/.test(norm)) {
+        return { intent: 'defer_item', args: { query: null, until: null } }
+      }
+    }
+  }
+
   // --- Rituals ---
   if (
-    /\b(start|begin|run|launch|do)\b.*\b(ritual|spec review|morning triage|release check)\b/.test(norm) ||
-    /^(spec review|morning triage|release check)( ritual)?$/.test(norm)
+    /\b(start|begin|run|launch|do)\b.*\b(ritual|spec review|morning triage|release check|queue walkthrough|walkthrough|walk the queue)\b/.test(norm) ||
+    /^(spec review|morning triage|release check|queue walkthrough|walkthrough)( ritual)?$/.test(norm) ||
+    /^walk (me through|the) (my |the )?(review )?queue$/.test(norm)
   ) {
     return { intent: 'start_ritual', args: { query: raw.trim() } }
   }

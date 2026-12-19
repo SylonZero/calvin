@@ -28,6 +28,7 @@ export function createContext({ user = null } = {}) {
     lastSection: null, // { specId, slug, heading, title } of the section last read
     ritual: null, // active ritual: { id, title, role, allowedTools, steps, stepIndex, completed, startedAt }
     lastCheckedAt: null, // checkedAt from the last get_my_work / list_notifications (for `since`)
+    walkthroughCheckedAt: null, // checkedAt saved by the last queue walkthrough sitting (for `since`)
     lastWork: null, // last get_my_work result
     lastReviewSummary: null,
     history: [],
@@ -132,6 +133,15 @@ export function contextSummary(ctx) {
           decision: ctx.pendingConfirmation.decision,
           version: ctx.pendingConfirmation.version,
           expiresAt: ctx.pendingConfirmation.expiresAt,
+        }
+      : null,
+    walkthrough: ctx.ritual?.walk
+      ? {
+          phase: ctx.ritual.walk.phase,
+          cursor: ctx.ritual.walk.cursor,
+          total: (ctx.ritual.walk.agenda || []).length,
+          outcomes: (ctx.ritual.walk.outcomes || []).length,
+          checkedAt: ctx.ritual.walk.checkedAt || null,
         }
       : null,
     pendingOffer: ctx.pendingOffer
