@@ -115,7 +115,7 @@ try {
   check('config reports inference enabled', cfg.inference?.enabled === true, cfg.inference?.model)
 
   const ses = await postJson(`http://127.0.0.1:${NODE_PORT}/api/session`, { userId: 'alex-chen' })
-  const say = (text) => postJson(`http://127.0.0.1:${NODE_PORT}/api/utterance`, { sessionId: ses.sessionId, text })
+  const say = (text) => postJson(`http://127.0.0.1:${NODE_PORT}/api/turn`, { sessionId: ses.sessionId, modality: 'text', text })
 
   // 1. Free-form utterance the deterministic router cannot parse.
   const freeform = await say('Give me a quick overview of my workload')

@@ -17,6 +17,7 @@
           <span id="statusInference">inference off</span>
           <span id="statusVoice">voice</span>
           <span class="ctl"><label><input type="checkbox" id="ttsToggle" checked /> replies aloud</label></span>
+          <span class="ctl"><label><input type="checkbox" id="cardToggle" checked /> cards</label></span>
           <span class="ctl"><button id="settingsBtn" class="btn">Settings</button></span>
           <span class="ctl"><button id="startBtn" class="btn primary">Start session</button></span>
           <span class="ctl"><button id="resetBtn" class="btn" disabled>Reset</button></span>
@@ -65,9 +66,9 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
         </button>
         <form id="textForm" class="dock-form" style="display:flex;gap:10px;flex:1;min-width:0;">
-          <label for="textInput" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Type an utterance</label>
-          <input id="textInput" placeholder="Or type: “what needs me?”" autocomplete="off" disabled />
-          <button type="submit" class="btn primary" id="sendBtn" disabled style="display:none">Send</button>
+          <label for="textInput" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Type or paste a message</label>
+          <textarea id="textInput" rows="1" placeholder="Type or paste — “what needs me?”, an error message, a path…" autocomplete="off" spellcheck="false" disabled style="flex:1;min-width:0;resize:none;max-height:140px;overflow-y:auto;font:inherit;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)"></textarea>
+          <button type="submit" class="btn primary" id="sendBtn" disabled>Send</button>
         </form>
         <span class="hint"><kbd>Space</kbd> talk · <kbd>Esc</kbd> barge in</span>
       </div>

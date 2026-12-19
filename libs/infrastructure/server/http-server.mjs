@@ -5,7 +5,8 @@
  * JSON API used by the browser UI and the Python speech service:
  *   GET  /api/config                — app config, users (no secrets), inference status
  *   POST /api/session               — start a session { userId } or { apiKey }
- *   POST /api/utterance             — { sessionId, text } → speech, detail, toolCalls, state
+ *   POST /api/turn                  — { sessionId, modality: voice|text|card, text, actionId? } → TurnResult
+ *   POST /api/utterance             — alias for /api/turn with modality "voice" (speech service / older clients)
  *   POST /api/reset                 — { sessionId }
  *
  * Apps supply their own static dirs and mode:
@@ -74,7 +75,7 @@ async function readBody(req) {
   let size = 0
   for await (const chunk of req) {
     size += chunk.length
-    if (size > 256 * 1024) throw new Error('Body too large')
+    if (size > 1024 * 1024) throw new Error('Body too large')
     chunks.push(chunk)
   }
   if (!chunks.length) return {}
@@ -97,6 +98,20 @@ export function orchestratorState(orchestrator) {
     focus: ctx.focusReview ? { title: ctx.focusReview.title, subjectType: ctx.focusReview.subjectType, version: ctx.focusReview.version } : null,
     pendingConfirmation: ctx.pendingConfirmation
       ? { title: ctx.pendingConfirmation.title, decision: ctx.pendingConfirmation.decision, version: ctx.pendingConfirmation.version, expiresAt: ctx.pendingConfirmation.expiresAt }
+      : null,
+    pendingOffer: ctx.pendingOffer
+      ? { intent: ctx.pendingOffer.intent, args: ctx.pendingOffer.args || {}, question: ctx.pendingOffer.question, expiresAt: ctx.pendingOffer.expiresAt }
+      : null,
+    ritual: ctx.ritual
+      ? {
+          id: ctx.ritual.id,
+          title: ctx.ritual.title,
+          role: ctx.ritual.role,
+          stepIndex: ctx.ritual.stepIndex,
+          total: ctx.ritual.steps.length,
+          completed: Boolean(ctx.ritual.completed),
+          steps: ctx.ritual.steps.map((st, i) => ({ id: st.id, title: st.title, status: ctx.ritual.completed || i < ctx.ritual.stepIndex ? 'done' : i === ctx.ritual.stepIndex ? 'now' : 'todo' })),
+        }
       : null,
   }
 }
@@ -483,13 +498,19 @@ export function createAppServer({
       })
     }
 
-    if (req.method === 'POST' && url.pathname === '/api/utterance') {
+    // One entry for every modality: voice transcript, typed text, card click.
+    if (req.method === 'POST' && (url.pathname === '/api/turn' || url.pathname === '/api/utterance')) {
       const body = await readBody(req)
       const session = sessions.get(body.sessionId)
       if (!session) return sendJson(res, 404, { error: 'Session not found — start a session first' })
-      const text = String(body.text || '').trim()
+      // Typed input is first-class: keep internal newlines, only trim the ends.
+      const text = String(body.text ?? '').trim()
       if (!text) return sendJson(res, 400, { error: 'text is required' })
-      const result = await session.orchestrator.handle(text)
+      // /api/utterance is the voice alias (the speech service posts there).
+      const fallbackModality = url.pathname === '/api/utterance' ? 'voice' : 'text'
+      const modality = ['voice', 'text', 'card'].includes(body.modality) ? body.modality : fallbackModality
+      const actionId = typeof body.actionId === 'string' && body.actionId.trim() ? body.actionId.trim() : null
+      const result = await session.orchestrator.handle(text, { modality, actionId })
       return sendJson(res, 200, result)
     }
 
