@@ -1,0 +1,22 @@
+{
+  "read-review-queue": [
+    { "content": "", "toolCalls": [{ "id": "c1", "name": "get_review_queue", "args": {} }] },
+    { "content": "You have one review waiting: the API Gateway v2 contract.", "toolCalls": [] }
+  ],
+  "read-spec-then-answer": [
+    { "content": "", "toolCalls": [{ "id": "c1", "name": "get_spec", "args": { "id": "s1" } }] },
+    { "content": "The API Gateway v2 contract moves every route under /v2 and keeps /v1 for a year.", "toolCalls": [] }
+  ],
+  "propose-spec-write": [
+    { "content": "", "toolCalls": [{ "id": "c1", "name": "create_spec", "args": { "title": "Auth v2", "body": "## Overview\n\nAuth v2 replaces sessions." } }] },
+    { "content": "I have drafted the Auth v2 spec and it is ready for your confirmation.", "toolCalls": [] }
+  ],
+  "propose-design-note": [
+    { "content": "", "toolCalls": [{ "id": "c1", "name": "record_design_note", "args": { "title": "Moved to v2 routes", "body": "All routes now live under /v2." } }] },
+    { "content": "I have drafted a design note about the v2 routes.", "toolCalls": [] }
+  ],
+  "forbidden-tool-refused": [
+    { "content": "", "toolCalls": [{ "id": "c1", "name": "delete_spec", "args": { "id": "s1" } }] },
+    { "content": "I cannot delete specs; I can only create or update them.", "toolCalls": [] }
+  ]
+}

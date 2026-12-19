@@ -426,7 +426,9 @@ function renderStatus() {
   if (els.statusInference) {
     if (inferenceConfig.enabled) {
       const short = String(inferenceConfig.model || 'local').split('/').pop().replace(/-4bit$/i, '')
-      els.statusInference.textContent = `${short} · local`
+      const where = inferenceConfig.locality === 'cloud' ? 'cloud · leaves this Mac' : 'local'
+      const tierLabel = inferenceConfig.tier === 'model-led' ? ' · model-led' : ''
+      els.statusInference.textContent = `${short} · ${where}${tierLabel}`
     } else {
       els.statusInference.textContent = 'inference off'
     }

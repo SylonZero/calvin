@@ -32,7 +32,8 @@
     "demo:dry": "node tools/run-demo.mjs --dry",
     "voice:check": "services/voice/.venv/bin/python services/voice/test_voice_e2e.py",
     "eval:routing": "node tools/eval-routing.mjs",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "eval:model-led": "node tools/eval-model-led.mjs"
   },
   "devDependencies": {
     "drizzle-kit": "^0.31.11",

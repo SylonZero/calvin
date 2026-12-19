@@ -162,6 +162,9 @@ test('describeInference returns public provider info', () => {
     baseUrl: 'http://localhost:11434/v1',
     timeoutMs: 20000,
     label: 'Ollama',
+    locality: 'local',
+    defaultTier: 'routed',
+    tier: 'routed',
   })
 })
 
@@ -242,4 +245,67 @@ test('summarize: provider parses JSON briefs and policy validates them', async (
   const brief = await provider.summarize({ title: 'Auth API v2', version: 5, subjectType: 'spec', reviewState: 'open', body: '## Versioning...' })
   assert.equal(brief.summary, 'Auth API v2 tightens versioning.')
   assert.deepEqual(brief.points, ['Versioning changed', 'Rollout is new'])
+})
+
+test('Anthropic and OpenAI providers translate tools and tool results and never log keys', async () => {
+  const { AnthropicProvider, OpenAiProvider, defaultTierFor, localityFor } = await import('../inference/cloud.mjs')
+  const calls = []
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, headers: init.headers, body: JSON.parse(init.body) })
+    if (url.includes('anthropic')) {
+      return { ok: true, json: async () => ({ model: 'claude-sonnet-5-5', content: [{ type: 'text', text: 'One review.' }, { type: 'tool_use', id: 'tu1', name: 'get_spec', input: { id: 's1' } }], usage: { input_tokens: 10 } }) }
+    }
+    return { ok: true, json: async () => ({ model: 'gpt-5.2', choices: [{ message: { content: 'One review.', tool_calls: [{ id: 'tc1', type: 'function', function: { name: 'get_spec', arguments: '{"id":"s1"}' } }] } }] }) }
+  }
+  const tools = [{ name: 'get_spec', description: 'Read a spec', inputSchema: { type: 'object', properties: { id: { type: 'string' } } } }]
+  const messages = [
+    { role: 'user', content: 'Tell me about s1' },
+    { role: 'assistant', content: '', tool_calls: [{ id: 'x', name: 'get_spec', args: { id: 's1' } }] },
+    { role: 'tool', tool_call_id: 'x', content: '{"title":"Spec"}' },
+  ]
+  const a = new AnthropicProvider({ apiKey: 'sk-ant-secret', model: 'claude-sonnet-5-5', fetchImpl })
+  const ar = await a.chatWithTools({ system: 'sys', messages, tools })
+  assert.equal(ar.content, 'One review.')
+  assert.deepEqual(ar.toolCalls, [{ id: 'tu1', name: 'get_spec', args: { id: 's1' } }])
+  assert.equal(calls[0].headers['x-api-key'], 'sk-ant-secret')
+  assert.equal(calls[0].body.system, 'sys')
+  assert.equal(calls[0].body.tools[0].input_schema.type, 'object')
+  // assistant tool_calls became tool_use blocks; tool result became a user tool_result block
+  assert.equal(calls[0].body.messages[1].content[0].type, 'tool_use')
+  assert.equal(calls[0].body.messages[2].content[0].type, 'tool_result')
+  assert.equal(a.capabilities.locality, 'cloud')
+  assert.equal(a.capabilities.defaultTier, 'model-led')
+
+  const o = new OpenAiProvider({ apiKey: 'sk-openai-secret', model: 'gpt-5.2', fetchImpl })
+  const or = await o.chatWithTools({ system: 'sys', messages, tools })
+  assert.equal(or.content, 'One review.')
+  assert.deepEqual(or.toolCalls, [{ id: 'tc1', name: 'get_spec', args: { id: 's1' } }])
+  assert.equal(calls[1].headers.Authorization, 'Bearer sk-openai-secret')
+  assert.equal(calls[1].body.messages[0].role, 'system')
+  assert.equal(calls[1].body.tools[0].function.name, 'get_spec')
+
+  assert.equal(defaultTierFor({ provider: 'anthropic', model: 'claude-sonnet-5-5' }), 'model-led')
+  assert.equal(defaultTierFor({ provider: 'bundled-mlx', model: 'mlx-community/gemma-4-12B-it-OptiQ-4bit' }), 'routed')
+  assert.equal(defaultTierFor({ provider: 'openai-compatible', model: 'qwen3-32b' }), 'model-led')
+  assert.equal(localityFor({ provider: 'openai' }), 'cloud')
+  assert.equal(localityFor({ provider: 'bundled-mlx' }), 'local')
+})
+
+test('factory builds Claude and OpenAI providers only with a key and describeInference exposes locality and tier', async () => {
+  const { createInferenceProvider, describeInference } = await import('../inference/factory.mjs')
+  assert.equal(createInferenceProvider({ enabled: true, provider: 'anthropic', model: 'claude-sonnet-5-5' }), null, 'no key = no provider')
+  const claude = createInferenceProvider({ enabled: true, provider: 'anthropic', model: 'claude-sonnet-5-5', apiKey: 'sk-ant' })
+  assert.equal(claude.id, 'anthropic')
+  const openai = createInferenceProvider({ enabled: true, provider: 'openai', model: 'gpt-5.2', apiKey: 'sk-oai' })
+  assert.equal(openai.id, 'openai')
+  const info = describeInference({ enabled: true, provider: 'anthropic', model: 'claude-sonnet-5-5' })
+  assert.equal(info.locality, 'cloud')
+  assert.equal(info.defaultTier, 'model-led')
+  assert.equal(info.tier, 'model-led')
+  assert.equal(info.label, 'Claude (Anthropic)')
+  const local = describeInference({ enabled: true, provider: 'bundled-mlx', model: 'mlx-community/gemma-4-12B-it-OptiQ-4bit' })
+  assert.equal(local.locality, 'local')
+  assert.equal(local.tier, 'routed')
+  const overridden = describeInference({ enabled: true, provider: 'bundled-mlx', model: 'mlx-community/gemma-4-12B-it-OptiQ-4bit', tier: 'model-led' })
+  assert.equal(overridden.tier, 'model-led')
 })

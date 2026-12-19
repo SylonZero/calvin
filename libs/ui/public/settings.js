@@ -374,13 +374,21 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     { value: 'ollama', label: 'Ollama', desc: 'Use a model served by Ollama (OpenAI-compatible API on :11434).' },
     { value: 'lmstudio', label: 'LM Studio', desc: 'Use a model loaded in LM Studio (:1234).' },
     { value: 'openai-compatible', label: 'OpenAI-compatible (llama.cpp / custom)', desc: 'Any local OpenAI-compatible server — llama.cpp server (:8080) or a custom URL.' },
+    { value: 'anthropic', label: 'Claude (Anthropic API key)', desc: 'Your own Anthropic API key. Project content is sent to Anthropic and leaves this Mac.' },
+    { value: 'openai', label: 'OpenAI (API key)', desc: 'Your own OpenAI API key. Project content is sent to OpenAI and leaves this Mac.' },
   ]
+  const CLOUD_MODELS = {
+    anthropic: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'],
+    openai: ['gpt-5.2', 'gpt-5-mini'],
+  }
+  const isCloudChoice = (c) => c === 'anthropic' || c === 'openai'
   const PRESET_BASE = {
     ollama: 'http://localhost:11434/v1',
     lmstudio: 'http://localhost:1234/v1',
     'openai-compatible': 'http://localhost:8080/v1',
   }
   function choiceFromSettings(inf = {}) {
+    if (inf.provider === 'anthropic' || inf.provider === 'openai') return inf.provider
     if (inf.provider !== 'openai-compatible') return 'bundled-mlx'
     if (inf.preset === 'ollama') return 'ollama'
     if (inf.preset === 'lmstudio') return 'lmstudio'
@@ -403,7 +411,15 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
       <label for="infApiKey" id="infKeyRow">Bearer token <small class="hint">(optional — custom endpoints only)</small>
         <input id="infApiKey" type="password" autocomplete="off" placeholder="${inf.apiKey ? '•••• saved — leave blank to keep' : 'optional'}" />
       </label>
+      <p class="hint" id="infNotice" hidden></p>
       <div class="form-row">
+        <label for="infTier">How much the model leads
+          <select id="infTier">
+            <option value="">Default for this provider/model</option>
+            <option value="routed" ${inf.tier === 'routed' ? 'selected' : ''}>Routed — the deterministic router leads</option>
+            <option value="model-led" ${inf.tier === 'model-led' ? 'selected' : ''}>Model-led — the model calls curated tools</option>
+          </select>
+        </label>
         <label for="infModelSelect">Model
           <select id="infModelSelect"></select>
         </label>
@@ -438,15 +454,28 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     function fillModelSelect() {
       const choice = currentChoice()
       const current = inputEl.value.trim() || inf.model || ''
-      const options = choice === 'bundled-mlx' ? BUNDLED_MODELS.map((m) => ({ id: m.id, label: m.label })) : fetchedModels.map((id) => ({ id, label: id }))
+      const options = choice === 'bundled-mlx'
+        ? BUNDLED_MODELS.map((m) => ({ id: m.id, label: m.label }))
+        : isCloudChoice(choice)
+          ? (CLOUD_MODELS[choice] || []).map((id) => ({ id, label: id }))
+          : fetchedModels.map((id) => ({ id, label: id }))
       selectEl.innerHTML = `<option value="">${options.length ? '— pick a model —' : '— test connection to list models —'}</option>` + options.map((m) => `<option value="${esc(m.id)}" ${m.id === current ? 'selected' : ''}>${esc(m.label)}</option>`).join('')
     }
     function applyChoice() {
       const choice = currentChoice()
       const isBundled = choice === 'bundled-mlx'
-      baseUrlEl.disabled = isBundled
+      const cloud = isCloudChoice(choice)
+      baseUrlEl.disabled = isBundled || cloud
       keyRow.hidden = isBundled
-      if (isBundled) {
+      keyRow.querySelector('small').textContent = cloud ? '(your own API key — stored in the OS keychain)' : '(optional — custom endpoints only)'
+      const notice = q('infNotice')
+      if (notice) {
+        notice.hidden = !cloud
+        notice.textContent = cloud
+          ? `Cloud provider: project content (specs, plans, diffs, paths, tool results) is sent to ${choice === 'anthropic' ? 'Anthropic' : 'OpenAI'} and leaves this Mac. Model-led tier by default.`
+          : ''
+      }
+      if (isBundled || cloud) {
         baseUrlEl.value = ''
         inputEl.value = BUNDLED_MODELS.some((m) => m.id === (inputEl.value || inf.model)) ? inputEl.value || inf.model : BUNDLED_MODELS[0].id
       } else if (!baseUrlEl.value || Object.values(PRESET_BASE).includes(baseUrlEl.value)) {
@@ -460,7 +489,9 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
       const baseUrl = baseUrlEl.value.trim()
       let provider = 'bundled-mlx'
       let preset = null
-      if (choice !== 'bundled-mlx') {
+      if (isCloudChoice(choice)) {
+        provider = choice
+      } else if (choice !== 'bundled-mlx') {
         provider = 'openai-compatible'
         if (choice === 'ollama' || choice === 'lmstudio') preset = choice
         else preset = !baseUrl || baseUrl === PRESET_BASE['openai-compatible'] ? 'llamacpp' : 'custom'
@@ -470,8 +501,9 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
         provider,
         preset,
         baseUrl: provider === 'openai-compatible' ? baseUrl || null : null,
-        apiKey: provider === 'openai-compatible' ? apiKeyEl.value.trim() || undefined : undefined,
+        apiKey: provider === 'bundled-mlx' ? undefined : apiKeyEl.value.trim() || undefined,
         model: inputEl.value.trim() || selectEl.value || inf.model || '',
+        tier: q('infTier')?.value || null,
       }
     }
 
