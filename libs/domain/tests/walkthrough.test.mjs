@@ -361,7 +361,7 @@ test('queue walkthrough end to end on the model-led tier: brief, momentum, diff,
   assert.match(res.spoken, /Left waiting from this sitting: "Payment retries and dunning"/)
   assert.match(res.spoken, /There is 1 more waiting\./, 'the close offers what is left after this sitting')
   assert.match(res.spoken, /Sitting saved at \d{4}-\d{2}-\d{2}T/)
-  assert.match(res.spoken, /Ritual complete: Queue walkthrough\./)
+  assert.match(res.spoken, /Ritual complete: Review pass\./)
   assert.equal(res.state.ritual.completed, true)
   assert.ok(o.ctx.walkthroughCheckedAt, 'checkedAt is stored for the next sitting')
   assert.equal(res.offers.length, 0, 'no next-item offer after the close')
@@ -409,7 +409,7 @@ test('queue walkthrough: stop the ritual and reset still work through the determ
   await o.handle('Yes', { modality: 'text' })
   let res = await o.handle('Stop the ritual', { modality: 'text' })
   assert.equal(res.intent, 'stop_ritual')
-  assert.match(res.spoken, /Stopped the Queue walkthrough ritual\./)
+  assert.match(res.spoken, /Stopped the Review pass ritual\./)
   assert.equal(o.ctx.ritual, null)
   // Cancel while a read-back is pending records nothing.
   await o.handle('Start the queue walkthrough', { modality: 'text' })

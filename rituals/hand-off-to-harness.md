@@ -1,8 +1,8 @@
 ---
 id: hand-off-to-harness
-title: Hand off to the harness
-role: Beginner
-description: Give a task from the plan to Claude Code after a read-back and your explicit yes
+title: Hand off to Claude Code
+role: A beginner
+description: Give the plan to Claude Code and follow it
 allowedTools: list_sessions, get_session, start_session, resume_session
 ---
 

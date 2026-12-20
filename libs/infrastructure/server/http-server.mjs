@@ -36,12 +36,13 @@ import { acceptHumanizedSpeech, validateInferredRoute } from '../inference/polic
 import { SettingsStore } from '../config/settings-store.mjs'
 import { KOKORO_VOICES, SPEED_DEFAULT, SPEED_MAX, SPEED_MIN, SUPPORTED_LANGUAGES, VALID_VOICE_IDS, voiceLabel } from '../config/voice-options.mjs'
 import { normalizeAccountUrl, testAccountConnection } from './account.mjs'
-import { buildGreeting } from './greeting.mjs'
+import { buildGreeting, buildSessionGreeting } from './greeting.mjs'
 import { loadRitualsFromDir } from '../rituals.mjs'
 import { createLearnedRitualStore, learnedRitualsDir } from '../learned-rituals.mjs'
 import { openDatabase, importLegacyConfig, recordDecision, startRitualRun, updateRitualRun, getRitualRun, upsertProject, listProjects, setActiveProject, getActiveProject, listForemanEvents, createMemoryStore, createSessionSearch, decisionSearchText, MEMORY_CAPS, MEMORY_SCOPES, createForemanStore, createMemoryForemanStore } from '../db/index.mjs'
 import { ConnectorRegistry, createCodePlansRegistryConnector, createClaudeCodeHarnessConnector, createGitHubCodeHostConnector, createClaudeRunner, createTranscriptAdapter } from '../connectors/index.mjs'
 import { annotateQueueRows, buildDesk, buildHistory, createRunningLabels, defaultSectionLabel } from './desk.mjs'
+import { effortMinutes, plainSectionLabel } from '../plain.mjs'
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -93,6 +94,39 @@ async function readBody(req) {
   }
 }
 
+function walkthroughState(walk) {
+  if (!walk) return null
+  const agenda = walk.agenda || []
+  const outcomes = walk.outcomes || []
+  const done = new Set(outcomes.map((o) => o.index))
+  const from = walk.phase === 'closed' ? agenda.length : Math.max(0, Number(walk.cursor) || 0)
+  let remainingMin = 0
+  for (let i = from; i < agenda.length; i++) if (!done.has(i)) remainingMin += effortMinutes(agenda[i].effort)
+  return {
+    phase: walk.phase,
+    cursor: walk.cursor,
+    total: agenda.length,
+    outcomes: outcomes.length,
+    checkedAt: walk.checkedAt || null,
+    remainingMin,
+    agenda: agenda.map((a, i) => ({
+      key: a.key,
+      title: a.title,
+      section: a.section,
+      sectionLabel: defaultSectionLabel(a.section) === a.section ? plainSectionLabel(a.section) : defaultSectionLabel(a.section),
+      subjectType: a.subjectType,
+      subjectId: a.subjectId,
+      version: a.version ?? null,
+      canDecide: Boolean(a.canDecide || a.canRatify),
+      running: Boolean(a.running),
+      line: a.line || null,
+      effort: a.effort ?? null,
+      index: i,
+    })),
+    results: outcomes.map((o) => ({ index: o.index, key: o.key, title: o.title, outcome: o.outcome, detail: o.detail || null })),
+  }
+}
+
 export function orchestratorState(orchestrator) {
   const ctx = orchestrator.ctx
   return {
@@ -123,6 +157,7 @@ export function orchestratorState(orchestrator) {
           steps: ctx.ritual.steps.map((st, i) => ({ id: st.id, title: st.title, status: ctx.ritual.completed || i < ctx.ritual.stepIndex ? 'done' : i === ctx.ritual.stepIndex ? 'now' : 'todo' })),
         }
       : null,
+    walkthrough: walkthroughState(ctx.ritual?.walk),
   }
 }
 
@@ -931,10 +966,46 @@ export function createAppServer({
           }
         }
       }
+      // Open the user's product/project so the breadcrumb never stays "No
+      // project open" after CodePlans connects (best effort: a tool error
+      // leaves the session usable).
+      try {
+        const rawProducts = await client.callTool('list_products', {})
+        const products = Array.isArray(rawProducts) ? rawProducts : rawProducts?.products || []
+        const first = products.find((p) => p && (p.id || p.slug)) || null
+        if (first && !orchestrator.ctx.activeProduct) {
+          orchestrator.ctx.activeProduct = { id: first.id || null, name: first.name || first.slug || 'Product', slug: first.slug || null, description: first.description || null }
+          if (database && !getActiveProject(database.db)) {
+            const project = upsertProject(database.db, { name: first.name || first.slug || 'Project', repoPath: '', active: true, registryProductId: first.id || undefined })
+            setActiveProject(database.db, project.id)
+            orchestrator.ctx.projectId = project.id
+          }
+        }
+      } catch {
+        /* opening the product is best effort */
+      }
+      // Beat 1: part-of-day hello + one sentence on the situation + the
+      // "Since you last looked" card, built from the same desk snapshot.
+      let greeting = { speech: buildGreeting({ name: user.name, timeZone: typeof body.timeZone === 'string' ? body.timeZone : null }), card: null }
+      try {
+        const redacted = store.redacted()
+        const desk = await buildDesk({
+          session,
+          database,
+          store,
+          configured: DEMO_MODE || Boolean(redacted.configured),
+          voiceUrl: VOICE_HTTP_URL,
+          sectionLabel: sectionLabel || defaultSectionLabel,
+        })
+        greeting = buildSessionGreeting({ name: user.name, timeZone: typeof body.timeZone === 'string' ? body.timeZone : null, desk })
+      } catch {
+        /* keep the plain greeting when the desk can't be built */
+      }
       return sendJson(res, 200, {
         sessionId,
         user,
-        greeting: buildGreeting({ name: user.name, timeZone: typeof body.timeZone === 'string' ? body.timeZone : null }),
+        greeting: greeting.speech,
+        greetingCard: greeting.card,
         state: orchestratorState(orchestrator),
       })
     }

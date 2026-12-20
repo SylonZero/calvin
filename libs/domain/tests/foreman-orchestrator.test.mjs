@@ -267,7 +267,7 @@ test('scheduled morning triage offer runs the morning triage ritual on "yes"', a
   o.presentForemanOffer(event)
   const res = await o.handle('Yes')
   assert.equal(res.intent, 'start_ritual')
-  assert.match(res.speech, /Starting Morning triage/)
+  assert.match(res.speech, /Starting Morning check-in/)
   assert.ok(o.ctx.ritual)
   assert.equal(o.ctx.ritual.id, 'morning-triage')
 })

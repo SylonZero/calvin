@@ -145,6 +145,13 @@ test('/api/desk returns the queue with plain labels and running flags, sessions,
   assert.equal(d.queue.rows.find((r) => r.subjectId === 's3').sectionLabel, 'Asked by someone')
   assert.deepEqual(d.queue.sections.map((s) => s.label), ['Needs your decision', 'Changed since you approved', 'Asked by someone'])
   assert.equal(d.queue.total, 3)
+  // Item 6: one plain line per row from the data — never the raw CodePlans headline.
+  assert.equal(blocking.line, "Can't go live until you decide")
+  assert.equal(d.queue.rows.find((r) => r.subjectId === 's2').line, 'Changed since you approved it')
+  assert.equal(d.queue.rows.find((r) => r.subjectId === 's3').line, 'Waiting for your review')
+  for (const row of d.queue.rows) {
+    assert.equal(/headline|request review|ratify|last required reviewer/i.test(row.line), false, `plain line for ${row.title}: ${row.line}`)
+  }
 
   // Story fix 2: the code plan Claude Code is still building is marked running; others are not.
   assert.equal(blocking.running, true)
@@ -188,13 +195,18 @@ test('story fix 2 end to end: the review pass refuses to approve a subject Claud
   const sessionId = await startSession(base)
   const turn = (text) => jsonReq(`${base}/api/turn`, 'POST', { sessionId, modality: 'text', text })
 
+  // Starting a review pass goes straight to item 1 with the item in focus.
   const start = await turn('Start a review pass')
   assert.equal(start.data.intent, 'start_ritual')
   assert.equal(start.data.state.ritual.id, 'queue-walkthrough')
-  const open = await turn('Yes')
-  assert.equal(open.data.intent, 'walkthrough_next')
-  assert.equal(open.data.state.focus.title, 'Fix invoice PDF totals')
-  assert.equal(open.data.state.focus.running, true, 'the agenda row is marked running from the harness session')
+  assert.equal(start.data.state.walkthrough.phase, 'item')
+  assert.equal(start.data.state.focus.title, 'Fix invoice PDF totals')
+  assert.equal(start.data.state.focus.running, true, 'the agenda row is marked running from the harness session')
+  assert.equal(start.data.card.type, 'review_item')
+  assert.equal(start.data.card.index, 0)
+  assert.equal(start.data.card.total, 3, 'the suggested pass covers the three queued items')
+  assert.equal(start.data.card.running, true)
+  assert.deepEqual(start.data.card.why, ['Claude Code is already working on it'])
 
   const approve = await turn('Approve it')
   assert.equal(approve.data.pending, false, 'no read-back is staged for a running subject')

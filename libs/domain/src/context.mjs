@@ -4,6 +4,9 @@
  * one"), the review subject in focus, and any pending confirmation.
  */
 
+import { remainingMinutes } from './walkthrough.mjs'
+import { plainSectionLabel } from '../../infrastructure/plain.mjs'
+
 const DEFAULT_CONFIRMATION_TTL_MS = 120_000
 const DEFAULT_OFFER_TTL_MS = 120_000
 
@@ -148,6 +151,22 @@ export function contextSummary(ctx) {
           total: (ctx.ritual.walk.agenda || []).length,
           outcomes: (ctx.ritual.walk.outcomes || []).length,
           checkedAt: ctx.ritual.walk.checkedAt || null,
+          remainingMin: remainingMinutes(ctx.ritual.walk),
+          agenda: (ctx.ritual.walk.agenda || []).map((a, i) => ({
+            key: a.key,
+            title: a.title,
+            section: a.section,
+            sectionLabel: plainSectionLabel(a.section),
+            subjectType: a.subjectType,
+            subjectId: a.subjectId,
+            version: a.version ?? null,
+            canDecide: Boolean(a.canDecide || a.canRatify),
+            running: Boolean(a.running),
+            line: a.line || null,
+            effort: a.effort ?? null,
+            index: i,
+          })),
+          results: (ctx.ritual.walk.outcomes || []).map((o) => ({ index: o.index, key: o.key, title: o.title, outcome: o.outcome, detail: o.detail || null })),
         }
       : null,
     pendingOffer: ctx.pendingOffer

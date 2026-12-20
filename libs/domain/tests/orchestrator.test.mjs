@@ -625,7 +625,7 @@ test('harness status reads Claude Code sessions from the harness connector and d
   const bare = new Orchestrator({ client: makeClient(), user: USER })
   const none = await bare.handle('What is Claude Code doing?')
   assert.equal(none.intent, 'harness_status')
-  assert.match(none.spoken, /No coding harness is connected yet/)
+  assert.match(none.spoken, /Claude Code is not connected yet/)
 })
 
 test('lenses and pattern cards: attributed lens critique and suggest-only pattern cards', async () => {
@@ -635,7 +635,8 @@ test('lenses and pattern cards: attributed lens critique and suggest-only patter
   assert.equal(lens.intent, 'lens_critique')
   assert.match(lens.spoken, /Kent Beck's lens \(Kent Beck, https:\/\/github\.com\/KentBeck\/BPlusTree3\)/)
   assert.match(lens.spoken, /simplest thing that could possibly work/)
-  assert.match(lens.card.kindLabel, /Lens · Kent Beck's lens/)
+  assert.equal(lens.card, null, 'no generic card for a lens critique')
+  assert.match(lens.detail, /Kent Beck's lens/)
 
   const unknown = await o.handle("Look at this through nobody's lens")
   assert.equal(unknown.intent, 'lens_critique')
@@ -644,8 +645,8 @@ test('lenses and pattern cards: attributed lens critique and suggest-only patter
   const patterns = await o.handle('What patterns fit this?')
   assert.equal(patterns.intent, 'suggest_patterns')
   assert.match(patterns.spoken, /I only suggest/)
-  assert.equal(patterns.card.type, 'generic')
-  assert.match(patterns.card.body, /Source:/)
+  assert.equal(patterns.card, null, 'no generic card for pattern suggestions')
+  assert.match(patterns.detail, /Source:/)
 })
 
 test('wording: help text and review summaries never use CodePlans queue terms; new phrases route and old ones stay synonyms', async () => {

@@ -5,6 +5,7 @@
  */
 
 import { effectiveLens } from '../context.mjs'
+import { plainRowLine } from '../../../infrastructure/plain.mjs'
 
 /**
  * Plain-language labels for the review sections (the redesign mockup's wording).
@@ -16,7 +17,7 @@ export const SECTION_LABELS = Object.freeze({
   look_again: 'Changed since you approved',
   catch_up: 'New since you last looked',
   requested: 'Asked by someone',
-  unrequested: 'Not yet asked',
+  unrequested: 'No review yet',
   optional: 'Optional',
 })
 
@@ -140,7 +141,7 @@ export function summarizeWork(ctx, work, { all = false } = {}) {
       kindLabel: 'Your desk',
       title: `${needs.length} thing${needs.length === 1 ? '' : 's'} need you`,
       meta: `${inFlightGroups.length} plan${inFlightGroups.length === 1 ? '' : 's'} in flight · ${scope}`,
-      rows: needs.slice(0, 8).map((n) => ({ section: n.section || n.kind || '', sectionLabel: lensLabel(n.section || n.verb || ''), title: n.title, meta: n.detail || n.reason || '', why: n.headline || n.reason || '' })),
+      rows: needs.slice(0, 8).map((n) => ({ section: n.section || n.kind || '', sectionLabel: lensLabel(n.section || n.verb || ''), title: n.title, meta: n.detail || n.reason || '', line: n.subjectType ? plainRowLine(n) : n.headline || n.reason || '', why: n.subjectType ? plainRowLine(n) : n.headline || n.reason || '' })),
     },
     speech,
     detail: lines.join('\n'),
@@ -179,7 +180,7 @@ export async function needsYou(ctx, deps) {
   })
   const more = items.length > 5 ? ` And ${items.length - 5} more.` : ''
   return {
-    card: { type: 'queue', kindLabel: 'Needs you', title: `${items.length} thing${items.length === 1 ? '' : 's'} need you`, meta: 'Ranked by what is holding other people up', rows: items.slice(0, 8).map((n) => ({ section: n.section || n.kind || '', sectionLabel: lensLabel(n.section || n.verb || ''), title: n.title, meta: n.detail || n.reason || '', why: n.headline || n.reason || '' })) },
+    card: { type: 'queue', kindLabel: 'Needs you', title: `${items.length} thing${items.length === 1 ? '' : 's'} need you`, meta: 'Ranked by what is holding other people up', rows: items.slice(0, 8).map((n) => ({ section: n.section || n.kind || '', sectionLabel: lensLabel(n.section || n.verb || ''), title: n.title, meta: n.detail || n.reason || '', line: n.subjectType ? plainRowLine(n) : n.headline || n.reason || '', why: n.subjectType ? plainRowLine(n) : n.headline || n.reason || '' })) },
     speech: `${items.length} thing${items.length === 1 ? '' : 's'} need${items.length === 1 ? 's' : ''} you. ${spoken.join(' ')}${more} Say "tell me about the first one" to dig in.`,
     detail: items.map((n, i) => `${i + 1}. ${n.verb}: ${n.title}\n   ${n.detail || ''}\n   reason: ${n.reason}${n.section ? ` · section: ${n.section} · rank ${n.rank}` : ''}${n.productName ? ` · ${n.productName}` : ''}`).join('\n'),
   }

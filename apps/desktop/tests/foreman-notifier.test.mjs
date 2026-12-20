@@ -25,10 +25,10 @@ test('notifies once per pending foreman event while the window is unfocused', as
 
   // A different event notifies.
   pending.id = 'e2'
-  pending.question = 'Morning triage is due — want to run it?'
+  pending.question = 'Morning check-in is due — want to run it?'
   assert.equal((await notifier.poll()).id, 'e2')
   assert.equal(shown.length, 2)
-  assert.equal(shown[1].body, 'Morning triage is due — want to run it?')
+  assert.equal(shown[1].body, 'Morning check-in is due — want to run it?')
 
   // Focused window: no OS notification.
   focused = true

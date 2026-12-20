@@ -6,6 +6,7 @@
 
 import { createPendingConfirmation, clearPending, pendingIsExpired } from '../context.mjs'
 import { lensLabel, sectionSpeechLabel } from './my-work.mjs'
+import { plainRowLine } from '../../../infrastructure/plain.mjs'
 
 const SUBJECT_LABEL = { spec: 'spec', code_plan: 'code plan' }
 
@@ -52,7 +53,7 @@ export async function reviewQueue(ctx, { callTool }, { all = false } = {}) {
       kindLabel: 'To review',
       title: `${summary.total} thing${summary.total === 1 ? '' : 's'} need you`,
       meta: `${scope} · suggested pass ${pass || '—'}`,
-      rows: next.slice(0, 8).map((n) => ({ section: n.section, sectionLabel: lensLabel(n.section), title: n.title, meta: `${SUBJECT_LABEL[n.subjectType] || n.subjectType} · v${n.version}`, why: n.headline || (n.why || []).join(', '), verb: n.verb, effort: n.effort })),
+      rows: next.slice(0, 8).map((n) => ({ section: n.section, sectionLabel: lensLabel(n.section), title: n.title, meta: `${SUBJECT_LABEL[n.subjectType] || n.subjectType} · v${n.version}`, line: plainRowLine(n), why: plainRowLine(n), verb: n.verb, effort: n.effort })),
     },
     speech: `What's waiting for review has ${summary.total} item${summary.total === 1 ? '' : 's'} ${scope}: ${sectionsSpeech}. Suggested pass: ${pass}. Start here: ${nextSpeech}. Say "what needs my decision", "what changed since I approved", or "tell me about the first one".`,
     detail: [
@@ -81,7 +82,7 @@ export async function reviewSection(ctx, { callTool }, { section }) {
     }
   }
   const spoken = items.map((it, i) => {
-    if (it.headline) return `${i + 1}. ${it.headline}`
+    if (it.headline) return `${i + 1}. ${it.title}: ${plainRowLine(it).toLowerCase()}.`
     const why = it.why?.length ? `, because ${it.why.slice(0, 3).join(', ')}` : ''
     const decide = it.canDecide ? ' You can decide this one.' : it.canRatify ? ' You can ratify this one.' : ''
     return `${i + 1}. ${it.title}, a ${SUBJECT_LABEL[it.subjectType] || it.subjectType} at version ${it.version}${it.versionsBehind ? `, and you are behind by ${it.versionsBehind} version${it.versionsBehind === 1 ? '' : 's'}` : ''}${it.waitingOn?.length ? `, waiting on ${it.waitingOn.join(', ')}` : ''}${why}.${decide}`
@@ -92,7 +93,7 @@ export async function reviewSection(ctx, { callTool }, { section }) {
       kindLabel: lensLabel(section),
       title: `${res.total ?? items.length} item${(res.total ?? items.length) === 1 ? '' : 's'} · ${lensLabel(section)}`,
       meta: scope,
-      rows: items.slice(0, 8).map((it) => ({ section: it.section || section, sectionLabel: lensLabel(it.section || section), title: it.title, meta: `${SUBJECT_LABEL[it.subjectType] || it.subjectType} · v${it.version}`, why: it.headline || (it.why || []).join(', '), verb: it.verb, effort: it.effort })),
+      rows: items.slice(0, 8).map((it) => ({ section: it.section || section, sectionLabel: lensLabel(it.section || section), title: it.title, meta: `${SUBJECT_LABEL[it.subjectType] || it.subjectType} · v${it.version}`, line: plainRowLine({ ...it, section: it.section || section }), why: plainRowLine({ ...it, section: it.section || section }), verb: it.verb, effort: it.effort })),
     },
     speech: `${res.total ?? items.length} item${(res.total ?? items.length) === 1 ? '' : 's'} under "${lensLabel(section)}" ${scope}. ${spoken.join(' ')}${(res.total ?? items.length) > items.length ? ` And ${(res.total ?? items.length) - items.length} more.` : ''} Say "tell me about the first one".`,
     detail: items.map((it) => `  ${it.rank}. ${it.title} — ${it.verb} · ${SUBJECT_LABEL[it.subjectType] || it.subjectType} v${it.version} · ${lensLabel(it.section || section)} · effort ${it.effort || '—'}${it.why?.length ? '\n      why: ' + it.why.join(', ') : ''}${it.canDecide ? '\n      can decide' : ''}${it.canRatify ? ' · can ratify' : ''}`).join('\n'),
@@ -300,6 +301,7 @@ export async function readSubject(ctx, { callTool }, { subject, item = {} }) {
   }
 
   let bodySummary
+  let tasksSummary = ''
   let detailBody
   if (subjectType === 'spec') {
     bodySummary = markdownToPlain(subjectData.body, 260)
@@ -308,6 +310,7 @@ export async function readSubject(ctx, { callTool }, { subject, item = {} }) {
     const tasks = subjectData.tasks || []
     const done = tasks.filter((t) => t.status === 'done').length
     bodySummary = `${subjectData.description || 'No description.'} ${tasks.length} tasks, ${done} done.`
+    tasksSummary = `${tasks.length} task${tasks.length === 1 ? '' : 's'}, ${done} done.`
     detailBody = `Code plan: ${title} · ${subjectData.type || 'plan'} · status ${subjectData.status} · revision ${version}${productName ? ' · ' + productName : ''}\n\n${subjectData.description || ''}\n\nTasks:\n${tasks.map((t) => `  - [${t.status}] ${t.title}`).join('\n')}`
   }
 
@@ -321,14 +324,25 @@ export async function readSubject(ctx, { callTool }, { subject, item = {} }) {
       ? 'You can ratify this one if it was approved elsewhere, or request a review.'
       : 'You are not a reviewer on this one.'
 
+  const card =
+    subjectType === 'code_plan'
+      ? {
+          type: 'plan',
+          kindLabel: `Code plan${productName ? ' · ' + productName : ''}`,
+          title,
+          meta: `revision ${version} · ${subjectData.status || '—'}${canDecide ? ' · you can decide' : canRatify ? ' · you can ratify' : ''}`,
+          summary: `${subjectData.description || 'No description.'} ${tasksSummary}`,
+          tasks: (subjectData.tasks || []).map((t) => ({ title: t.title, status: t.status })),
+        }
+      : {
+          type: 'spec',
+          kindLabel: `${SUBJECT_LABEL[subjectType] || subjectType}${productName ? ' · ' + productName : ''}`,
+          title,
+          meta: `version ${version} · ${subjectData.status || '—'}${canDecide ? ' · you can decide' : canRatify ? ' · you can ratify' : ''}`,
+          body: bodySummary,
+        }
   return {
-    card: {
-      type: 'spec',
-      kindLabel: `${SUBJECT_LABEL[subjectType] || subjectType}${productName ? ' · ' + productName : ''}`,
-      title,
-      meta: `version ${version} · ${subjectData.status || '—'}${canDecide ? ' · you can decide' : canRatify ? ' · you can ratify' : ''}`,
-      body: bodySummary,
-    },
+    card,
     speech: `${title}, a ${SUBJECT_LABEL[subjectType]} at version ${version}${productName ? ' in ' + productName : ''}. ${why} ${request} ${bodySummary} ${verdict}`.replace(/\s+/g, ' ').trim(),
     detail: `${detailBody}\n\n—\nReview state: ${current?.state || 'none'}${reviewId ? ` · review ${reviewId}` : ''} · you can decide: ${canDecide} · can ratify: ${canRatify}${item.why?.length ? '\nWhy ranked: ' + item.why.join(', ') : ''}`,
     focus: ctx.focusReview,

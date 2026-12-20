@@ -1,7 +1,7 @@
 ---
 id: release-check
 title: Release check
-role: Eng manager
+role: Engineering manager
 description: What ships, what's unreviewed, and the approvals still waiting
 allowedTools: get_my_work, get_review_queue, get_review, get_spec, get_code_plan, diff_spec, approve_spec, decide_review
 ---

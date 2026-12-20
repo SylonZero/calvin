@@ -461,7 +461,7 @@ function scoreSitting(sitting) {
   pass(/Left waiting from this sitting: "Background sync battery budget", "Invoice PDF redesign", "Offline conflict resolution", "Engineering metrics dashboard"\./.test(close), 'close: the summary lists what is left')
   pass(/There is 1 more waiting\./.test(close), 'close: offers the N more waiting after the sitting')
   pass(/Sitting saved at \d{4}-\d{2}-\d{2}T/.test(close), 'close: checkedAt is stored')
-  pass(/Ritual complete: Queue walkthrough\./.test(close), 'close: the ritual is complete')
+  pass(/Ritual complete: Review pass\./.test(close), 'close: the ritual is complete')
   pass(o.ctx.ritual?.completed === true, 'close: ritual state is completed')
   pass(Boolean(o.ctx.walkthroughCheckedAt), 'close: the orchestrator keeps checkedAt for the next sitting')
 

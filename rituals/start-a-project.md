@@ -1,8 +1,8 @@
 ---
 id: start-a-project
 title: Start a project
-role: Beginner
-description: Register what you are building and set up its first product and assets in CodePlans
+role: A beginner
+description: Register what you are building and its first assets
 allowedTools: list_products, get_product, list_assets, get_asset, create_spec, create_code_plan, create_task, record_design_note
 ---
 

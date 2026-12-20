@@ -1,8 +1,8 @@
 ---
 id: record-a-design-note
 title: Record a design note
-role: Beginner
-description: Turn what changed into a design note on the asset — drafted, read back, and recorded only after your yes
+role: A beginner
+description: Turn what changed into a note on the record
 allowedTools: get_spec, get_code_plan, record_design_note, update_spec
 ---
 

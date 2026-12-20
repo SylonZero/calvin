@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { createInferenceProvider, describeInference } from '../inference/factory.mjs'
+import { friendlyModelLabel, friendlyModelWhere } from '../inference/cloud.mjs'
 import { BundledMlxProvider, BUNDLED_MLX_MODELS, DEFAULT_BUNDLED_MODEL } from '../inference/bundled-mlx.mjs'
 import { OpenAiCompatibleProvider, OPENAI_COMPATIBLE_PRESETS, cleanReply, parseRouteContent, providerLabel, resolveBaseUrl } from '../inference/openai-compatible.mjs'
 import { validateInferredRoute } from '../inference/policy.mjs'
@@ -162,6 +163,8 @@ test('describeInference returns public provider info', () => {
     baseUrl: 'http://localhost:11434/v1',
     timeoutMs: 20000,
     label: 'Ollama',
+    modelLabel: 'Llama3',
+    where: 'on this Mac',
     locality: 'local',
     defaultTier: 'routed',
     tier: 'routed',
@@ -450,4 +453,23 @@ test('anthropic provider: parallel tool calls come back as one user message with
   assert.deepEqual(msgs[2].content.map((b) => [b.type, b.tool_use_id, Boolean(b.is_error)]), [['tool_result', 'tu1', false], ['tool_result', 'tu2', true]])
   assert.equal(msgs[2].content[0].is_error, undefined)
   assert.equal(msgs[2].content[1].content, '{"error":"not allowed in this ritual"}')
+})
+
+test('friendly model labels for the model chip (preset names, no raw ids)', () => {
+  assert.equal(friendlyModelLabel('mlx-community/gemma-4-12B-it-OptiQ-4bit'), 'Gemma 4 12B')
+  assert.equal(friendlyModelLabel('mlx-community/Qwen2.5-3B-Instruct-4bit'), 'Qwen2.5 3B Instruct')
+  assert.equal(friendlyModelLabel('accounts/fireworks/models/kimi-k3p1-pro'), 'Kimi K3.1 Pro')
+  assert.equal(friendlyModelLabel('kimi-k3p1-pro'), 'Kimi K3.1 Pro')
+  assert.equal(friendlyModelLabel('claude-sonnet-5-5'), 'Claude Sonnet 5.5')
+  assert.equal(friendlyModelLabel('auto'), 'Nexus Auto')
+  assert.equal(friendlyModelWhere({ provider: 'bundled-mlx' }), 'on this Mac')
+  assert.equal(friendlyModelWhere({ provider: 'nexus' }), 'Fireworks')
+  assert.equal(friendlyModelWhere({ provider: 'fireworks' }), 'Fireworks')
+  assert.equal(friendlyModelWhere({ provider: 'anthropic' }), 'Anthropic')
+  const gemma = describeInference({ enabled: true, provider: 'bundled-mlx', model: 'mlx-community/gemma-4-12B-it-OptiQ-4bit' })
+  assert.equal(gemma.modelLabel, 'Gemma 4 12B')
+  assert.equal(gemma.where, 'on this Mac')
+  const nexus = describeInference({ enabled: true, provider: 'nexus', model: 'auto' })
+  assert.equal(nexus.modelLabel, 'Nexus Auto')
+  assert.equal(nexus.where, 'Fireworks')
 })

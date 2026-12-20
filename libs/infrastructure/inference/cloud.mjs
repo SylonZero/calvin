@@ -49,6 +49,62 @@ export const CLOUD_MODELS = {
   ],
 }
 
+/** Friendly display names for local (bundled MLX) model ids. */
+export const LOCAL_MODEL_LABELS = {
+  'mlx-community/Qwen2.5-3B-Instruct-4bit': 'Qwen2.5 3B Instruct',
+  'mlx-community/Qwen2.5-7B-Instruct-4bit': 'Qwen2.5 7B Instruct',
+  'mlx-community/gemma-2-9b-it-4bit': 'Gemma 2 9B Instruct',
+  'mlx-community/gemma-4-12B-it-OptiQ-4bit': 'Gemma 4 12B',
+  'mlx-community/gemma-4-e2b-it-4bit': 'Gemma 4 E2B',
+}
+
+/**
+ * Friendly label for a model id: the preset name when known, else a cleaned
+ * slug. Used by /api/config and the UI's model chip ("Gemma 4 12B · on this
+ * Mac", "Kimi K3.1 Pro · Fireworks"). Never returns a raw "accounts/..." path.
+ */
+export function friendlyModelLabel(model) {
+  const id = String(model || '').trim()
+  if (!id) return ''
+  if (LOCAL_MODEL_LABELS[id]) return LOCAL_MODEL_LABELS[id]
+  for (const list of Object.values(CLOUD_MODELS)) {
+    const hit = list.find((m) => m.id === id)
+    if (hit) return hit.label
+  }
+  // A bare serving-model slug from Nexus auto (e.g. "kimi-k3p1-pro",
+  // "deepseek-v4p1-flash-1214-ultrafast").
+  const bare = {
+    'deepseek-v4p1-flash-1214': 'DeepSeek V4.1 Flash 1214',
+    'deepseek-v4p1-flash-1214-ultrafast': 'DeepSeek V4.1 Flash 1214 — Ultra-fast',
+    'deepseek-v4p1-flash-1017-ultrafast': 'DeepSeek V4.1 Flash 1017 — Ultra-fast',
+    'glm-5p3-flash': 'GLM 5.3 Flash',
+    'kimi-k3p1-pro': 'Kimi K3.1 Pro',
+    'glm-5p3': 'GLM 5.3',
+    'kimi-k3': 'Kimi K3',
+  }
+  if (bare[id]) return bare[id]
+  const full = `accounts/fireworks/models/${id}`
+  for (const list of Object.values(CLOUD_MODELS)) {
+    const hit = list.find((m) => m.id === id || m.id === full)
+    if (hit) return hit.label
+  }
+  const slug = id.split('/').pop() || id
+  return slug
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b(\d+)b\b/gi, '$1B')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim()
+}
+
+/** Where the model runs, in plain words for the chip. */
+export function friendlyModelWhere({ provider = 'bundled-mlx' } = {}) {
+  if (provider === 'anthropic') return 'Anthropic'
+  if (provider === 'openai') return 'OpenAI'
+  if (provider === 'fireworks' || provider === 'nexus') return 'Fireworks'
+  if (provider === 'openai-compatible') return 'on this Mac'
+  return 'on this Mac'
+}
+
 export const CLOUD_DEFAULT_MODELS = {
   anthropic: 'claude-sonnet-5-5',
   openai: 'gpt-5.2',

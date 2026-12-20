@@ -261,7 +261,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     { id: 'project', title: 'What are you building?' },
     { id: 'welcome', title: 'Code spec registry' },
     { id: 'inference', title: 'Model' },
-    { id: 'harness', title: 'Coding harness' },
+    { id: 'harness', title: 'Claude Code' },
     { id: 'voice', title: 'Voice (optional)' },
     { id: 'done', title: 'You are all set' },
   ]
@@ -281,7 +281,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
 
     if (step.id === 'project') {
       body.innerHTML = `
-        <p class="summary">Tell Calvin what you are building and where the code lives. It keeps this project's registry product, code host and harness sessions together.</p>
+        <p class="summary">Tell Calvin what you are building and where the code lives. It keeps this project's registry product, code host and Claude Code sessions together.</p>
         <label for="wizProjectName">Project name
           <input id="wizProjectName" type="text" autocomplete="off" placeholder="e.g. My first app" value="${esc(wizardProject.name)}" />
         </label>
@@ -387,13 +387,13 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
       foot.querySelector('#wizNext').addEventListener('click', () => { wizardIndex++; renderWizard() })
     } else if (step.id === 'harness') {
       body.innerHTML = `
-        <p class="summary">Calvin can hand tasks to a coding harness and explain what it did. Checking for Claude Code…</p>
+        <p class="summary">Calvin can hand tasks to Claude Code and explain what it did. Checking for Claude Code…</p>
         <p class="hint" id="wizHarnessResult">…</p>`
       const resultEl = body.querySelector('#wizHarnessResult')
       api('/api/harness/detect').then((res) => {
         resultEl.textContent = res.detail || (res.available ? 'Claude Code is available' : 'Claude Code was not found')
       }).catch((err) => {
-        resultEl.textContent = `Could not check for a harness: ${err.message}`
+        resultEl.textContent = `Could not check for Claude Code: ${err.message}`
       })
       foot.innerHTML = `
         <button class="btn" id="wizBack">Back</button>
@@ -463,7 +463,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     { id: 'mlx-community/Qwen2.5-3B-Instruct-4bit', label: 'Qwen2.5 3B Instruct (4-bit) — default' },
     { id: 'mlx-community/Qwen2.5-7B-Instruct-4bit', label: 'Qwen2.5 7B Instruct (4-bit)' },
     { id: 'mlx-community/gemma-2-9b-it-4bit', label: 'Gemma 2 9B Instruct (4-bit)' },
-    { id: 'mlx-community/gemma-4-12B-it-OptiQ-4bit', label: 'Gemma 4 12B Instruct (4-bit) — recommended for the harness' },
+    { id: 'mlx-community/gemma-4-12B-it-OptiQ-4bit', label: 'Gemma 4 12B Instruct (4-bit) — recommended for Claude Code' },
     { id: 'mlx-community/gemma-4-e2b-it-4bit', label: 'Gemma 4 E2B Instruct (4-bit) — fast, low memory' },
   ]
   const INFERENCE_CHOICES = [
@@ -933,12 +933,9 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     closeSettings,
     openWizard,
     closeWizard,
+    // First run uses the in-conversation setup card (no modal over it); the
+    // wizard stays available from Settings.
     async maybeAutoWizard() {
-      const s = await refresh()
-      if (s && s.needsSetup) {
-        await openWizard()
-        return true
-      }
       return false
     },
     getSettings: () => settings,
