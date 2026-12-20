@@ -110,3 +110,20 @@ test('write tools appear only with an author-scoped write client and never inclu
   assert.equal(voiceCalls.length, 0, 'writes do not go through the voice endpoint')
   assert.match(author.status().detail, /writes via/)
 })
+
+test('codeplans registry tools carry input schemas so the model calls them with the right arguments', async () => {
+  const client = { async callTool() { return { ok: true } } }
+  const connector = createCodePlansRegistryConnector({ client })
+  const tool = (name) => connector.tools.find((t) => t.name === name)
+  // The live model guessed wrong without these: diff_spec takes { id }, list_comments takes { subjectType, subjectId }.
+  assert.deepEqual(tool('diff_spec').inputSchema.required, ['id'])
+  assert.deepEqual(tool('list_comments').inputSchema.required, ['subjectType', 'subjectId'])
+  assert.deepEqual(tool('decide_review').inputSchema.properties.decision.enum, ['approved', 'changes_requested', 'commented'])
+  assert.deepEqual(tool('decide_review').inputSchema.required, ['reviewId', 'decision', 'expectedVersion'])
+  assert.deepEqual(tool('defer_review_item').inputSchema.required, ['reviewId'])
+  assert.deepEqual(tool('get_spec_outline').inputSchema.required, ['id'])
+  assert.equal(tool('get_review_queue').inputSchema.properties.section.enum.includes('look_again'), true)
+  for (const name of ['get_my_work', 'get_review', 'get_spec', 'get_spec_section', 'get_code_plan', 'get_review_queue', 'add_comment', 'approve_spec', 'search', 'list_notifications']) {
+    assert.equal(tool(name).inputSchema?.type, 'object', `${name} has an object schema`)
+  }
+})

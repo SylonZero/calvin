@@ -54,16 +54,15 @@ export function normalizeAgendaRow(row) {
   }
 }
 
+/** About one sitting's worth of items (CodePlans' suggestedPass is the top 12 by rank). */
+export const SITTING_SIZE = 12
+
 /**
- * Build the ranked agenda: the suggestedPass order first (count per section,
- * rows already in rank order), then anything left in section order.
+ * Build the agenda for one sitting: the server's suggestedPass (count per
+ * section, rows already in rank order) — the top of the queue, not the whole
+ * queue. Without a suggestedPass, take one sitting's worth in section order.
  */
 export function buildAgenda({ summary, rowsBySection = {} }) {
-  const sections = Array.isArray(summary?.sections) ? summary.sections : []
-  const pass =
-    Array.isArray(summary?.suggestedPass) && summary.suggestedPass.length
-      ? summary.suggestedPass
-      : sections.filter((s) => s.count > 0).map((s) => ({ section: s.section, count: s.count }))
   const seen = new Set()
   const agenda = []
   const add = (row) => {
@@ -72,13 +71,20 @@ export function buildAgenda({ summary, rowsBySection = {} }) {
     seen.add(item.key)
     agenda.push(item)
   }
-  for (const p of pass) {
-    const rows = rowsBySection[p.section] || []
-    const take = Number.isFinite(p.count) ? p.count : rows.length
-    for (const r of rows.slice(0, take)) add(r)
+  const pass = Array.isArray(summary?.suggestedPass) && summary.suggestedPass.length ? summary.suggestedPass : null
+  if (pass) {
+    for (const p of pass) {
+      const rows = rowsBySection[p.section] || []
+      const take = Number.isFinite(p.count) ? p.count : rows.length
+      for (const r of rows.slice(0, take)) add(r)
+    }
+    return agenda
   }
   for (const s of AGENDA_SECTIONS) {
-    for (const r of rowsBySection[s] || []) add(r)
+    for (const r of rowsBySection[s] || []) {
+      if (agenda.length >= SITTING_SIZE) return agenda
+      add(r)
+    }
   }
   return agenda
 }
@@ -89,16 +95,25 @@ function listTitles(titles, max = 3) {
   return shown.join(', ')
 }
 
-/** Deterministic opening brief: counts, blocker, what changed, deferred back, suggested order. */
-export function composeBrief({ agenda, summary, myWork, lastCheckedAt = null }) {
+/**
+ * Deterministic opening brief: counts for the sitting, the blocker, what is
+ * new or changed since the last sitting, items still deferred (hidden), items
+ * that came back from a deferral, what is left after this sitting, and the
+ * suggested order.
+ */
+export function composeBrief({ agenda, summary, myWork, lastCheckedAt = null, queueRows = [] }) {
   const total = agenda.length
+  const queueTotal = Number(summary?.total ?? Math.max(total, queueRows.length))
   const counts = {}
-  for (const s of summary?.sections || []) if (s.count > 0) counts[s.section] = s.count
-  if (!Object.keys(counts).length) for (const it of agenda) counts[it.section] = (counts[it.section] || 0) + 1
+  for (const it of agenda) counts[it.section] = (counts[it.section] || 0) + 1
 
   const countParts = AGENDA_SECTIONS.filter((s) => counts[s]).map((s) => `${counts[s]} ${sectionLabel(s)}`)
   const lines = []
-  lines.push(`Your queue has ${total} item${total === 1 ? '' : 's'}${countParts.length ? `: ${countParts.join(', ')}` : ''}.`)
+  if (queueTotal > total) {
+    lines.push(`Your queue has ${queueTotal} item${queueTotal === 1 ? '' : 's'}; this sitting covers the top ${total}${countParts.length ? `: ${countParts.join(', ')}` : ''}.`)
+  } else {
+    lines.push(`Your queue has ${total} item${total === 1 ? '' : 's'}${countParts.length ? `: ${countParts.join(', ')}` : ''}.`)
+  }
 
   const blockers = agenda.filter((it) => it.section === 'blocking')
   if (blockers.length) lines.push(`Blocking others: ${listTitles(blockers.map((b) => b.title))}.`)
@@ -106,6 +121,7 @@ export function composeBrief({ agenda, summary, myWork, lastCheckedAt = null }) 
 
   const needs = Array.isArray(myWork?.needsYou) ? myWork.needsYou : []
   const changed = needs.filter((n) => n.isNew || n.isChanged)
+  const changedTitles = new Set(needs.filter((n) => n.isChanged).map((n) => n.title))
   if (!lastCheckedAt) {
     lines.push('This is your first sitting, so everything is new.')
   } else if (changed.length) {
@@ -115,9 +131,24 @@ export function composeBrief({ agenda, summary, myWork, lastCheckedAt = null }) 
     lines.push('Nothing is new since your last sitting.')
   }
 
+  // summary.deferred counts items STILL deferred (hidden from the queue), not
+  // items that came back. Items that came back show it on their row (why or
+  // headline mentions the deferral) or are marked changed in My Work.
   const deferredTotal = Number(summary?.deferred?.total || 0)
   if (deferredTotal > 0) {
-    lines.push(`${deferredTotal} deferred item${deferredTotal === 1 ? ' is' : 's are'} back in the queue${summary?.deferred?.blocking ? ' (one is blocking)' : ''}.`)
+    lines.push(`${deferredTotal} item${deferredTotal === 1 ? ' is' : 's are'} still deferred and hidden from this sitting${summary?.deferred?.blocking ? ' (one is blocking)' : ''}.`)
+  }
+  const cameBack = agenda.filter(
+    (it) => /deferr/i.test(it.headline) || (it.why || []).some((w) => /deferr/i.test(String(w))) || (changedTitles.has(it.title) && ['look_again', 'blocking'].includes(it.section)),
+  )
+  if (cameBack.length) lines.push(`Back after a deferral: ${listTitles(cameBack.map((it) => it.title))}.`)
+
+  // Items in the queue that this sitting leaves out (the suggestedPass is one sitting's worth).
+  const inAgenda = new Set(agenda.map((it) => it.key))
+  const leftOut = (Array.isArray(queueRows) ? queueRows : []).filter((r) => r?.subjectId && !inAgenda.has(r.key || `${r.subjectType === 'code_plan' ? 'code_plan' : 'spec'}:${r.subjectId}`))
+  if (leftOut.length) {
+    const names = leftOut.slice(0, 4).map((r) => `"${r.title}" (${sectionLabel(r.section)}${r.canDecide || r.canRatify ? '' : ', no decision'})`)
+    lines.push(`${leftOut.length} more in your queue after this sitting: ${names.join(', ')}${leftOut.length > 4 ? ` and ${leftOut.length - 4} more` : ''}.`)
   }
 
   if (total) {
@@ -130,10 +161,11 @@ export function composeBrief({ agenda, summary, myWork, lastCheckedAt = null }) 
   const speech = lines.join(' ')
   const detail = [
     ...agenda.map((it, i) => `${i + 1}. [${sectionLabel(it.section)}] ${it.title}${it.productName ? ` · ${it.productName}` : ''}${it.canDecide ? '' : ' · no decision'}`),
+    ...(leftOut.length ? ['', 'After this sitting:', ...leftOut.map((r) => `  [${sectionLabel(r.section)}] ${r.title}${r.canDecide || r.canRatify ? '' : ' · no decision'}`)] : []),
     '',
     `checkedAt: ${myWork?.checkedAt || '—'}`,
   ].join('\n')
-  return { speech, question, detail, counts, blockers, changed: changed.map((c) => c.title) }
+  return { speech, question, detail, counts, blockers, changed: changed.map((c) => c.title), cameBack: cameBack.map((it) => it.title), leftOut: leftOut.map((r) => r.title), queueTotal }
 }
 
 /** Deterministic brief for the current item: headline, what changed, comments, decision prompt. */
@@ -253,18 +285,25 @@ export function prepareWalkthroughProposal(walk, proposal, modality) {
     if (!item.canDecide && !item.canRatify) {
       return { refused: `You can't record a decision on "${item.title}" — it isn't yours to decide. You can comment, defer, or skip it.` }
     }
-    if (tool === 'approve_spec') {
+    // Plans have no approve_spec: an approval of a code plan is decide_review on its review.
+    if (tool === 'approve_spec' && item.subjectType === 'spec') {
       const note = args.note || args.items?.[0]?.note || null
       const shaped = { tool: 'approve_spec', args: { items: [{ specId: item.subjectId, expectedVersion: item.version, ...(note ? { note } : {}) }], channel }, title: proposal.title, capability: proposal.capability, meta: { ...meta, decision: 'approved', note } }
       return { proposal: shaped }
     }
-    const decision = ['approved', 'changes_requested', 'commented'].includes(args.decision) ? args.decision : 'approved'
+    // approve_spec on a code plan is an approval of the plan's review. Otherwise
+    // never default the decision: ask which one it is.
+    const decision = tool === 'approve_spec' ? 'approved' : args.decision
+    if (!['approved', 'changes_requested', 'commented'].includes(decision)) {
+      return { refused: `Which decision should I record on "${item.title}" — approve it, request changes, or comment?` }
+    }
     const note = args.note || null
     const shaped = { tool: 'decide_review', args: { reviewId: item.reviewId, decision, expectedVersion: item.version, channel, ...(note ? { note } : {}) }, title: proposal.title, capability: proposal.capability, meta: { ...meta, decision, note } }
     return { proposal: shaped }
   }
   if (tool === 'add_comment') {
     const body = String(args.body || '').trim()
+    if (!body) return { refused: `What should the comment on "${item.title}" say?` }
     const shaped = { tool: 'add_comment', args: { subjectType: item.subjectType, subjectId: item.subjectId, body, channel, ...(args.parentId ? { parentId: args.parentId } : {}) }, title: proposal.title, capability: proposal.capability, meta: { ...meta, decision: 'commented', note: body } }
     return { proposal: shaped }
   }
@@ -281,6 +320,13 @@ export function withChannel(proposal, modality) {
   const tool = String(proposal?.tool || '').replace(/^registry\./, '')
   if (!['decide_review', 'approve_spec', 'add_comment'].includes(tool)) return proposal
   return { ...proposal, args: { ...(proposal.args || {}), channel: (proposal.args || {}).channel || channelForModality(modality) } }
+}
+
+/** "until <date>", "until it changes", or both. */
+export function deferWhen({ until = null, untilChanged = false } = {}) {
+  if (until && untilChanged) return `until ${until} or when it changes, whichever comes first`
+  if (untilChanged) return 'until it changes'
+  return `until ${until}`
 }
 
 /** Deterministic read-back for a walkthrough write proposal (null for other tools). */
@@ -300,8 +346,7 @@ export function readbackForProposal(proposal) {
     return `Confirm: comment on "${item.title}" — ${where}${m.note ? ` with the note: "${m.note}"` : ''}. This records it through your API key and will be shown as agent-recorded. Say yes to confirm, or no to cancel.`
   }
   if (proposal.tool === 'defer_review_item') {
-    const when = m.untilChanged ? 'until it changes' : `until ${m.until}`
-    return `Confirm: defer "${item.title}" ${when}. Say yes to confirm, or no to cancel.`
+    return `Confirm: defer "${item.title}" ${deferWhen(m)}. Say yes to confirm, or no to cancel.`
   }
   return null
 }
@@ -323,7 +368,7 @@ export function outcomeFromConfirmation(pending) {
     }
   }
   if (pending.kind === 'review_deferral') {
-    return { outcome: 'deferred', detail: pending.until ? `until ${pending.until}` : 'until it changes', reviewId: pending.reviewId || null }
+    return { outcome: 'deferred', detail: deferWhen({ until: pending.until, untilChanged: pending.untilChanged }), reviewId: pending.reviewId || null }
   }
   if (pending.kind === 'write_proposal') {
     const p = pending.proposal || {}
@@ -336,7 +381,7 @@ export function outcomeFromConfirmation(pending) {
     }
     if (tool === 'approve_spec') return { outcome: 'decided', detail: 'approved', subjectId: a.items?.[0]?.specId || m.item?.subjectId || null }
     if (tool === 'add_comment') return { outcome: 'commented', detail: 'comment', subjectId: a.subjectId || m.item?.subjectId || null }
-    if (tool === 'defer_review_item') return { outcome: 'deferred', detail: a.until ? `until ${a.until}` : 'until it changes', reviewId: a.reviewId || m.item?.reviewId || null }
+    if (tool === 'defer_review_item') return { outcome: 'deferred', detail: deferWhen({ until: a.until, untilChanged: Boolean(a.untilChanged) }), reviewId: a.reviewId || m.item?.reviewId || null }
   }
   return null
 }
@@ -365,8 +410,10 @@ export function composeClose(walk) {
   const leftSkipped = by('skipped').map((o) => o.title)
   const remaining = [...new Set([...leftSkipped, ...left])]
   const leftLine = remaining.length ? `Left in your queue from this sitting: ${listTitles(remaining, 5)}.` : 'Nothing is left from this sitting.'
+  const more = Math.max(0, Number(walk?.queueTotal || 0) - (walk?.agenda || []).length)
+  const moreLine = more > 0 ? ` There ${more === 1 ? 'is' : 'are'} ${more} more in your queue.` : ''
   const saved = walk?.checkedAt ? ` Sitting saved at ${walk.checkedAt}.` : ''
-  return `That's the sitting. ${parts.join(' ')} ${leftLine}${saved}`
+  return `That's the sitting. ${parts.join(' ')} ${leftLine}${moreLine}${saved}`
 }
 
 /** A short recap for resuming the current item after an interruption. */

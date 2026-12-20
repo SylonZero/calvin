@@ -5,7 +5,9 @@
  * (guided), twelve queued items for Alex, with:
  *   - one blocking plan (P1, gated, Alex is the last required reviewer),
  *   - stale approvals whose content changed since Alex approved (S1, S2, F2),
- *   - an item deferred until changed whose subject has changed (S6 — back),
+ *   - an item deferred until changed whose subject has changed (S6 — back in the
+ *     queue), and one item still deferred and hidden (S7 — counted in
+ *     summary.deferred.total, which counts what is STILL deferred, not what came back),
  *   - a spec Alex never decided (S3 — diff falls back to an explicit version),
  *   - an @mention comment thread (S2),
  *   - a mix of items Alex can and cannot decide (S8 is Alex's own spec).
@@ -129,7 +131,7 @@ export function createSittingQueue() {
     },
     {
       subjectType: 'spec', subjectId: 's4', title: 'Invoice PDF redesign', product: 'Tally', section: 'requested', verb: 'Review',
-      reviewId: 'r-s4', version: 1, canDecide: true, lastApprovedVersion: null,
+      reviewId: 'r-s4', version: 1, canDecide: true, lastApprovedVersion: null, neverDecidedByMe: true,
       headline: 'Invoice PDF redesign spec needs your review.',
       why: ['requested', 'required'],
       sections: ['Summary', 'Layout', 'Totals and rounding', 'Accessibility'],
@@ -138,7 +140,7 @@ export function createSittingQueue() {
     },
     {
       subjectType: 'spec', subjectId: 's5', title: 'Webhook signing v2', product: 'Tally', section: 'requested', verb: 'Review',
-      reviewId: 'r-s5', version: 1, canDecide: true, lastApprovedVersion: null,
+      reviewId: 'r-s5', version: 1, canDecide: true, lastApprovedVersion: null, neverDecidedByMe: true,
       headline: 'Webhook signing v2 spec needs your review.',
       why: ['requested', 'required'],
       sections: ['Summary', 'Signature scheme', 'Key rotation', 'Migration'],
@@ -147,7 +149,7 @@ export function createSittingQueue() {
     },
     {
       subjectType: 'spec', subjectId: 's10', title: 'Refund API', product: 'Tally', section: 'requested', verb: 'Review',
-      reviewId: 'r-s10', version: 1, canDecide: true, canDecide: true, lastApprovedVersion: null,
+      reviewId: 'r-s10', version: 1, canDecide: true, lastApprovedVersion: null, neverDecidedByMe: true,
       headline: 'Refund API spec needs your review.',
       why: ['requested'],
       sections: ['Summary', 'Endpoints', 'Partial refunds'],
@@ -156,7 +158,7 @@ export function createSittingQueue() {
     },
     {
       subjectType: 'spec', subjectId: 'f1', title: 'Offline conflict resolution', product: 'Fieldkit', section: 'requested', verb: 'Review',
-      reviewId: 'r-f1', version: 1, canDecide: true, lastApprovedVersion: null,
+      reviewId: 'r-f1', version: 1, canDecide: true, lastApprovedVersion: null, neverDecidedByMe: true,
       headline: 'Offline conflict resolution spec needs your review.',
       why: ['requested', 'required'],
       sections: ['Summary', 'Conflict model', 'Merge rules', 'User-facing prompts', 'Testing'],
@@ -181,15 +183,26 @@ export function createSittingQueue() {
     },
     {
       subjectType: 'spec', subjectId: 's8', title: 'Engineering metrics dashboard', product: 'Tally', section: 'optional', verb: 'Review',
-      reviewId: 'r-s8', version: 1, canDecide: false,
+      reviewId: 'r-s8', version: 1, canDecide: false, neverDecidedByMe: true,
       headline: 'Engineering metrics dashboard spec is yours — you cannot decide on it.',
       why: ['authored by you'],
       sections: ['Summary', 'Metrics', 'Data sources'],
       diff: { fromVersion: 1, toVersion: 1, changed: [] },
       comments: [],
     },
+    {
+      subjectType: 'spec', subjectId: 's12', title: 'Legacy webhook cleanup', product: 'Tally', section: 'optional', verb: 'Review',
+      reviewId: 'r-s12', version: 1, canDecide: false, neverDecidedByMe: true,
+      headline: 'Legacy webhook cleanup spec is an optional review for you.',
+      why: ['optional'],
+      sections: ['Summary', 'Endpoints'],
+      diff: { fromVersion: 1, toVersion: 1, changed: [] },
+      comments: [],
+    },
   ]
   const agenda = items.map((it, i) => row(it, i + 1))
+  // S7 is still deferred (hidden): it is not in the queue, but summary.deferred counts it.
+  const hiddenDeferred = [{ subjectType: 'spec', subjectId: 's7', title: 'Customer portal SSO', section: 'requested', reviewId: 'r-s7', version: 1 }]
   const byId = new Map(items.map((it) => [`${it.subjectType}:${it.subjectId}`, it]))
   const byReview = new Map(items.map((it) => [it.reviewId, it]))
 
@@ -205,10 +218,18 @@ export function createSittingQueue() {
 
   const sectionOrder = ['blocking', 'look_again', 'catch_up', 'requested', 'unrequested', 'optional']
   const countBy = (section) => agenda.filter((r) => r.section === section).length
+  // One sitting: the top 12 ranked rows, grouped by section in rank order (like CodePlans' suggestedPass).
+  const passRows = agenda.slice(0, 12)
+  const suggestedPass = []
+  for (const r of passRows) {
+    const entry = suggestedPass.find((p) => p.section === r.section)
+    if (entry) entry.count++
+    else suggestedPass.push({ section: r.section, count: 1 })
+  }
 
   const needsYou = [
-    { key: 'review:r-s1', kind: 'review', verb: 'Look again', title: 'Usage-based billing', reason: 'approver', at: '2026-12-19T11:00:00.000Z', changedAt: '2026-12-19T12:30:00.000Z' },
-    { key: 'review:r-s2', kind: 'review', verb: 'Look again', title: 'Payment retries and dunning', reason: 'reviewer', at: '2026-12-19T11:05:00.000Z', changedAt: '2026-12-19T12:25:00.000Z' },
+    { key: 'review:r-s1', kind: 'review', verb: 'Look again', title: 'Usage-based billing', reason: 'approver', at: '2026-12-19T11:00:00.000Z', changedAt: '2026-12-19T11:40:00.000Z' },
+    { key: 'review:r-s2', kind: 'review', verb: 'Look again', title: 'Payment retries and dunning', reason: 'reviewer', at: '2026-12-19T11:05:00.000Z', changedAt: '2026-12-19T11:45:00.000Z' },
     { key: 'review:r-s6', kind: 'review', verb: 'Look again', title: 'Audit log retention', reason: 'reviewer', at: '2026-12-19T11:10:00.000Z', changedAt: '2026-12-19T12:32:00.000Z' },
     { key: 'review:r-s10', kind: 'review', verb: 'Review', title: 'Refund API', reason: 'reviewer', at: '2026-12-19T12:28:00.000Z', changedAt: '2026-12-19T12:28:00.000Z' },
     { key: 'mention:1', kind: 'notification', verb: 'Reply', title: 'Mike Jones mentioned you on Payment retries and dunning', reason: 'mentioned', at: '2026-12-19T12:22:00.000Z' },
@@ -232,8 +253,9 @@ export function createSittingQueue() {
             top: sectionRows(s)[0]?.title ?? null,
           })),
           next: agenda.slice(0, 5),
-          suggestedPass: sectionOrder.filter((s) => countBy(s) > 0).map((s) => ({ section: s, count: countBy(s) })),
-          deferred: { total: 1, blocking: 0 },
+          suggestedPass,
+          // Still deferred (hidden): S7. S6 came back and is in the queue above.
+          deferred: { total: hiddenDeferred.length, blocking: hiddenDeferred.filter((d) => d.section === 'blocking').length },
         }
       }
       const itemsInSection = sectionRows(args.section).slice(0, args.limit || 25)

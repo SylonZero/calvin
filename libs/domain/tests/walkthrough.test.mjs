@@ -91,6 +91,35 @@ test('walkthrough helpers: channel, agenda from suggestedPass, brief, close', ()
   assert.match(close, /Sitting saved at 2026-12-19T12:40:00Z/)
 })
 
+test('walkthrough helpers: a sitting is the suggestedPass (not the whole queue); deferred vs back; more in your queue', () => {
+  const rowsBySection = {
+    blocking: [{ subjectType: 'code_plan', subjectId: 'p1', title: 'Plan One', section: 'blocking', reviewId: 'r1', version: 2, canDecide: true, headline: 'Plan One needs your review; it is blocking.' }],
+    look_again: [
+      { subjectType: 'spec', subjectId: 's1', title: 'Spec One', section: 'look_again', reviewId: 'r2', version: 2, canDecide: true, headline: 'Spec One changed since you decided.' },
+      { subjectType: 'spec', subjectId: 's6', title: 'Audit log retention', section: 'look_again', reviewId: 'r6', version: 2, canDecide: true, headline: 'Audit log retention is back — you deferred it until it changed.', why: ['deferred until changed'] },
+    ],
+    requested: [{ subjectType: 'spec', subjectId: 's3', title: 'Spec Three', section: 'requested', reviewId: 'r3', version: 1, canDecide: true, headline: 'Spec Three needs your review.' }],
+    optional: [{ subjectType: 'spec', subjectId: 's8', title: 'Spec Eight', section: 'optional', reviewId: 'r8', version: 1, canDecide: false, headline: 'Spec Eight is an optional review for you.' }],
+  }
+  const summary = {
+    total: 5,
+    sections: [{ section: 'blocking', count: 1 }, { section: 'look_again', count: 2 }, { section: 'requested', count: 1 }, { section: 'optional', count: 1 }],
+    suggestedPass: [{ section: 'blocking', count: 1 }, { section: 'look_again', count: 2 }],
+    deferred: { total: 1, blocking: 1 },
+  }
+  const agenda = buildAgenda({ summary, rowsBySection })
+  assert.deepEqual(agenda.map((a) => a.title), ['Plan One', 'Spec One', 'Audit log retention'], 'the sitting is the suggestedPass only')
+  const queueRows = [...rowsBySection.blocking, ...rowsBySection.look_again, ...rowsBySection.requested, ...rowsBySection.optional]
+  const brief = composeBrief({ agenda, summary, queueRows, myWork: { needsYou: [] }, lastCheckedAt: '2026-12-19T12:00:00Z' })
+  assert.match(brief.speech, /Your queue has 5 items; this sitting covers the top 3: 1 blocking others, 2 look again\./)
+  assert.match(brief.speech, /1 item is still deferred and hidden from this sitting \(one is blocking\)\./)
+  assert.match(brief.speech, /Back after a deferral: "Audit log retention"\./)
+  assert.match(brief.speech, /2 more in your queue after this sitting: "Spec Three" \(requested\), "Spec Eight" \(optional, no decision\)\./)
+  assert.match(brief.detail, /After this sitting:\n  \[requested\] Spec Three\n  \[optional\] Spec Eight · no decision/)
+  const close = composeClose({ agenda, outcomes: [{ index: 0, title: 'Plan One', outcome: 'skipped' }], queueTotal: 5, checkedAt: '2026-12-19T12:40:00Z' })
+  assert.match(close, /There are 2 more in your queue\./)
+})
+
 test('walkthrough proposal shaping: engine owns reviewId, expectedVersion and channel; canDecide false is refused', () => {
   const walk = {
     cursor: 0,
@@ -117,6 +146,29 @@ test('walkthrough proposal shaping: engine owns reviewId, expectedVersion and ch
   assert.match(refused.refused, /can't record a decision on "Engineering metrics dashboard"/)
   assert.equal(outcomeFromConfirmation({ kind: 'write_proposal', proposal: shaped.proposal }).outcome, 'decided')
   assert.equal(outcomeFromConfirmation({ kind: 'review_deferral', untilChanged: true, reviewId: 'r' }).outcome, 'deferred')
+
+  // An unknown or missing decision is refused, never defaulted to approved.
+  walk.cursor = 0
+  assert.match(prepareWalkthroughProposal(walk, { tool: 'decide_review', args: {} }, 'text').refused, /Which decision should I record on "Usage-based billing"/)
+  assert.match(prepareWalkthroughProposal(walk, { tool: 'decide_review', args: { decision: 'maybe' } }, 'text').refused, /Which decision should I record/)
+  // An empty comment body is refused.
+  assert.match(prepareWalkthroughProposal(walk, { tool: 'add_comment', args: { body: '   ' } }, 'text').refused, /What should the comment on "Usage-based billing" say\?/)
+
+  // approve_spec on a code plan maps to decide_review on the plan's review.
+  const planWalk = {
+    cursor: 0,
+    agenda: [{ subjectType: 'code_plan', subjectId: 'p1', title: 'Usage metering pipeline', version: 2, reviewId: 'r-p1', canDecide: true, canRatify: false, productName: 'Tally' }],
+  }
+  const planApproval = prepareWalkthroughProposal(planWalk, { tool: 'approve_spec', args: { items: [{ specId: 'p1', expectedVersion: 2 }] } }, 'voice')
+  assert.equal(planApproval.proposal.tool, 'decide_review')
+  assert.deepEqual(planApproval.proposal.args, { reviewId: 'r-p1', decision: 'approved', expectedVersion: 2, channel: 'voice' })
+  assert.match(readbackForProposal(planApproval.proposal), /Confirm: Approve "Usage metering pipeline" — code plan, version 2, Tally/)
+
+  // A deferral with both a date and untilChanged reads back both.
+  const both = prepareWalkthroughProposal(walk, { tool: 'defer_review_item', args: { until: '2026-12-26T14:00:00.000Z', untilChanged: true } }, 'text')
+  assert.deepEqual(both.proposal.args, { reviewId: 'r-s1', until: '2026-12-26T14:00:00.000Z', untilChanged: true })
+  assert.match(readbackForProposal(both.proposal), /Confirm: defer "Usage-based billing" until 2026-12-26T14:00:00\.000Z or when it changes, whichever comes first\./)
+  assert.equal(outcomeFromConfirmation({ kind: 'write_proposal', proposal: both.proposal }).detail, 'until 2026-12-26T14:00:00.000Z or when it changes, whichever comes first')
 })
 
 // ---------- orchestrator: the sitting end to end on the model-led tier ----------
@@ -141,10 +193,12 @@ test('queue walkthrough end to end on the model-led tier: brief, momentum, diff,
   // 1. Opening brief: counts, blocker, new/changed since last sitting, suggested order, offer to start.
   let res = await o.handle('Start the queue walkthrough', { modality: 'text' })
   assert.equal(res.intent, 'start_ritual')
-  assert.match(res.spoken, /12 items: 1 blocking others, 4 look again, 6 requested, 1 optional/)
+  assert.match(res.spoken, /Your queue has 13 items; this sitting covers the top 12: 1 blocking others, 4 look again, 6 requested, 1 optional\./)
   assert.match(res.spoken, /Blocking others: "Usage metering pipeline"/)
-  assert.match(res.spoken, /New or changed since your last sitting: "Usage-based billing" \(changed\)/)
-  assert.match(res.spoken, /1 deferred item is back in the queue/)
+  assert.match(res.spoken, /New or changed since your last sitting: "Audit log retention" \(changed\), "Refund API" \(new\)/)
+  assert.match(res.spoken, /1 item is still deferred and hidden from this sitting\./, 'summary.deferred counts what is still deferred (S7), not what came back')
+  assert.match(res.spoken, /Back after a deferral: "Audit log retention"\./, 'S6 is named as back after a deferral')
+  assert.match(res.spoken, /1 more in your queue after this sitting: "Legacy webhook cleanup" \(optional, no decision\)\./, 'items left out of the sitting are named, marked no decision')
   assert.match(res.spoken, /Suggested order: 1\. Usage metering pipeline plan needs your review; it is blocking\. \(blocking others\)/)
   assert.match(res.spoken, /Start with "Usage metering pipeline"\?$/)
   assert.equal(res.offers[0].intent, 'walkthrough_next')
@@ -264,6 +318,12 @@ test('queue walkthrough end to end on the model-led tier: brief, momentum, diff,
   for (const expected of [/^Item 7 of 12\. Invoice PDF redesign/, /^Item 8 of 12\. Webhook signing v2/, /^Item 9 of 12\. Refund API/, /^Item 10 of 12\. Offline conflict resolution spec/, /^Item 11 of 12\. Offline conflict resolution plan/]) {
     res = await o.handle('Yes', { modality: 'text' })
     assert.match(res.spoken, expected)
+    if (expected.source.includes('Item 7')) {
+      // A v1 spec nobody has decided: the outline, never "No section changed between version 1 and version 1".
+      assert.match(res.spoken, /No earlier decision to compare against, so here is the outline: Summary, Layout, Totals and rounding, Accessibility\./)
+      assert.ok(!res.spoken.includes('between version 1 and version 1'))
+      assert.ok(res.toolCalls.some((c) => c.name === 'get_spec_outline' && c.ok))
+    }
     res = await o.handle('Skip it', { modality: 'text' })
     assert.equal(res.intent, 'walkthrough_skip')
   }
@@ -294,6 +354,7 @@ test('queue walkthrough end to end on the model-led tier: brief, momentum, diff,
   assert.match(res.spoken, /Deferred: "Usage-based billing" \(until it changes\)\./)
   assert.match(res.spoken, /Skipped: "Payment retries and dunning", "Tax calculation provider", "Invoice PDF redesign"/)
   assert.match(res.spoken, /Left in your queue from this sitting: "Payment retries and dunning"/)
+  assert.match(res.spoken, /There is 1 more in your queue\./, 'the close offers what is left after this sitting')
   assert.match(res.spoken, /Sitting saved at \d{4}-\d{2}-\d{2}T/)
   assert.match(res.spoken, /Ritual complete: Queue walkthrough\./)
   assert.equal(res.state.ritual.completed, true)
