@@ -421,9 +421,10 @@ test('queue walkthrough: stop the ritual and reset still work through the determ
   await o.handle('Start the queue walkthrough', { modality: 'text' })
   await o.handle('Yes', { modality: 'text' })
   let res = await o.handle('Stop the ritual', { modality: 'text' })
-  assert.equal(res.intent, 'stop_ritual')
-  assert.match(res.spoken, /Stopped the Review pass ritual\./)
-  assert.equal(o.ctx.ritual, null)
+  assert.equal(res.intent, 'exit_ritual')
+  assert.match(res.spoken, /Review pass paused at item 1 of 12\./)
+  assert.equal(o.ctx.ritual, null, 'exiting returns home')
+  assert.equal(res.state.pausedWalkthrough.label, 'Review pass paused · item 1 of 12', 'the pass is kept as paused so it can be resumed')
   // Cancel while a read-back is pending records nothing.
   await o.handle('Start the queue walkthrough', { modality: 'text' })
   await o.handle('Yes', { modality: 'text' })

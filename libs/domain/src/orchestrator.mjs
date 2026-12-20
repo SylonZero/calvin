@@ -19,7 +19,7 @@ import {
   stripTrailingQuestions,
   validateSummary,
 } from '../../infrastructure/inference/policy.mjs'
-import { currentRitualStep, findRitual, ritualAllows, ritualView } from '../../infrastructure/rituals.mjs'
+import { currentRitualStep, findRitual, ritualAllows, ritualNames, ritualView } from '../../infrastructure/rituals.mjs'
 import { buildRitualFromCompletedRitual, buildRitualFromSession, improveRitual, ritualReadback, toolLabel, validateLearnedRitual } from './learned-rituals.mjs'
 import * as nav from './skills/navigation.mjs'
 import * as work from './skills/my-work.mjs'
@@ -78,7 +78,7 @@ function factOverlapScore(a, b) {
   const shared = new Set(x.filter((w) => setY.has(w))).size
   return shared / Math.min(x.length, y.length)
 }
-const NO_OFFER_INTENTS = new Set(['clarify', 'unknown', 'help', 'greeting', 'repeat', 'provide_note', 'empty', 'reset', 'confirm', 'cancel', 'foreman_snooze'])
+const NO_OFFER_INTENTS = new Set(['clarify', 'unknown', 'help', 'greeting', 'repeat', 'provide_note', 'empty', 'reset', 'confirm', 'cancel', 'foreman_snooze', 'exit_ritual'])
 // A proactive foreman offer stays answerable longer than a closing question:
 // the user may be away from the screen when it arrives.
 const FOREMAN_OFFER_TTL_MS = 10 * 60_000
@@ -108,6 +108,22 @@ function pendingCard(intent, out, ctx) {
     until: pending.until || null,
     body: walkthrough.cardNoteFor(pending),
   }
+}
+
+/**
+ * A direct UI action (Run on a ritual, Exit, Resume, the Calvin breadcrumb):
+ * the UI calls the ritual path directly instead of sending chat text through
+ * the router or the model.
+ */
+function intentForDirect(direct) {
+  if (!direct || typeof direct !== 'object') return null
+  const type = String(direct.type || '')
+  if (type === 'start_ritual' && direct.ritualId) {
+    return { intent: 'start_ritual', args: { query: String(direct.ritualId), start: Boolean(direct.start), direct: true } }
+  }
+  if (type === 'exit_ritual' || type === 'home') return { intent: 'exit_ritual', args: {} }
+  if (type === 'resume_ritual') return { intent: 'resume_ritual', args: { query: direct.query || null } }
+  return null
 }
 
 /** One plain sentence for a pending confirmation a new task dropped (not recorded). */
@@ -253,7 +269,7 @@ export class Orchestrator {
    * Card clicks send the same canonical utterance the user could say plus an
    * actionId that references the offer, choice or row they answered.
    */
-  async handle(utterance, { modality = 'text', actionId = null, onAck = null } = {}) {
+  async handle(utterance, { modality = 'text', actionId = null, onAck = null, direct = null } = {}) {
     const turnModality = ['voice', 'text', 'card'].includes(modality) ? modality : 'text'
     const turnActionId = typeof actionId === 'string' && actionId.trim() ? actionId.trim().slice(0, 120) : null
     const toolCalls = []
@@ -297,17 +313,27 @@ export class Orchestrator {
     // so accepting / declining / snoozing resolves the persisted event row.
     const foremanBefore = ctx.foremanOffer ? { ...ctx.foremanOffer } : null
     ctx.history.push({ role: 'user', text: utterance, modality: turnModality, ...(turnActionId ? { actionId: turnActionId } : {}), at: new Date().toISOString() })
-    const deterministic = parseIntent(utterance, ctx)
+    // A direct UI action (Run on a ritual, Exit, Resume, home) never goes
+    // through the router or the model.
+    const directIntent = intentForDirect(direct)
+    let deterministic = directIntent || parseIntent(utterance, ctx)
     // Build a feature asked "what should people be able to do?": the next plain
     // sentence is the feature idea and goes straight to the DRAFT spec card.
-    if (ctx.awaitingFeatureTopic && deterministic.intent === 'unknown') {
+    if (!directIntent && ctx.awaitingFeatureTopic && deterministic.intent === 'unknown') {
       deterministic.intent = 'start_ritual'
       deterministic.args = { query: 'plan a feature', start: true, topic: String(utterance || '').trim() }
     }
     // An open DRAFT card waiting for "Edit": the next plain sentence edits it.
-    if (ctx.awaitingDraftEdit && deterministic.intent === 'unknown') {
+    if (!directIntent && ctx.awaitingDraftEdit && deterministic.intent === 'unknown') {
       deterministic.intent = 'edit_draft'
       deterministic.args = { instruction: String(utterance || '').trim() }
+    }
+    // Typed ritual start ("start a project", "morning check-in", "build a
+    // feature"): a keyword pre-check on every tier so a weak local model
+    // cannot swallow it. Runs before the model-led tier.
+    if (!directIntent && deterministic.intent === 'unknown') {
+      const pre = this.#matchRitualStart(utterance)
+      if (pre) deterministic = pre
     }
     let intent = deterministic
     // A "yes" answered a pending offer: the router already resolved it to the
@@ -334,12 +360,13 @@ export class Orchestrator {
     if (ctx.awaitingNote && intent.intent !== 'provide_note' && intent.intent !== 'cancel') {
       ctx.awaitingNote = null
     }
-    const MODEL_LED_DELEGATED = new Set(['confirm', 'cancel', 'edit_draft', 'affirm', 'decline', 'decline_offer', 'foreman_snooze', 'decide', 'propose_decision', 'defer_item', 'provide_note', 'reset', 'help', 'greeting', 'repeat', 'empty', 'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual', 'walkthrough_next', 'walkthrough_resume', 'walkthrough_skip', 'remember_fact', 'forget_fact', 'save_ritual', 'improve_ritual', 'search_past_sessions'])
+    const MODEL_LED_DELEGATED = new Set(['confirm', 'cancel', 'edit_draft', 'affirm', 'decline', 'decline_offer', 'foreman_snooze', 'decide', 'propose_decision', 'defer_item', 'provide_note', 'reset', 'help', 'greeting', 'repeat', 'empty', 'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual', 'exit_ritual', 'resume_ritual', 'walkthrough_next', 'walkthrough_resume', 'walkthrough_skip', 'remember_fact', 'forget_fact', 'save_ritual', 'improve_ritual', 'search_past_sessions'])
     const modelLedEligible =
       this.tier === 'model-led' &&
       Boolean(this.connectors) &&
       typeof this.inference?.chatWithTools === 'function' &&
       !MODEL_LED_DELEGATED.has(deterministic.intent) &&
+      !directIntent &&
       !foremanOfferTurn &&
       !ctx.pendingConfirmation &&
       !ctx.awaitingNote
@@ -1069,7 +1096,10 @@ export class Orchestrator {
       case 'ritual_status':
         return this.#ritualStatus()
       case 'stop_ritual':
-        return this.#stopRitual()
+      case 'exit_ritual':
+        return this.#exitRitual()
+      case 'resume_ritual':
+        return this.#resumeRitual(deps, args)
       case 'walkthrough_next':
         return this.#walkthroughNext(deps, args)
       case 'walkthrough_resume':
@@ -1265,14 +1295,27 @@ export class Orchestrator {
       return { speech: `I don't have a ritual matching that. Available rituals: ${this.rituals.map((r) => r.title).join(', ')}.` }
     }
     // A new task (plan a feature, hand off, record a note, any ritual start)
-    // pauses a running review pass: keep its ritual, cursor and outcomes so
-    // "Resume review pass" returns to the same item.
+    // pauses whatever is running: the review pass keeps its cursor, outcomes
+    // and item so "Resume review pass" returns to the same item; any other
+    // ritual keeps its step so "Resume <title>" returns to it.
     const prior = ctx.ritual
-    if (prior?.walk && !prior.completed && prior.walk.phase !== 'closed' && ritual.id !== 'queue-walkthrough') {
-      ctx.pausedWalk = prior
-      ctx.focusReview = null
-      ctx.modelSegment = null
+    let pausedNote = ''
+    if (prior && !prior.completed && prior.id !== ritual.id) {
+      if (prior.walk && prior.walk.phase !== 'closed') {
+        ctx.pausedWalk = prior
+        ctx.focusReview = null
+        ctx.modelSegment = null
+        const total = (prior.walk.agenda || []).length
+        const cursor = Math.min(Number(prior.walk.cursor) || 0, Math.max(total - 1, 0))
+        pausedNote = ` The review pass is paused at item ${cursor + 1} of ${Math.max(total, 1)}.`
+      } else if (!prior.walk) {
+        ctx.pausedRitual = prior
+        ctx.modelSegment = null
+      }
     }
+    // A fresh review pass supersedes a paused one; restarting a paused ritual replaces it.
+    if (ritual.id === 'queue-walkthrough') ctx.pausedWalk = null
+    else if (ctx.pausedRitual && ctx.pausedRitual.id === ritual.id) ctx.pausedRitual = null
     ctx.awaitingFeatureTopic = false
     ctx.awaitingDraftEdit = null
     ctx.ritual = {
@@ -1317,9 +1360,11 @@ export class Orchestrator {
         card: itemAuto.card || this.#ritualCard(ctx.ritual),
       }
     }
-    const head = `Starting ${ritual.title}${ritual.role ? ` (${ritual.role})` : ''}.`
+    // Direct actions and typed starts read as "Started: <title>."; an explicit
+    // "start the X ritual" keeps the longer line.
+    const head = args.direct ? `Started: ${ritual.title}.` : `Starting ${ritual.title}${ritual.role ? ` (${ritual.role})` : ''}.`
     return {
-      speech: `${head} ${auto.speech}`.trim(),
+      speech: `${head}${pausedNote} ${auto.speech}`.replace(/\s+/g, ' ').trim(),
       detail: `Ritual: ${ritual.title}\nIt can use: ${ritual.allowedTools.map(toolLabel).join(', ')}\n${ritual.steps.map((s, i) => `${i + 1}. ${s.title}`).join('\n')}`,
       card: auto.card || this.#ritualCard(ctx.ritual),
     }
@@ -2172,15 +2217,80 @@ export class Orchestrator {
     }
   }
 
-  #stopRitual() {
+  /**
+   * Typed ritual start ("start a project", "morning check-in", "build a
+   * feature", "hand off to claude code"): a keyword pre-check so a weak local
+   * model cannot swallow it. Only short name-like phrases that really match a
+   * loaded ritual (id, title or alias) are taken.
+   */
+  #matchRitualStart(utterance) {
+    const raw = String(utterance || '').trim()
+    if (!raw || raw.length > 80) return null
+    const norm = raw.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9\s-]/g, ' ').replace(/\s+/g, ' ').trim()
+    if (!norm) return null
+    const m = norm.match(/^(?:please\s+)?(?:start|begin|run|open|launch|do|take me through|lets do|let us do|go to|switch to)\s+(.+)$/)
+    const rest = (m ? m[1] : norm).replace(/\s+(?:ritual|please)$/i, '').replace(/^the\s+/, '').trim()
+    if (!rest || rest.split(' ').length > 6) return null
+    const ritual = findRitual(this.rituals, rest)
+    if (!ritual) return null
+    const words = rest.replace(/-/g, ' ').split(' ').filter((w) => w.length > 2 && !['ritual', 'start', 'begin', 'run', 'the', 'please'].includes(w))
+    const hay = ritualNames(ritual).join(' ').toLowerCase().replace(/-/g, ' ')
+    if (!words.length || !words.every((w) => hay.includes(w))) return null
+    const start = ritual.id === 'queue-walkthrough' && /review pass|walkthrough|walk the queue/.test(norm)
+    return { intent: 'start_ritual', args: { query: ritual.id, start, precheck: true } }
+  }
+
+  /**
+   * Exit / home: pause the active ritual (the review pass keeps its cursor and
+   * outcomes; any other ritual keeps its step) and return to home, where a
+   * Resume row brings it back.
+   */
+  #exitRitual() {
     const ctx = this.ctx
     ctx.awaitingFeatureTopic = false
     ctx.awaitingDraftEdit = null
-    if (!ctx.ritual) return { speech: 'No ritual is running.' }
-    const title = ctx.ritual.title
+    const r = ctx.ritual
+    if (!r) return { speech: 'You are home. Nothing is running.' }
+    const title = r.title
     ctx.ritual = null
-    const paused = ctx.pausedWalk?.walk && ctx.pausedWalk.walk.phase !== 'closed' && !ctx.pausedWalk.completed
-    return { speech: `Stopped the ${title} ritual.${paused ? ' The review pass is still paused — say "Resume review pass" to go back.' : ''}` }
+    ctx.modelSegment = null
+    if (r.walk && !r.completed && r.walk.phase !== 'closed') {
+      ctx.pausedWalk = r
+      ctx.focusReview = null
+      const total = (r.walk.agenda || []).length
+      const cursor = Math.min(Number(r.walk.cursor) || 0, Math.max(total - 1, 0))
+      return { speech: `Review pass paused at item ${cursor + 1} of ${Math.max(total, 1)}. Resume it from the Resume row whenever you like.` }
+    }
+    if (!r.completed) ctx.pausedRitual = r
+    if (r.completed) return { speech: `Back home from ${title}.` }
+    const total = r.steps?.length || 1
+    const step = Math.min((Number(r.stepIndex) || 0) + 1, total)
+    return { speech: `${title} paused at step ${step} of ${total}. Resume it from the Resume row whenever you like.` }
+  }
+
+  /** Resume a paused ritual (the review pass or any other paused ritual). */
+  async #resumeRitual(deps, args = {}) {
+    const ctx = this.ctx
+    const q = String(args.query || '').trim().toLowerCase()
+    const paused = ctx.pausedRitual && !ctx.pausedRitual.completed ? ctx.pausedRitual : null
+    const wantsPaused = paused && (!q || ['it', 'ritual', 'the ritual', paused.id.toLowerCase(), paused.title.toLowerCase()].some((n) => q === n || q.includes(n)))
+    if (wantsPaused) {
+      ctx.ritual = paused
+      ctx.pausedRitual = null
+      ctx.modelSegment = null
+      const total = paused.steps?.length || 1
+      const stepIndex = Math.min(Number(paused.stepIndex) || 0, Math.max(total - 1, 0))
+      const step = paused.steps?.[stepIndex]
+      const auto = await this.#runRitualActions(deps)
+      const lead = `${paused.title} resumed — step ${stepIndex + 1} of ${total}: ${step?.title || ''}.`
+      return {
+        speech: `${lead} ${auto.speech || step?.prompt || step?.say || ''}`.replace(/\s+/g, ' ').trim(),
+        detail: `${paused.title} · step ${stepIndex + 1}/${total}`,
+        card: auto.card || this.#ritualCard(ctx.ritual),
+      }
+    }
+    if (ctx.pausedWalk) return this.#walkthroughResume(deps)
+    return { speech: 'Nothing is paused to resume.' }
   }
 
   /**

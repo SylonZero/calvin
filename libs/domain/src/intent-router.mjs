@@ -160,6 +160,14 @@ export function parseIntent(text, ctx = {}) {
   if (/^(reset|start over|restart|clear session|reset session|new session|sign out|log out)\b/.test(norm)) {
     return { intent: 'reset', args: {} }
   }
+  // --- Leaving a ritual: exit / stop / go home / leave the review (every tier,
+  // by keyword before the model). With nothing pending, stop means leave. ---
+  if (
+    /^(?:exit|quit|go home|home|leave|leave (?:the|this) (?:review|pass|ritual|walkthrough)|exit (?:the|this) (?:ritual|review|pass|walkthrough)|end (?:the|this) ritual|stop (?:the|this) ritual|stop the review|stop the pass|stop)$/.test(norm) &&
+    (ctx.ritual || /^(?:exit|quit|go home|home|leave)/.test(norm))
+  ) {
+    return { intent: 'exit_ritual', args: {} }
+  }
   if (/^(cancel|never mind|nevermind|forget it|stop)\b/.test(norm) && !/\britual\b/.test(norm)) return { intent: 'cancel', args: {} }
 
   // --- Memory: remember / forget (gated by read-back + explicit yes) ---
@@ -279,6 +287,12 @@ export function parseIntent(text, ctx = {}) {
     return { intent: 'walkthrough_resume', args: {} }
   }
 
+  // --- A paused ritual (Exit or a new ritual start): "Resume Start a project" ---
+  if (ctx.pausedRitual && /^(?:resume|continue|back to|return to)\b/.test(norm)) {
+    const q = norm.replace(/^(?:resume|continue|back to|return to)\s+(?:the\s+)?/, '').trim()
+    return { intent: 'resume_ritual', args: { query: q || null } }
+  }
+
   // --- Build a feature: a plan request with the idea goes straight to a DRAFT spec ---
   // "plan a feature for Codeplans Platform: let customers export their invoices as CSV"
   const featureStart = raw.match(/^(?:please\s+|can you\s+|could you\s+|let'?s\s+|i(?:'d| would)? like to\s+|i want to\s+|help me\s+)?(?:plan|build|draft|design|create|start)\s+(?:a\s+|an\s+|the\s+)?(?:new\s+)?feature\b(.*)$/i)
@@ -316,7 +330,7 @@ export function parseIntent(text, ctx = {}) {
     return { intent: 'ritual_next', args: {} }
   }
   if (/\b(stop|exit|end|cancel) (the )?ritual\b/.test(norm)) {
-    return { intent: 'stop_ritual', args: {} }
+    return { intent: 'exit_ritual', args: {} }
   }
 
   // --- Learned rituals: save this as a ritual / improve ritual X ---

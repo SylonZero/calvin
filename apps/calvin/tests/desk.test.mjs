@@ -320,3 +320,56 @@ test('review pass pauses for a plan request: /api/turn returns pausedWalkthrough
   assert.equal(res.data.state.walkthrough.cursor, 0)
   assert.equal(res.data.state.pausedWalkthrough, null)
 })
+
+test('round 4: direct ritual actions over /api/turn — Run pauses the pass and starts the ritual; Exit returns home; Resume goes back', async (t) => {
+  const { base } = await startApp(t)
+  const sessionId = await startSession(base)
+  const turn = (text, extra = {}) => jsonReq(`${base}/api/turn`, 'POST', { sessionId, modality: 'text', text, ...extra })
+
+  // Walk to item 2 of 3.
+  let res = await turn('Start a review pass')
+  assert.equal(res.data.state.walkthrough.cursor, 0)
+  await turn('Next one') // skip item 1
+  res = await turn('Yes') // opens item 2
+  assert.equal(res.data.state.walkthrough.cursor, 1)
+  assert.match(res.data.spoken, /^Item 2 of 3\./)
+
+  // Run on "Start a project" is a direct action: no router, no model.
+  res = await turn('Started: Start a project', { modality: 'card', direct: { type: 'start_ritual', ritualId: 'start-a-project' } })
+  assert.equal(res.status, 200)
+  assert.equal(res.data.intent, 'start_ritual')
+  assert.equal(res.data.state.ritual.id, 'start-a-project')
+  assert.equal(res.data.state.ritual.stepIndex, 0)
+  assert.equal(res.data.state.walkthrough, null)
+  assert.equal(res.data.state.pausedWalkthrough.label, 'Review pass paused · item 2 of 3')
+  assert.match(res.data.spoken, /^Started: Start a project\./)
+  assert.equal(res.data.spoken.includes('Item 2 of 3'), false, 'the item speech is not repeated')
+
+  // Exit pauses the active ritual and returns home; the Resume row is in state.
+  res = await turn('Exit: Start a project', { modality: 'card', direct: { type: 'exit_ritual' } })
+  assert.equal(res.data.intent, 'exit_ritual')
+  assert.equal(res.data.state.ritual, null)
+  assert.equal(res.data.state.pausedWalkthrough.label, 'Review pass paused · item 2 of 3')
+  assert.equal(res.data.state.pausedRitual.label, 'Start a project paused · step 1 of 2')
+
+  // Resume review pass returns to item 2.
+  res = await turn('Resume review pass')
+  assert.equal(res.data.intent, 'walkthrough_resume')
+  assert.equal(res.data.state.walkthrough.cursor, 1)
+  assert.equal(res.data.state.walkthrough.phase, 'item')
+  assert.equal(res.data.state.pausedWalkthrough, null)
+
+  // Typed "exit" works through the same endpoint (keyword, no model).
+  res = await turn('exit')
+  assert.equal(res.data.intent, 'exit_ritual')
+  assert.equal(res.data.state.ritual, null)
+  assert.equal(res.data.state.pausedWalkthrough.label, 'Review pass paused · item 2 of 3')
+
+  // The Calvin breadcrumb (home) is the same as Exit.
+  res = await turn('Resume review pass')
+  assert.equal(res.data.state.walkthrough.cursor, 1)
+  res = await turn('Home', { modality: 'card', direct: { type: 'home' } })
+  assert.equal(res.data.intent, 'exit_ritual')
+  assert.equal(res.data.state.ritual, null)
+  assert.equal(res.data.state.pausedWalkthrough.label, 'Review pass paused · item 2 of 3')
+})
