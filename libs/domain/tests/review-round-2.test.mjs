@@ -384,7 +384,7 @@ test('model-led context: writes are available, and "tell me more" after the open
   assert.match(dynamic, /What the user was just shown: What's waiting for review has 3 items/)
   assert.match(dynamic, /The item in focus: "API Gateway v2 contract" — spec \(id s1\)/)
   assert.match(dynamic, /The user can comment on it but not approve it\./)
-  assert.match(dynamic, /WRITES — the user's CodePlans key can write\./)
+  assert.match(dynamic, /WRITES — the user's spec registry \(CodePlans\) key can write\./)
   assert.match(dynamic, /Never tell the user their key is read-only/)
   // The item's segment carries the walkthrough item context instead.
   await o.handle('Start with the first one', { modality: 'text' })

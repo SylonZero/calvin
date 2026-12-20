@@ -379,6 +379,9 @@ export function createAppServer({
         demoMode: DEMO_MODE,
         needsSetup: !DEMO_MODE && !redacted.configured,
         foreman: store.foreman,
+        // Spec registries: CodePlans works today; the rest are shown as coming soon.
+        registry: redacted.registry,
+        registries: redacted.registries,
         rituals: allRituals().map((r) => ({ id: r.id, title: r.title, role: r.role, description: r.description, steps: r.steps.length, learned: Boolean(r.learned) })),
       })
     }

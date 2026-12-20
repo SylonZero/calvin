@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { DEFAULT_VOICE as DEFAULT_KOKORO_VOICE, SPEED_MAX, SPEED_MIN, VALID_VOICE_IDS } from './voice-options.mjs'
 import { CLOUD_PROVIDERS, CLOUD_DEFAULT_MODELS } from '../inference/cloud.mjs'
+import { DEFAULT_REGISTRY, normalizeRegistry, registryOptions } from './spec-registry.mjs'
 
 export { CLOUD_PROVIDERS, CLOUD_DEFAULT_MODELS }
 
@@ -215,7 +216,12 @@ export class SettingsStore {
 
     const foreman = normalizeForeman(file.foreman || {})
 
-    return { account, inference, voice, foreman }
+    // Which spec registry Calvin uses. CodePlans is the only one that works
+    // today; it is the default when CODEPLANS_* env vars are present (or not).
+    const envRegistry = env.CODEPLANS_API_KEY || env.CODEPLANS_URL || env.CODEPLANS_MCP_URL ? 'codeplans' : DEFAULT_REGISTRY
+    const registry = normalizeRegistry(file.registry || envRegistry)
+
+    return { account, inference, voice, foreman, registry }
   }
 
   get account() {
@@ -234,6 +240,10 @@ export class SettingsStore {
     return this.read().foreman
   }
 
+  get registry() {
+    return this.read().registry
+  }
+
   /** True when an account has both an API key and an MCP URL. */
   accountConfigured() {
     const a = this.account
@@ -242,7 +252,7 @@ export class SettingsStore {
 
   /** Settings safe to return over HTTP: no raw keys. */
   redacted() {
-    const { account, inference, voice, foreman } = this.read()
+    const { account, inference, voice, foreman, registry } = this.read()
     return {
       configured: Boolean((account.apiKey || account.apiKeyRef) && account.mcpUrl),
       needsSetup: !((account.apiKey || account.apiKeyRef) && account.mcpUrl),
@@ -259,6 +269,8 @@ export class SettingsStore {
       inference: { ...inference, apiKey: inference.apiKey || inference.apiKeyRef ? '••••' : null },
       voice,
       foreman,
+      registry,
+      registries: registryOptions(),
     }
   }
 

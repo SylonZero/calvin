@@ -34,7 +34,7 @@ function countPhrase(n, one, many) {
 export function buildSituation(desk) {
   if (!desk) return null
   if (desk.connections?.codeplans && desk.connections.codeplans !== 'ok') {
-    return "CodePlans isn't answering right now, so I can't see what's waiting for you yet."
+    return "Your spec registry (CodePlans) isn't answering right now, so I can't see what's waiting for you yet."
   }
   const rows = desk.queue?.rows || []
   const total = Number(desk.queue?.total || rows.length || 0)

@@ -137,7 +137,7 @@ test('model-led history is append-only within a walkthrough item segment and sta
   // No walkthrough or focus context in a free segment; the stable prompt is
   // fixed and the dynamic block still states what the key can write.
   assert.equal(free.calls[0].req.system.stable, MODEL_LED_SYSTEM_PROMPT)
-  assert.match(free.calls[0].req.system.dynamic, /WRITES — the user's key can record review decisions/)
+  assert.match(free.calls[0].req.system.dynamic, /WRITES — the user's spec registry \(CodePlans\) key can record review decisions/)
 })
 
 test('the free model conversation starts fresh after 12 user turns (and stays append-only before that)', async () => {
