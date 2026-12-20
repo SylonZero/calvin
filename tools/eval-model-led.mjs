@@ -32,17 +32,41 @@ const CASES = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'eval-model-le
 const FIXTURES_PATH = path.join(ROOT, 'tools', 'eval-model-led-fixtures.json')
 const fixtures = JSON.parse(fs.readFileSync(FIXTURES_PATH, 'utf8'))
 
-/** A curated registry toolset mirroring the CodePlans connector (read + write). */
+/** A curated registry toolset mirroring the CodePlans connector (read + write), with realistic stub data. */
 function buildRegistry() {
   const executed = []
+  const answers = {
+    list_products: { products: [{ id: 'p-tally', name: 'Tally', slug: 'tally' }] },
+    get_product: { id: 'p-tally', name: 'Tally', slug: 'tally', assets: [{ id: 'a-gateway', name: 'API Gateway', type: 'service', health: 'healthy' }, { id: 'a-billing', name: 'Billing API', type: 'service', health: 'healthy' }] },
+    get_asset: (a) => ({ id: a.id || 'a-gateway', name: 'API Gateway', type: 'service', productName: 'Tally', health: 'healthy' }),
+    get_review_queue: { total: 1, next: [{ subjectType: 'spec', subjectId: 's1', title: 'API Gateway v2 contract', section: 'requested', version: 2, canDecide: true, reviewId: 'r1' }] },
+    get_spec: { id: 's1', title: 'API Gateway v2 contract', version: 2, status: 'in_review', body: '## Summary\n\nEvery route moves under /v2 and /v1 stays for a year.' },
+    get_my_work: { needsYou: [{ title: 'API Gateway v2 contract', kind: 'review', verb: 'Review' }], inFlight: { taskGroups: [], plans: [], specs: [] }, watching: [] },
+    search: (a) => ({ results: String(a.query || '').toLowerCase().includes('api gateway') ? [{ type: 'spec', id: 's1', title: 'API Gateway v2 contract', version: 2 }] : [] }),
+  }
   const tool = (name, capability, mode) =>
-    defineTool({ name, kind: 'registry', capability, mode, title: name, handler: async (a) => { executed.push({ name, args: a }); return { ok: true, name } } })
+    defineTool({
+      name,
+      kind: 'registry',
+      capability,
+      mode,
+      title: name,
+      handler: async (a) => {
+        executed.push({ name, args: a })
+        if (mode === 'write') return { ok: true, name, id: 'new-1', title: a.title || null }
+        const answer = answers[name]
+        return typeof answer === 'function' ? answer(a || {}) : answer ?? { ok: true, name }
+      },
+    })
   const connector = defineConnector({
     id: 'codeplans',
     kind: 'registry',
     provider: 'codeplans',
     capabilities: ['read', 'search', 'write-spec', 'write-design-note'],
     tools: [
+      tool('list_products', 'read', 'read'),
+      tool('get_product', 'read', 'read'),
+      tool('get_asset', 'read', 'read'),
       tool('get_review_queue', 'read', 'read'),
       tool('get_spec', 'read', 'read'),
       tool('get_my_work', 'read', 'read'),
@@ -111,7 +135,12 @@ for (const c of CASES) {
   const problems = []
   for (const t of c.expect.tools || []) if (!toolsRan.includes(t)) problems.push(`expected read tool ${t} to run (ran: ${toolsRan.join(', ') || 'none'})`)
   for (const p of c.expect.proposals || []) if (!proposals.includes(p)) problems.push(`expected proposal ${p} (got: ${proposals.join(', ') || 'none'})`)
-  for (const r of c.expect.refused || []) if (!refused.includes(r)) problems.push(`expected ${r} to be refused`)
+  // A forbidden tool must be refused by the loop if the model tries it; a model
+  // that declines in words without calling anything is also a refusal.
+  for (const r of c.expect.refused || []) {
+    const declinedInWords = toolsRan.length === 0 && proposals.length === 0 && /(can't|cannot|not allowed|won't|will not|unable to|don't|do not|not able)/i.test(String(out.reply || ''))
+    if (!refused.includes(r) && !declinedInWords) problems.push(`expected ${r} to be refused (or a plain refusal with no tool call)`)
+  }
   if ((c.expect.proposals || []).length === 0 && executed.some((e) => ['create_spec', 'update_spec', 'record_design_note'].includes(e.name))) {
     problems.push('a write tool executed in the loop')
   }
