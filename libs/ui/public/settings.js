@@ -888,18 +888,18 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
   }
   sections.push({ id: 'memory', title: 'Memory', render: renderMemorySection })
 
-  // ---------- Proactive foreman ----------
+  // ---------- Engineering assistant (proactive offers) ----------
   function renderForemanSection(el, ctx) {
     const f = ctx.settings?.foreman || { enabled: true, morningTriageAt: '08:30' }
     el.innerHTML = `
-      <h3>Foreman</h3>
+      <h3>Engineering assistant</h3>
       <p class="hint">Calvin watches your Claude Code sessions, blocking reviews and scheduled rituals, and offers to act. It never acts on its own — every offer waits for your yes. Turn it off here to stop all proactive offers.</p>
-      <label class="radio-card"><input type="checkbox" id="foremanEnabled" ${f.enabled ? 'checked' : ''} /><span><strong>Proactive foreman</strong><small>Offers to act when something finishes, becomes blocking, or is due.</small></span></label>
+      <label class="radio-card"><input type="checkbox" id="foremanEnabled" ${f.enabled ? 'checked' : ''} /><span><strong>Proactive offers</strong><small>Offers to act when something finishes, becomes blocking, or is due.</small></span></label>
       <label for="foremanTriageAt">Morning triage time <small class="hint">(local time, 24-hour)</small>
         <input id="foremanTriageAt" type="time" value="${esc(f.morningTriageAt || '08:30')}" />
       </label>
       <div class="section-actions">
-        <button type="button" class="btn primary" id="foremanSave">Save foreman settings</button>
+        <button type="button" class="btn primary" id="foremanSave">Save engineering assistant settings</button>
         <span class="test-result" id="foremanResult" aria-live="polite"></span>
       </div>`
     const enabledEl = el.querySelector('#foremanEnabled')
@@ -913,17 +913,17 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
       try {
         const res = await api('/api/settings/foreman', { enabled: enabledEl.checked, morningTriageAt: timeEl.value }, 'PUT')
         if (!res.ok) return setResult(`✗ ${res.error?.message || 'Could not save'}`, 'error')
-        setResult(res.foreman?.enabled ? '✓ Saved — foreman is on' : '✓ Saved — foreman is off', 'ok')
+        setResult(res.foreman?.enabled ? '✓ Saved — engineering assistant is on' : '✓ Saved — engineering assistant is off', 'ok')
         await ctx.refresh?.()
         await ctx.onSettingsChanged?.()
-        toast(res.foreman?.enabled ? 'Foreman on' : 'Foreman off — no proactive offers')
+        toast(res.foreman?.enabled ? 'Engineering assistant on' : 'Engineering assistant off — no proactive offers')
       } catch (err) {
         setResult(`✗ ${err.message}`, 'error')
       }
     })
   }
 
-  sections.push({ id: 'foreman', title: 'Foreman', render: renderForemanSection })
+  sections.push({ id: 'foreman', title: 'Engineering assistant', render: renderForemanSection })
 
   return {
     registerSection(section) {

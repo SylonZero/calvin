@@ -223,7 +223,7 @@ export class Orchestrator {
       title: event.title || 'Calvin',
       meta: event.meta || '',
       body: event.body || event.question || '',
-      kindLabel: event.kindLabel || 'Foreman',
+      kindLabel: event.kindLabel || 'Engineering assistant',
     }
     ctx.foremanOffer = offer
     ctx.pendingOffer = createPendingOffer({ intent: offer.intent, args: offer.args, say: offer.say, question: offer.question, ttlMs, now })
