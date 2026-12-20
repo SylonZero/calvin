@@ -1,7 +1,9 @@
 /**
  * Rituals Calvin writes itself — markdown in the existing ritual format, built
- * from a completed ritual run or a multi-step model-led session (≥3 tool
- * steps). Every generated ritual is validated with the existing parser and
+ * from any completed factory loop (a built-in or learned ritual such as
+ * planning a feature, a hand-off and its follow-up, a release check) or a
+ * multi-step model-led session (≥3 tool steps). Every generated ritual is
+ * validated with the existing parser and
  * every tool it names must be in the curated toolset; anything else is
  * rejected. The orchestrator reads the steps back and writes only on yes.
  */
@@ -162,10 +164,56 @@ export function validateLearnedRitual(markdown, { curatedTools = [], maxSteps = 
   return { ok: true, errors: [], ritual }
 }
 
+/** Plain words for a tool, so read-backs never show raw tool names. */
+const TOOL_LABELS = Object.freeze({
+  get_my_work: "what's in flight",
+  get_review_queue: 'your reviews',
+  get_review: 'a review',
+  get_spec: 'a spec',
+  get_spec_outline: 'a spec outline',
+  get_spec_section: 'a spec section',
+  diff_spec: 'spec changes',
+  get_code_plan: 'a plan',
+  list_products: 'products',
+  get_product: 'a product',
+  list_assets: 'assets',
+  get_asset: 'an asset',
+  list_comments: 'comments',
+  list_notifications: 'notifications',
+  search: 'search',
+  create_spec: 'draft a spec',
+  update_spec: 'update a spec',
+  create_code_plan: 'draft a plan',
+  create_task: 'add tasks',
+  record_design_note: 'record a design note',
+  decide_review: 'record a decision',
+  approve_spec: 'approve a spec',
+  add_comment: 'add a comment',
+  defer_review_item: 'defer a review',
+  resolve_comment: 'resolve a comment',
+  snooze_notifications: 'snooze notifications',
+  mark_notifications_done: 'mark notifications done',
+  list_sessions: 'coding sessions',
+  get_session: 'a coding session',
+  get_session_changes: 'what changed',
+  get_repo: 'the repo',
+  list_pull_requests: 'pull requests',
+  list_changed_files: 'changed files',
+  start_session: 'hand off to the coding agent',
+  resume_session: 'resume the coding session',
+  search_past_sessions: 'past conversations',
+  remember_fact: 'remember a fact',
+})
+
+export function toolLabel(name) {
+  return TOOL_LABELS[name] || String(name || '').replace(/[_.]+/g, ' ').trim()
+}
+
 /** Deterministic read-back of a ritual's steps before it is saved. */
 export function ritualReadback(ritual, { verb = 'save this' } = {}) {
   const steps = (ritual.steps || []).map((s, i) => `${i + 1}. ${s.title}`).join('; ')
-  return `I'd ${verb} as a ritual: "${ritual.title}" — ${ritual.steps.length} step${ritual.steps.length === 1 ? '' : 's'}: ${steps}. Allowed tools: ${ritual.allowedTools.join(', ')}.`
+  const canUse = [...new Set((ritual.allowedTools || []).map(toolLabel))].join(', ')
+  return `I'd ${verb} as a ritual: "${ritual.title}" — ${ritual.steps.length} step${ritual.steps.length === 1 ? '' : 's'}: ${steps}. It can use: ${canUse}.`
 }
 
 /**

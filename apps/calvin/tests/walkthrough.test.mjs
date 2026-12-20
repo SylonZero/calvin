@@ -99,11 +99,11 @@ async function runWalkthrough(modality) {
   assert.equal(res.intent, 'confirm')
   assert.equal(writeCalls.filter((c) => c.name === 'record_design_note').length, 1)
 
-  // Audit log: three confirmed writes with this modality.
+  // Audit log: three confirmed writes with this modality, each with its own kind.
   const decisions = listDecisions(db.db)
   assert.equal(decisions.length, 3)
   assert.ok(decisions.every((d) => d.modality === modality))
-  assert.ok(decisions.every((d) => d.kind === 'registry_write'))
+  assert.deepEqual(decisions.map((d) => d.kind).sort(), ['design_note', 'harness_handoff', 'registry_write'])
   assert.equal(voiceCalls.filter((n) => ['create_spec', 'update_spec', 'create_code_plan', 'create_task', 'record_design_note'].includes(n)).length, 0, 'no write went through the voice endpoint')
   db.close()
 }

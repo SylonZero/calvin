@@ -19,6 +19,22 @@ export function ftsQuery(query) {
   return [...new Set(tokens)].slice(0, 12).map((t) => `"${t}"`).join(' OR ')
 }
 
+/** Plain words for a recorded decision's kind, so search results read naturally. */
+export const DECISION_KIND_LABELS = Object.freeze({
+  review_decision: 'Decision',
+  registry_write: 'Recorded write',
+  harness_handoff: 'Hand-off',
+  design_note: 'Design note',
+  memory_write: 'Memory',
+  memory_forget: 'Memory',
+  ritual_write: 'Ritual',
+})
+
+export function decisionSearchText(entry = {}) {
+  const label = DECISION_KIND_LABELS[entry.kind] || String(entry.kind || 'decision').replace(/_/g, ' ')
+  return `${label}: ${entry.summary || ''}${entry.targetRef ? ` (${entry.targetRef})` : ''}`
+}
+
 export function indexSessionText(db, { text, kind = 'turn', ref = null, at = nowIso() } = {}) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 4000)
   if (!clean) return null

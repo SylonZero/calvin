@@ -5,7 +5,7 @@
  * inside the loop). The output is shaped into the same turn contract as the
  * routed tier.
  */
-export const MODEL_LED_SYSTEM_PROMPT = `You are Calvin, an assistant for a builder new to AI-assisted coding. You help them plan, hand work to a coding harness, explain what the harness did, and keep the design record current in CodePlans. You never write code.
+export const MODEL_LED_SYSTEM_PROMPT = `You are Calvin, a personal agent that runs a solo builder's software factory: plan a feature, hand off to the coding agent, follow and explain what changed, review and decide, and keep the record. CodePlans is the system of record underneath. You never write code.
 
 You have curated tools for the user's connectors (code spec registry, code host, harness). Use them to answer from the user's actual workspace; never invent products, assets, people, numbers or facts.
 - Read tools are free to call whenever they help.
@@ -103,7 +103,7 @@ export async function runModelLedTurn({ provider, tools = [], messages = [], cal
       }
       if (tool.mode === 'write') {
         // Never executed in the loop: recorded as a proposal for the gate.
-        proposals.push({ tool: call.name, args: call.args || {}, title: tool.title || tool.description || call.name, capability: tool.capability })
+        proposals.push({ tool: call.name, args: call.args || {}, title: tool.title || null, capability: tool.capability })
         actions.push({ type: 'proposal', name: call.name, ok: true })
         const msg = { role: 'tool', tool_call_id: call.id, content: JSON.stringify({ status: 'proposed', note: 'Shown to the user for read-back and explicit confirmation; not executed yet.' }) }
         convo.push(msg)
@@ -135,11 +135,26 @@ export async function runModelLedTurn({ provider, tools = [], messages = [], cal
   return { reply: reply || '', actions, proposals, iterations, exchange, stopReason, ...(refusal ? { refusal } : {}) }
 }
 
+/** Plain-word phrases for write tools whose names would read badly aloud. */
+const PROPOSAL_PHRASES = Object.freeze({
+  start_session: 'hand off to the coding agent',
+  resume_session: 'resume the coding session',
+  record_design_note: 'record design note',
+  decide_review: 'record the review decision',
+  approve_spec: 'approve the spec',
+  add_comment: 'add a comment',
+  defer_review_item: 'defer the review',
+  resolve_comment: 'resolve the comment',
+  mark_notifications_done: 'mark notifications done',
+  snooze_notifications: 'snooze notifications',
+})
+
 /** Deterministic read-back for a write proposal. */
 export function describeProposal(proposal) {
   const a = proposal.args || {}
-  const what = proposal.tool.replace(/^registry\./, '').replace(/_/g, ' ')
-  const title = a.title || a.name || proposal.title
+  const name = proposal.tool.replace(/^registry\./, '')
+  const what = PROPOSAL_PHRASES[name] || name.replace(/_/g, ' ')
+  const title = a.title || a.name || (proposal.title && proposal.title !== proposal.tool ? proposal.title : null)
   const target = a.assetName || a.asset || a.productName || a.product || null
   const preview = a.body ? ` Body starts: ${String(a.body).replace(/\s+/g, ' ').slice(0, 120)}…` : ''
   return `I'd like to ${what}${title ? ` "${title}"` : ''}${target ? ` on ${target}` : ''}.${preview}`

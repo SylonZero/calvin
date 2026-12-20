@@ -792,11 +792,11 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
   function renderMemorySection(el, ctx) {
     el.innerHTML = `
       <h3>Memory</h3>
-      <p class="hint">Facts Calvin remembers about you and this project. It only saves one after you say yes, and forgetting closes the old fact — nothing is deleted.</p>
+      <p class="hint">Facts Calvin remembers about you and your project — your stack, conventions, skill level, goals, and why decisions were made. It only saves one after you say yes, and forgetting closes the old fact — nothing is deleted.</p>
       <div class="memory-list" id="memoryList"><p class="hint">Loading memory…</p></div>
       <div class="form-row memory-add">
         <label for="memoryText">Add a fact
-          <input id="memoryText" type="text" autocomplete="off" placeholder="e.g. I prefer tabs over spaces" />
+          <input id="memoryText" type="text" autocomplete="off" placeholder="e.g. I'm new to TypeScript, or we use pnpm workspaces" />
         </label>
         <label for="memoryScope">Scope
           <select id="memoryScope"><option value="user">User</option><option value="project">This project</option></select>
@@ -819,7 +819,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
                 `<div class="memory-row" data-id="${esc(f.id)}"><span class="memory-scope">${esc(f.scope === 'project' ? 'project' : 'user')}</span><span class="memory-text">${esc(f.text)}</span><span class="memory-actions"><button type="button" class="btn" data-edit="${esc(f.id)}">Edit</button><button type="button" class="btn" data-remove="${esc(f.id)}">Remove</button></span></div>`,
             )
             .join('')
-        : '<p class="hint">Nothing remembered yet. Say "remember that I prefer…" in chat, or add a fact here.</p>'
+        : '<p class="hint">Nothing remembered yet. Say "remember that we use pnpm workspaces" in chat, or add a fact here.</p>'
     }
     const load = async () => {
       try {

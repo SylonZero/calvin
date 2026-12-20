@@ -81,17 +81,17 @@ test('/api/memory lists, adds, edits and forgets facts (nothing is deleted)', as
   assert.deepEqual(empty.data.facts, [])
   assert.deepEqual(empty.data.caps, { user: 30, project: 50 })
 
-  const added = await jsonReq(`${base}/api/memory`, 'POST', { text: 'I prefer tabs over spaces', scope: 'user' })
+  const added = await jsonReq(`${base}/api/memory`, 'POST', { text: "I'm new to TypeScript", scope: 'user' })
   assert.equal(added.status, 200)
-  assert.equal(added.data.fact.text, 'I prefer tabs over spaces')
+  assert.equal(added.data.fact.text, "I'm new to TypeScript")
   const id = added.data.fact.id
 
   const list1 = await jsonReq(`${base}/api/memory`, 'GET')
   assert.equal(list1.data.facts.length, 1)
 
-  const edited = await jsonReq(`${base}/api/memory/${id}`, 'PATCH', { text: 'I prefer four spaces' })
+  const edited = await jsonReq(`${base}/api/memory/${id}`, 'PATCH', { text: "I'm comfortable with TypeScript" })
   assert.equal(edited.status, 200)
-  assert.equal(edited.data.fact.text, 'I prefer four spaces')
+  assert.equal(edited.data.fact.text, "I'm comfortable with TypeScript")
 
   const removed = await jsonReq(`${base}/api/memory/${id}`, 'DELETE')
   assert.equal(removed.status, 200)
@@ -109,13 +109,13 @@ test('turns and confirmed decisions feed the past-session search; /api/config li
   const sessionId = await startSession(base)
 
   // A confirmed memory write is audited as a decision and indexed for search.
-  const propose = await jsonReq(`${base}/api/turn`, 'POST', { sessionId, modality: 'text', text: 'Remember that I prefer tabs over spaces' })
+  const propose = await jsonReq(`${base}/api/turn`, 'POST', { sessionId, modality: 'text', text: 'Remember that we use pnpm workspaces' })
   assert.equal(propose.data.pending, true)
   const confirm = await jsonReq(`${base}/api/turn`, 'POST', { sessionId, modality: 'text', text: 'Yes' })
   assert.match(confirm.data.spoken, /^Done\. I'll remember/)
   assert.equal(app.memory.factsInForce({ scope: 'user' }).length, 1)
 
-  const hits = app.sessionSearch.search('tabs', { limit: 10 })
+  const hits = app.sessionSearch.search('pnpm', { limit: 10 })
   assert.ok(hits.matches.some((m) => m.kind === 'turn'), 'turn text is indexed')
   assert.ok(hits.matches.some((m) => m.kind === 'decision'), 'confirmed decision is indexed')
   assert.ok(hits.matches.every((m) => typeof m.at === 'string' && m.at.length >= 10))
@@ -123,18 +123,18 @@ test('turns and confirmed decisions feed the past-session search; /api/config li
   // A learned ritual in userData shows up in /api/config marked learned.
   const store = createLearnedRitualStore({ dir: learnedDir })
   store.save({
-    id: 'queue-glance',
-    markdown: `---\nid: queue-glance\ntitle: Queue glance\nrole: Learned\ndescription: Look at the queue\nallowedTools: get_review_queue\n---\n\n## 1. Open the queue\naction: queue_top\nprompt: What is waiting?\ntools: get_review_queue\nexit: Queue open.\n`,
+    id: 'plan-check',
+    markdown: `---\nid: plan-check\ntitle: Plan check\nrole: Learned\ndescription: Read the spec before planning\nallowedTools: get_spec\n---\n\n## 1. Read the spec\nprompt: Which spec are we planning from?\ntools: get_spec\nexit: Spec read.\n`,
   })
   const config = await jsonReq(`${base}/api/config`, 'GET')
-  const learned = config.data.rituals.find((r) => r.id === 'queue-glance')
+  const learned = config.data.rituals.find((r) => r.id === 'plan-check')
   assert.ok(learned, 'learned ritual listed')
   assert.equal(learned.learned, true)
-  assert.ok(config.data.rituals.find((r) => r.id === 'spec-review').learned === false, 'built-ins are not marked learned')
+  assert.ok(config.data.rituals.find((r) => r.id === 'plan-a-feature').learned === false, 'built-ins are not marked learned')
 
   // A new session loads the learned ritual and can start it.
   const session2 = await startSession(base)
-  const started = await jsonReq(`${base}/api/turn`, 'POST', { sessionId: session2, modality: 'text', text: 'Start the Queue glance ritual' })
+  const started = await jsonReq(`${base}/api/turn`, 'POST', { sessionId: session2, modality: 'text', text: 'Start the Plan check ritual' })
   assert.equal(started.data.intent, 'start_ritual')
-  assert.match(started.data.spoken, /Starting Queue glance/)
+  assert.match(started.data.spoken, /Starting Plan check/)
 })
