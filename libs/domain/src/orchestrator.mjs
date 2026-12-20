@@ -1071,7 +1071,7 @@ export class Orchestrator {
       case 'read_focus':
         return this.#readFocus(deps)
       case 'harness_status':
-        return this.#harnessStatus(deps, args)
+        return this.#harnessStatus(deps, args, { foremanBefore })
       case 'lens_critique':
         return this.#lensCritique(args.query)
       case 'suggest_patterns':
@@ -1279,6 +1279,9 @@ export class Orchestrator {
         const latest = sessions[0]
         const changes = (await deps.callTool('get_session_changes', { sessionId: latest.sessionId })) || {}
         const files = changes.filesTouched || []
+        // Remember which session was reviewed so the next design note names it.
+        const label = latest.title || String(latest.lastMessage || changes.lastMessage || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || null
+        ctx.lastHarnessReview = { sessionId: latest.sessionId, title: label }
         const speech = `Latest Claude Code session ${String(latest.sessionId).slice(0, 8)} is ${changes.status || latest.status || 'idle'}${files.length ? ` and touched ${files.length} file${files.length === 1 ? '' : 's'}: ${files.slice(0, 4).join(', ')}` : ''}. ${changes.lastMessage ? `It said: ${String(changes.lastMessage).slice(0, 160)}` : ''}`.trim()
         return { speech, detail: JSON.stringify(changes, null, 2), completeStep: true, card: { type: 'generic', kindLabel: 'Harness changes', title: `Session ${String(latest.sessionId).slice(0, 8)}`, meta: changes.status || 'idle', body: files.join('\n') || 'No files touched yet.' } }
       }
@@ -1295,7 +1298,11 @@ export class Orchestrator {
         if (!registry || !registry.hasCapability('write-design-note')) {
           return { speech: 'Your registry connection cannot record design notes yet — connect with an author-scoped key.', completeStep: false, card: fallbackCard() }
         }
-        const title = `What changed: ${ctx.focusReview?.title || ctx.activeAsset?.name || ctx.activeProduct?.name || 'project'}`
+        // After "Understand the change" the note is about the coding session
+        // that was just reviewed, so its title names that session's task (the
+        // desk uses it to move the session from Running to Recorded today).
+        const subject = ctx.lastHarnessReview?.title || ctx.focusReview?.title || ctx.activeAsset?.name || ctx.activeProduct?.name || 'project'
+        const title = `What changed: ${subject}`
         const proposal = { tool: 'record_design_note', args: { title, body: 'Summary of what changed structurally and why, drafted from the session and spec context.' }, title }
         const staged = this.#stageWriteProposal(proposal)
         return { ...staged, completeStep: false }
@@ -1391,6 +1398,7 @@ export class Orchestrator {
       reviewId: item.reviewId,
       canDecide: item.canDecide,
       canRatify: item.canRatify,
+      running: Boolean(item.running),
       why: item.why,
       section: item.section,
       rank: item.rank,
@@ -2013,7 +2021,7 @@ export class Orchestrator {
   }
 
   /** Read-only harness status: which Claude Code sessions exist and what they are doing. */
-  async #harnessStatus(deps, args = {}) {
+  async #harnessStatus(deps, args = {}, { foremanBefore = null } = {}) {
     const ctx = this.ctx
     const harness = this.connectors?.resolve('harness', { projectId: ctx.projectId || null })
     if (!harness || !harness.hasCapability('observe')) {
@@ -2031,6 +2039,11 @@ export class Orchestrator {
         return { speech: `I couldn't read that Claude Code session: ${err?.message || err}` }
       }
       const files = changes.filesTouched || []
+      // The foreman's "Claude Code finished <task>" offer names the task; keep
+      // it so a design note recorded next is titled after the session.
+      const offerTask = foremanBefore?.title ? String(foremanBefore.title).replace(/^Claude Code\s*·\s*/i, '').trim() : null
+      const fallback = String(changes.lastMessage || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || null
+      ctx.lastHarnessReview = { sessionId, title: offerTask || changes.title || fallback }
       const speech = `Claude Code session ${short} is ${changes.status || 'idle'}${files.length ? ` and touched ${files.length} file${files.length === 1 ? '' : 's'}: ${files.slice(0, 4).join(', ')}` : ' and touched no files'}. ${changes.lastMessage ? `It said: ${String(changes.lastMessage).slice(0, 200)}` : ''}`.trim()
       return {
         speech,
@@ -2054,6 +2067,9 @@ export class Orchestrator {
       return { speech: 'There are no Claude Code sessions for this project yet.' }
     }
     const top = sessions.slice(0, 3)
+    const newest = sessions[0]
+    const newestLabel = newest?.title || String(newest?.lastMessage || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || null
+    if (newest?.sessionId) ctx.lastHarnessReview = { sessionId: newest.sessionId, title: newestLabel }
     const rows = top.map((s, i) => ({
       rank: i + 1,
       title: s.sessionId ? `Session ${String(s.sessionId).slice(0, 8)}` : `Session ${i + 1}`,
@@ -2076,7 +2092,7 @@ export class Orchestrator {
     if (ctx.focusReview) {
       return review.readSubject(ctx, deps, {
         subject: { subjectType: ctx.focusReview.subjectType, subjectId: ctx.focusReview.subjectId },
-        item: { title: ctx.focusReview.title, why: ctx.focusReview.why, section: ctx.focusReview.section, rank: ctx.focusReview.rank },
+        item: { title: ctx.focusReview.title, why: ctx.focusReview.why, section: ctx.focusReview.section, rank: ctx.focusReview.rank, running: Boolean(ctx.focusReview.running) },
       })
     }
     if (ctx.activeAsset) {

@@ -257,6 +257,19 @@ export function parseIntent(text, ctx = {}) {
   }
 
   // --- Rituals ---
+  // The redesign's loop chips: "Start a review pass" opens the queue
+  // walkthrough; "Record the design note" starts the design-note ritual.
+  // (A phrase with extra content, like "record a design note about what
+  // changed in X", is left to the normal routing / model-led tier.)
+  if (
+    /\b(start|begin|run|do|open|take me through)\b.*\breview\s+pass\b/.test(norm) ||
+    /^(?:a\s+|the\s+)?review\s+pass(?:\s+please)?$/.test(norm)
+  ) {
+    return { intent: 'start_ritual', args: { query: 'queue walkthrough' } }
+  }
+  if (/^(?:please\s+)?(?:record|write|draft|save)\s+(?:the|a|this|that)?\s*design\s+note(?:\s+(?:now|please|for\s+(?:this|it)))?$/.test(norm)) {
+    return { intent: 'start_ritual', args: { query: 'record a design note' } }
+  }
   if (
     /\b(start|begin|run|launch|do)\b.*\b(ritual|spec review|morning triage|release check|queue walkthrough|walkthrough|walk the queue)\b/.test(norm) ||
     /^(spec review|morning triage|release check|queue walkthrough|walkthrough)( ritual)?$/.test(norm) ||
@@ -286,6 +299,13 @@ export function parseIntent(text, ctx = {}) {
   }
 
   // --- Lens switching ---
+  // "Look at this as architect" (the Context panel's lens chips).
+  const lookAs = norm.match(/^look at (?:this|it) as (?:an?\s+)?(.+)$/)
+  if (lookAs) {
+    const lens = matchLens(lookAs[1])
+    if (lens) return { intent: 'switch_lens', args: { lens } }
+    return { intent: 'lens_critique', args: { query: raw.trim() } }
+  }
   if (
     /\b(switch|change|use|show|view|be in|as|give me|put me in)\b.*\b(view|lens|mode|perspective)\b/.test(norm) ||
     /\b(architect|developer|code owner|codeowner|eng manager|engineering manager|admin)\s+(view|lens|mode|perspective)\b/.test(norm) ||
@@ -514,6 +534,8 @@ export function parseSnooze(norm) {
   if (/^(snooze|snooze it|snooze this|remind me later|remind me later please|later|not now|not right now|in a bit|in a while|give me a bit)( please| thanks| thank you)?$/.test(norm)) {
     return 30
   }
+  if (/^(?:snooze|snooze it|snooze this)(?:\s+(?:for|until))?\s+(?:an?\s+)?(?:hour|hr|h)$/.test(norm)) return 60
+  if (/^(?:snooze|snooze it|snooze this)(?:\s+(?:for|until))?\s+(?:a\s+)?(?:minute|min)$/.test(norm)) return 1
   const m = norm.match(/^snooze(?:\s+(?:it|this))?(?:\s+(?:for|until))?\s+(\d+)\s*(m|min|mins|minute|minutes|h|hr|hour|hours)$/)
   if (m) {
     const n = Number(m[1])

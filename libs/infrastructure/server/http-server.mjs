@@ -39,8 +39,9 @@ import { normalizeAccountUrl, testAccountConnection } from './account.mjs'
 import { buildGreeting } from './greeting.mjs'
 import { loadRitualsFromDir } from '../rituals.mjs'
 import { createLearnedRitualStore, learnedRitualsDir } from '../learned-rituals.mjs'
-import { openDatabase, importLegacyConfig, recordDecision, startRitualRun, updateRitualRun, getRitualRun, upsertProject, listProjects, setActiveProject, getActiveProject, createMemoryStore, createSessionSearch, decisionSearchText, MEMORY_CAPS, MEMORY_SCOPES, createForemanStore, createMemoryForemanStore } from '../db/index.mjs'
+import { openDatabase, importLegacyConfig, recordDecision, startRitualRun, updateRitualRun, getRitualRun, upsertProject, listProjects, setActiveProject, getActiveProject, listForemanEvents, createMemoryStore, createSessionSearch, decisionSearchText, MEMORY_CAPS, MEMORY_SCOPES, createForemanStore, createMemoryForemanStore } from '../db/index.mjs'
 import { ConnectorRegistry, createCodePlansRegistryConnector, createClaudeCodeHarnessConnector, createGitHubCodeHostConnector, createClaudeRunner, createTranscriptAdapter } from '../connectors/index.mjs'
+import { annotateQueueRows, buildDesk, buildHistory, createRunningLabels, defaultSectionLabel } from './desk.mjs'
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -101,7 +102,7 @@ export function orchestratorState(orchestrator) {
     defaultLens: ctx.defaultLens,
     product: ctx.activeProduct,
     asset: ctx.activeAsset,
-    focus: ctx.focusReview ? { title: ctx.focusReview.title, subjectType: ctx.focusReview.subjectType, version: ctx.focusReview.version } : null,
+    focus: ctx.focusReview ? { title: ctx.focusReview.title, subjectType: ctx.focusReview.subjectType, version: ctx.focusReview.version, running: Boolean(ctx.focusReview.running) } : null,
     pendingConfirmation: ctx.pendingConfirmation
       ? { title: ctx.pendingConfirmation.title, decision: ctx.pendingConfirmation.decision, version: ctx.pendingConfirmation.version, expiresAt: ctx.pendingConfirmation.expiresAt }
       : null,
@@ -148,6 +149,11 @@ export function createAppServer({
   createForeman = null,
   // Test seams for the foreman (fake clock, fake connectors, autoStart: false).
   foremanOptions = null,
+  // Plain review-section labels ('blocking' → 'Needs your decision'), injected
+  // by the app from the domain's lensLabel so infrastructure never imports domain.
+  sectionLabel = null,
+  // Test seam: a fake Claude Code adapter (listSessions/getSession/…) for the desk.
+  harnessAdapter = null,
 } = {}) {
   if (typeof Orchestrator !== 'function') throw new Error('createAppServer requires an Orchestrator class')
   // Calvin's own database: opened and migrated by the orchestrator process when
@@ -348,7 +354,11 @@ export function createAppServer({
       const scope = url.searchParams.get('scope')
       const projectId = url.searchParams.get('projectId')
       const facts = memory.list({ scope: MEMORY_SCOPES.includes(scope) ? scope : null, projectId: projectId || null, includeClosed: false })
-      return sendJson(res, 200, { ok: true, facts, caps: MEMORY_CAPS })
+      // Closed facts (superseded or forgotten) for "What we believed before".
+      const history = memory
+        .list({ scope: MEMORY_SCOPES.includes(scope) ? scope : null, projectId: projectId || null, includeClosed: true })
+        .filter((f) => f.validTo)
+      return sendJson(res, 200, { ok: true, facts, history, caps: MEMORY_CAPS })
     }
     if (req.method === 'POST' && url.pathname === '/api/memory') {
       if (!memory) return sendJson(res, 503, { ok: false, error: 'No database is configured' })
@@ -456,6 +466,33 @@ export function createAppServer({
       })
       if (project.active) setActiveProject(database.db, project.id)
       return sendJson(res, 200, { ok: true, project, active: getActiveProject(database.db) })
+    }
+
+    // Desk snapshot for the v3 UI: the review queue with plain section labels
+    // and running flags, coding agent sessions, today's records, the pending
+    // proactive offer, connection health and the project registry.
+    if (req.method === 'GET' && url.pathname === '/api/desk') {
+      const sid = url.searchParams.get('sessionId')
+      const session = sid ? sessions.get(sid) : [...sessions.values()].at(-1) || null
+      if (sid && !session) return sendJson(res, 404, { error: 'Session not found — start a session first' })
+      const redacted = store.redacted()
+      const desk = await buildDesk({
+        session,
+        database,
+        store,
+        configured: DEMO_MODE || Boolean(redacted.configured),
+        voiceUrl: VOICE_HTTP_URL,
+        sectionLabel: sectionLabel || defaultSectionLabel,
+      })
+      return sendJson(res, 200, desk)
+    }
+
+    // Past-session search for the History tab: read-only HTTP twin of the
+    // model-led search_past_sessions tool.
+    if (req.method === 'GET' && url.pathname === '/api/history') {
+      const q = url.searchParams.get('q') || ''
+      const limit = Number(url.searchParams.get('limit') || 10)
+      return sendJson(res, 200, { ok: true, ...buildHistory({ sessionSearch, query: q, limit }) })
     }
 
     if (req.method === 'GET' && url.pathname === '/api/settings') {
@@ -798,14 +835,39 @@ export function createAppServer({
         return sendJson(res, 400, { error: 'Provide userId or apiKey' })
       }
       const sessionMcpUrl = DEMO_MODE ? MCP_URL : store.account.mcpUrl || MCP_URL
-      const client = new CodePlansClient({ url: sessionMcpUrl, apiKey })
+      const rawClient = new CodePlansClient({ url: sessionMcpUrl, apiKey })
       // The real Claude Code runner: headless CLI with permissionMode default.
       // It uses the user's Anthropic key (env or the keychain entry saved for Claude).
       const resolvedInf = await resolvedInference()
       const anthropicKey = env.ANTHROPIC_API_KEY || (resolvedInf.provider === 'anthropic' ? resolvedInf.apiKey || (await keychainGet('inference.apiKey')) : null)
       const harnessRunner = createClaudeRunner({ apiKey: anthropicKey || null })
-      const harnessAdapter = createTranscriptAdapter({ runner: harnessRunner })
-      const harnessConnector = createClaudeCodeHarnessConnector({ adapter: harnessAdapter, cwd: env.CALVIN_PROJECT_CWD || process.cwd() })
+      const harnessAdapterImpl = harnessAdapter || createTranscriptAdapter({ runner: harnessRunner })
+      const harnessConnector = createClaudeCodeHarnessConnector({ adapter: harnessAdapterImpl, cwd: env.CALVIN_PROJECT_CWD || process.cwd() })
+      // Queue rows carry `running: true` while a Claude Code session is still
+      // working on them, so neither the review pass nor the engine can approve
+      // a subject that is still being built (story fix 2).
+      const taskBySession = () => {
+        const map = new Map()
+        if (!database) return map
+        try {
+          for (const ev of listForemanEvents(database.db)) {
+            const task = ev?.payload?.task || ev?.payload?.title
+            if (ev?.ref && task && (ev.kind === 'harness_finished' || ev.kind === 'handoff')) map.set(String(ev.ref), String(task))
+          }
+        } catch {
+          /* best effort */
+        }
+        return map
+      }
+      const runningLabels = createRunningLabels({ harnessConnector, taskBySession })
+      const client = {
+        callTool: async (name, args) => {
+          const res = await rawClient.callTool(name, args)
+          if (name === 'get_review_queue') annotateQueueRows(res, await runningLabels())
+          return res
+        },
+        listTools: () => rawClient.listTools(),
+      }
       // Writes use /api/mcp/mcp with an author-scoped key (CODEPLANS_WRITE_API_KEY
       // or the write key saved in Settings); the voice endpoint stays review-only.
       const accountForWrite = await resolvedAccount()
@@ -831,7 +893,7 @@ export function createAppServer({
       })
       if (database) orchestrator.ctx.projectId = getActiveProject(database.db)?.id || null
       const sessionId = crypto.randomUUID()
-      const session = { orchestrator, user, apiKey, createdAt: Date.now(), busy: false, foreman: null }
+      const session = { orchestrator, user, apiKey, createdAt: Date.now(), busy: false, foreman: null, harnessConnector, client }
       sessions.set(sessionId, session)
       // Verify the key works before handing back the session.
       try {

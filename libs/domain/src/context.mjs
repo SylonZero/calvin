@@ -128,7 +128,7 @@ export function contextSummary(ctx) {
     product: ctx.activeProduct,
     asset: ctx.activeAsset,
     focus: ctx.focusReview
-      ? { title: ctx.focusReview.title, subjectType: ctx.focusReview.subjectType, version: ctx.focusReview.version }
+      ? { title: ctx.focusReview.title, subjectType: ctx.focusReview.subjectType, version: ctx.focusReview.version, running: Boolean(ctx.focusReview.running) }
       : null,
     ritual: ctx.ritual
       ? { id: ctx.ritual.id, title: ctx.ritual.title, role: ctx.ritual.role, stepIndex: ctx.ritual.stepIndex, total: ctx.ritual.steps.length, completed: Boolean(ctx.ritual.completed), steps: ctx.ritual.steps.map((s, i) => ({ id: s.id, title: s.title, status: ctx.ritual.completed || i < ctx.ritual.stepIndex ? 'done' : i === ctx.ritual.stepIndex ? 'now' : 'todo' })) }

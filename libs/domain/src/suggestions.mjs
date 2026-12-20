@@ -32,6 +32,21 @@ export function suggestionEntries(intent, ctx = {}, _out = {}) {
   const focus = ctx.focusReview
   const canDecide = Boolean(focus && (focus.canDecide || focus.canRatify))
 
+  // After the "Understand the change" step (the review-what-the-harness-did
+  // ritual completes, or a harness status turn) the loop's next steps are
+  // recording the design note and starting a review pass.
+  const harnessLoopDone =
+    intent === 'harness_status' ||
+    (ctx.ritual?.completed &&
+      ctx.ritual.id === 'review-what-the-harness-did' &&
+      ['start_ritual', 'ritual_next', 'ritual_status'].includes(intent))
+  if (harnessLoopDone) {
+    add('Record the design note', null, null)
+    add('Start a review pass', null, null)
+    add("what's waiting for review", "Want to see what's waiting for review?", 'review_queue', { all: false })
+    return list
+  }
+
   // A running ritual drives the suggestions: the current step's prompt first.
   // Its menu is already pending in ritual state (choices), so it carries no
   // yes/no offer — "the first one" is handled by the router directly.
