@@ -52,7 +52,7 @@ export function registryBaseUrl(account) {
   }
 }
 
-export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = () => {} }) {
+export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = () => {}, openPanel = null }) {
   /** @type {{ id: string, title: string, render: (el: HTMLElement, ctx: object) => void }[]} */
   const sections = []
   let settings = null
@@ -312,7 +312,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
       el.className = 'settings-section'
       el.dataset.section = section.id
       body.appendChild(el)
-      section.render(el, { settings, refresh, api, toast, onSettingsChanged: async () => { await refresh(); await onSettingsChanged(settings) } })
+      section.render(el, { settings, refresh, api, toast, openPanel, onSettingsChanged: async () => { await refresh(); await onSettingsChanged(settings) } })
     }
     for (const [id, title, note] of [
       ['inference', 'Inference', 'Optional local inference provider and model — available in the next iteration.'],
@@ -977,18 +977,31 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
   }
   sections.push({ id: 'memory', title: 'Memory', render: renderMemorySection })
 
-  // ---------- Engineering assistant (proactive offers) ----------
-  function renderForemanSection(el, ctx) {
-    const f = ctx.settings?.foreman || { enabled: true, morningTriageAt: '08:30' }
+  // ---------- History: reachable from Settings (and ⌘K) ----------
+  function renderHistorySection(el, ctx) {
     el.innerHTML = `
-      <h3>Engineering assistant</h3>
-      <p class="hint">Calvin watches your Claude Code sessions, blocking reviews and scheduled rituals, and offers to act. It never acts on its own — every offer waits for your yes. Turn it off here to stop all proactive offers.</p>
-      <label class="radio-card"><input type="checkbox" id="foremanEnabled" ${f.enabled ? 'checked' : ''} /><span><strong>Proactive offers</strong><small>Offers to act when something finishes, becomes blocking, or is due.</small></span></label>
-      <label for="foremanTriageAt">Morning triage time <small class="hint">(local time, 24-hour)</small>
+      <h3>History</h3>
+      <p class="hint">Search past sessions, plans, hand-offs, explanations and decisions. Also available from ⌘K.</p>
+      <div class="section-actions"><button type="button" class="btn" id="openHistoryPanel">Open history</button></div>`
+    el.querySelector('#openHistoryPanel').addEventListener('click', () => {
+      closeSettings()
+      ctx.openPanel?.('history')
+    })
+  }
+  sections.push({ id: 'history', title: 'History', render: renderHistorySection })
+
+  // ---------- Offers (experimental): proactive offers, off by default ----------
+  function renderForemanSection(el, ctx) {
+    const f = ctx.settings?.foreman || { enabled: false, morningTriageAt: '08:30' }
+    el.innerHTML = `
+      <h3>Offers (experimental)</h3>
+      <p class="hint">Off by default. When on, Calvin watches your Claude Code sessions, blocking reviews and scheduled rituals, and offers to act (the bell in the top bar, the Offers panel and the switch in the left rail appear). It never acts on its own — every offer waits for your yes.</p>
+      <label class="radio-card"><input type="checkbox" id="foremanEnabled" ${f.enabled ? 'checked' : ''} /><span><strong>Offers (experimental)</strong><small>Offer to act when something finishes, becomes blocking, or is due.</small></span></label>
+      <label for="foremanTriageAt">Morning check-in time <small class="hint">(local time, 24-hour)</small>
         <input id="foremanTriageAt" type="time" value="${esc(f.morningTriageAt || '08:30')}" />
       </label>
       <div class="section-actions">
-        <button type="button" class="btn primary" id="foremanSave">Save engineering assistant settings</button>
+        <button type="button" class="btn primary" id="foremanSave">Save offers settings</button>
         <span class="test-result" id="foremanResult" aria-live="polite"></span>
       </div>`
     const enabledEl = el.querySelector('#foremanEnabled')
@@ -1002,17 +1015,17 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
       try {
         const res = await api('/api/settings/foreman', { enabled: enabledEl.checked, morningTriageAt: timeEl.value }, 'PUT')
         if (!res.ok) return setResult(`✗ ${res.error?.message || 'Could not save'}`, 'error')
-        setResult(res.foreman?.enabled ? '✓ Saved — engineering assistant is on' : '✓ Saved — engineering assistant is off', 'ok')
+        setResult(res.foreman?.enabled ? '✓ Saved — offers are on' : '✓ Saved — offers are off', 'ok')
         await ctx.refresh?.()
         await ctx.onSettingsChanged?.()
-        toast(res.foreman?.enabled ? 'Engineering assistant on' : 'Engineering assistant off — no proactive offers')
+        toast(res.foreman?.enabled ? 'Offers on' : 'Offers off — no proactive offers')
       } catch (err) {
         setResult(`✗ ${err.message}`, 'error')
       }
     })
   }
 
-  sections.push({ id: 'foreman', title: 'Engineering assistant', render: renderForemanSection })
+  sections.push({ id: 'foreman', title: 'Offers (experimental)', render: renderForemanSection })
 
   return {
     registerSection(section) {

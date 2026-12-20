@@ -119,7 +119,7 @@ function intentForDirect(direct) {
   if (!direct || typeof direct !== 'object') return null
   const type = String(direct.type || '')
   if (type === 'start_ritual' && direct.ritualId) {
-    return { intent: 'start_ritual', args: { query: String(direct.ritualId), start: Boolean(direct.start), direct: true } }
+    return { intent: 'start_ritual', args: { query: String(direct.ritualId), start: Boolean(direct.start), direct: true, ...(direct.product ? { product: String(direct.product) } : {}) } }
   }
   if (type === 'exit_ritual' || type === 'home') return { intent: 'exit_ritual', args: {} }
   if (type === 'resume_ritual') return { intent: 'resume_ritual', args: { query: direct.query || null } }
@@ -328,6 +328,12 @@ export class Orchestrator {
       deterministic.intent = 'edit_draft'
       deterministic.args = { instruction: String(utterance || '').trim() }
     }
+    // Start a project asked "what are you building?": the next plain sentence
+    // becomes a proposal to create the product in the spec registry.
+    if (!directIntent && ctx.awaitingProduct && deterministic.intent === 'unknown') {
+      deterministic.intent = 'describe_product'
+      deterministic.args = { text: String(utterance || '').trim() }
+    }
     // Typed ritual start ("start a project", "morning check-in", "build a
     // feature"): a keyword pre-check on every tier so a weak local model
     // cannot swallow it. Runs before the model-led tier.
@@ -360,7 +366,7 @@ export class Orchestrator {
     if (ctx.awaitingNote && intent.intent !== 'provide_note' && intent.intent !== 'cancel') {
       ctx.awaitingNote = null
     }
-    const MODEL_LED_DELEGATED = new Set(['confirm', 'cancel', 'edit_draft', 'affirm', 'decline', 'decline_offer', 'foreman_snooze', 'decide', 'propose_decision', 'defer_item', 'provide_note', 'reset', 'help', 'greeting', 'repeat', 'empty', 'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual', 'exit_ritual', 'resume_ritual', 'walkthrough_next', 'walkthrough_resume', 'walkthrough_skip', 'remember_fact', 'forget_fact', 'save_ritual', 'improve_ritual', 'search_past_sessions'])
+    const MODEL_LED_DELEGATED = new Set(['confirm', 'cancel', 'edit_draft', 'affirm', 'decline', 'decline_offer', 'foreman_snooze', 'decide', 'propose_decision', 'defer_item', 'provide_note', 'reset', 'help', 'greeting', 'repeat', 'empty', 'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual', 'exit_ritual', 'resume_ritual', 'describe_product', 'walkthrough_next', 'walkthrough_resume', 'walkthrough_skip', 'remember_fact', 'forget_fact', 'save_ritual', 'improve_ritual', 'search_past_sessions'])
     const modelLedEligible =
       this.tier === 'model-led' &&
       Boolean(this.connectors) &&
@@ -837,7 +843,7 @@ export class Orchestrator {
     }
     // Writes: the model must never call a write-capable key read-only.
     const writeTools = tools.filter((t) => t.mode === 'write')
-    const registryWrites = writeTools.some((t) => ['write-spec', 'write-plan', 'write-task', 'write-design-note', 'write-work-item'].includes(t.capability))
+    const registryWrites = writeTools.some((t) => ['write-product', 'write-spec', 'write-plan', 'write-task', 'write-design-note', 'write-work-item'].includes(t.capability))
     if (registryWrites) {
       parts.push(
         'WRITES — the user\'s spec registry (CodePlans) key can write. You may propose create_spec, update_spec, create_code_plan, create_task and record_design_note whenever the user asks. Every write goes through the confirmed-write path: you call the write tool, the application reads the proposal back and the user says an explicit yes before anything is written. Never tell the user their key is read-only or that you cannot save anything.',
@@ -1069,6 +1075,24 @@ export class Orchestrator {
       audit(done)
       return { speech: done, reply: done, confirmationDone: `Handed off to Claude Code at ${now}.` }
     }
+    if (proposal.tool === 'create_product') {
+      const a = proposal.args || {}
+      const created = result && typeof result === 'object' ? result.product || result : {}
+      const name = created.name || a.name || 'the product'
+      ctx.productsCache = null
+      setActiveProduct(ctx, { id: created.id || null, name, slug: created.slug || a.slug || null, description: created.description || a.description || null })
+      const done = `Done. Created the product "${name}" in the registry.`
+      audit(done)
+      // Start a project: step 1 is done, step 2 follows.
+      if (ctx.ritual && ctx.ritual.id === 'start-a-project' && !ctx.ritual.completed) {
+        const step = ctx.ritual.steps?.[ctx.ritual.stepIndex]
+        if (step) step.status = 'done'
+        ctx.ritual.stepIndex = Math.min((Number(ctx.ritual.stepIndex) || 0) + 1, (ctx.ritual.steps?.length || 1) - 1)
+        const next = ctx.ritual.steps?.[ctx.ritual.stepIndex]
+        if (next) next.autoRan = false
+      }
+      return { speech: done, reply: done, confirmationDone: `Created the product "${name}" at ${now}.` }
+    }
     const doneReadback = String(pending.readback || '')
       .replace(/^Confirm:\s*/i, '')
       .replace(/\s*Say yes to confirm.*$/i, '')
@@ -1134,6 +1158,8 @@ export class Orchestrator {
         return review.confirmPending(ctx, deps)
       case 'edit_draft':
         return this.#editDraft(args)
+      case 'describe_product':
+        return this.#proposeNewProduct(args)
       case 'remember_fact':
         return this.#proposeMemory(args)
       case 'forget_fact':
@@ -1294,6 +1320,9 @@ export class Orchestrator {
     if (!ritual) {
       return { speech: `I don't have a ritual matching that. Available rituals: ${this.rituals.map((r) => r.title).join(', ')}.` }
     }
+    // A ritual started from a product page is scoped to that product: the
+    // product becomes active (the breadcrumb follows it).
+    if (args.product) this.#switchProductFor(args.product)
     // A new task (plan a feature, hand off, record a note, any ritual start)
     // pauses whatever is running: the review pass keeps its cursor, outcomes
     // and item so "Resume review pass" returns to the same item; any other
@@ -1318,6 +1347,7 @@ export class Orchestrator {
     else if (ctx.pausedRitual && ctx.pausedRitual.id === ritual.id) ctx.pausedRitual = null
     ctx.awaitingFeatureTopic = false
     ctx.awaitingDraftEdit = null
+    ctx.awaitingProduct = false
     ctx.ritual = {
       id: ritual.id,
       title: ritual.title,
@@ -1331,7 +1361,7 @@ export class Orchestrator {
     }
     if (ritual.id === 'queue-walkthrough') {
       // The engine owns the sitting: agenda, cursor, outcomes, checkedAt.
-      ctx.ritual.walk = { phase: 'brief', agenda: [], cursor: 0, outcomes: [], checkedAt: null, lastCheckedAt: ctx.walkthroughCheckedAt || null, currentBrief: null }
+      ctx.ritual.walk = { phase: 'brief', agenda: [], cursor: 0, outcomes: [], checkedAt: null, lastCheckedAt: ctx.walkthroughCheckedAt || null, currentBrief: null, product: args.product ? { id: ctx.activeProduct?.id || null, name: ctx.activeProduct?.name || String(args.product) } : null }
     }
     // Build a feature: a plan request with the idea goes straight to the DRAFT
     // spec card (goal, in scope, out of scope, done when), then the DRAFT plan,
@@ -1481,16 +1511,24 @@ export class Orchestrator {
         return { speech: res.speech, completeStep: true, card: res.card || fallbackCard() }
       }
       case 'project_setup': {
-        // Propose the project's first product/assets from the registry and the repo name.
+        // Start a project = "New product": ask what they are building; the
+        // next sentence becomes a proposal to create the product in the
+        // registry (confirmed with yes before anything is written).
         let products = []
         try {
           products = (await deps.callTool('list_products', {})) || []
+          if (products && !Array.isArray(products)) products = products.items || products.products || []
         } catch {
           products = []
         }
-        const name = this.ctx.activeProduct?.name || products[0]?.name || 'this project'
-        const list = Array.isArray(products) && products.length ? ` You can see ${products.length} product${products.length === 1 ? '' : 's'}: ${products.map((p) => p.name).join(', ')}.` : ' No product exists yet — describe what you are building and I will propose a product and its first assets for you to confirm or edit.'
-        return { speech: `Project setup for ${name}.${list}`, completeStep: false, card: fallbackCard() }
+        this.ctx.awaitingProduct = true
+        const list = Array.isArray(products) && products.length ? ` You already have ${products.length} product${products.length === 1 ? '' : 's'}: ${products.map((p) => p.name).join(', ')}.` : ''
+        return {
+          speech: `Project setup.${list} What are you building? One sentence is enough — I will propose the product in your spec registry for your yes.`,
+          detail: `Ritual: ${ctx.ritual?.title || 'Start a project'}`,
+          completeStep: false,
+          card: fallbackCard(),
+        }
       }
       case 'harness_review': {
         const harness = this.connectors?.resolve('harness', { projectId: ctx.projectId || null })
@@ -1923,7 +1961,11 @@ export class Orchestrator {
     const ctx = this.ctx
     const walk = ctx.ritual?.walk
     if (!walk) return { speech: '', completeStep: false, card: null }
-    const summary = await deps.callTool('get_review_queue', {})
+    // A pass started from a product page is scoped to that product.
+    const scope = walk.product ? { productId: walk.product.id || undefined, productName: walk.product.name || null } : null
+    const scopeArgs = scope?.productId ? { productId: scope.productId } : {}
+    const inScope = (row) => !scope || scope.productId || !scope.productName || String(row?.product || row?.productName || '').toLowerCase() === scope.productName.toLowerCase()
+    const summary = await deps.callTool('get_review_queue', { ...scopeArgs })
     const passSections = [
       ...new Set([
         ...((summary.suggestedPass || []).map((p) => p.section)),
@@ -1933,22 +1975,25 @@ export class Orchestrator {
     const rowsBySection = {}
     for (const section of passSections) {
       try {
-        const res = await deps.callTool('get_review_queue', { section, limit: 25 })
-        rowsBySection[section] = res?.items || []
+        const res = await deps.callTool('get_review_queue', { section, limit: 25, ...scopeArgs })
+        rowsBySection[section] = (res?.items || []).filter(inScope)
       } catch {
         rowsBySection[section] = []
       }
     }
-    const agenda = walkthrough.buildAgenda({ summary, rowsBySection })
+    const scopedSummary = scope
+      ? { ...summary, suggestedPass: (summary.suggestedPass || []).map((p) => ({ ...p, count: (rowsBySection[p.section] || []).length })).filter((p) => p.count > 0), total: walkthrough.AGENDA_SECTIONS.reduce((n, sec) => n + (rowsBySection[sec] || []).length, 0) }
+      : summary
+    const agenda = walkthrough.buildAgenda({ summary: scopedSummary, rowsBySection })
     const queueRows = [...new Set([...walkthrough.AGENDA_SECTIONS.flatMap((sec) => rowsBySection[sec] || [])])]
     let myWork = null
     try {
-      myWork = await deps.callTool('get_my_work', ctx.walkthroughCheckedAt ? { since: ctx.walkthroughCheckedAt } : {})
+      myWork = await deps.callTool('get_my_work', { ...scopeArgs, ...(ctx.walkthroughCheckedAt ? { since: ctx.walkthroughCheckedAt } : {}) })
     } catch {
       myWork = null
     }
     walk.agenda = agenda
-    walk.queueTotal = Number(summary.total ?? queueRows.length)
+    walk.queueTotal = Number(scopedSummary.total ?? queueRows.length)
     walk.cursor = 0
     walk.outcomes = []
     walk.checkedAt = myWork?.checkedAt || null
@@ -1960,7 +2005,7 @@ export class Orchestrator {
       return { speech: 'Nothing is waiting for review right now — nothing to walk through.', completeStep: true, card: this.#ritualCard(ctx.ritual, 'Ritual complete') }
     }
     walk.phase = 'brief'
-    const brief = walkthrough.composeBrief({ agenda, summary, myWork, lastCheckedAt: ctx.walkthroughCheckedAt || null, queueRows })
+    const brief = walkthrough.composeBrief({ agenda, summary: scopedSummary, myWork, lastCheckedAt: ctx.walkthroughCheckedAt || null, queueRows })
     walk.brief = brief
     const card = {
       type: 'queue',
@@ -1989,6 +2034,9 @@ export class Orchestrator {
     const item = walk.agenda?.[walk.cursor]
     if (!item) return { speech: 'There are no items left in this sitting.', completeStep: false, card: this.#ritualCard(r) }
     walk.phase = 'item'
+    // Reviewing an item from another product switches the product crumb to
+    // that item's product.
+    if (item.productName) this.#switchProductFor(item.productName)
     ctx.focusReview = {
       subjectType: item.subjectType,
       subjectId: item.subjectId,
@@ -2217,6 +2265,40 @@ export class Orchestrator {
     }
   }
 
+  /** Make a registry product active by name or id (the product crumb follows it). */
+  #switchProductFor(productNameOrId) {
+    const ctx = this.ctx
+    const want = String(productNameOrId || '').trim()
+    if (!want) return
+    const products = ctx.productsCache?.products || []
+    const match = products.find((p) => String(p.name || '').toLowerCase() === want.toLowerCase() || p.id === want || String(p.slug || '').toLowerCase() === want.toLowerCase())
+    if (match) setActiveProduct(ctx, match)
+    else if (ctx.activeProduct?.name !== want) setActiveProduct(ctx, { id: null, name: want, slug: null, description: null })
+  }
+
+  /** "New product" (Start a project): turn the description into a create_product proposal. */
+  #proposeNewProduct(args = {}) {
+    const ctx = this.ctx
+    const text = String(args.text || '').trim()
+    if (!text) return { speech: 'What are you building? One sentence is enough.' }
+    const split = text.match(/^(.+?)\s*(?:—|–|\s-\s|:|\bcalled\b|\bnamed\b)\s*(.+)$/i)
+    let name = split ? split[1].trim() : text.replace(/[.!?]+$/, '').trim()
+    let description = split ? split[2].trim() : ''
+    if (!split) {
+      const words = name.split(/\s+/)
+      if (words.length > 6) {
+        name = words.slice(0, 6).join(' ')
+        description = text
+      }
+    }
+    name = name.replace(/^(?:a|an|the)\s+/i, '').replace(/^./, (c) => c.toUpperCase()).slice(0, 80)
+    if (!description) description = text
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'new-product'
+    ctx.awaitingProduct = false
+    const proposal = { tool: 'create_product', args: { name, slug, description: description.slice(0, 300) }, title: `New product: ${name}` }
+    return this.#stageWriteProposal(proposal)
+  }
+
   /**
    * Typed ritual start ("start a project", "morning check-in", "build a
    * feature", "hand off to claude code"): a keyword pre-check so a weak local
@@ -2249,6 +2331,7 @@ export class Orchestrator {
     const ctx = this.ctx
     ctx.awaitingFeatureTopic = false
     ctx.awaitingDraftEdit = null
+    ctx.awaitingProduct = false
     const r = ctx.ritual
     if (!r) return { speech: 'You are home. Nothing is running.' }
     const title = r.title

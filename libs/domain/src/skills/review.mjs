@@ -4,7 +4,7 @@
  * explicit confirmation gate.
  */
 
-import { createPendingConfirmation, clearPending, pendingIsExpired } from '../context.mjs'
+import { createPendingConfirmation, clearPending, pendingIsExpired, setActiveProduct } from '../context.mjs'
 import { lensLabel, sectionSpeechLabel } from './my-work.mjs'
 import { plainRowLine } from '../../../infrastructure/plain.mjs'
 import { SAVE_WORDING } from '../walkthrough.mjs'
@@ -284,6 +284,12 @@ export async function readSubject(ctx, { callTool }, { subject, item = {} }) {
 
   const title = subjectData.title || item.title
   const productName = subjectData.productName || item.productName || item.product
+  // The product crumb follows the registry item on screen: reading a spec or
+  // plan from another product switches the active product to it.
+  if (productName && ctx.activeProduct?.name !== productName) {
+    const known = (ctx.productsCache?.products || []).find((p) => String(p.name || '').toLowerCase() === String(productName).toLowerCase())
+    setActiveProduct(ctx, known || { id: null, name: productName, slug: null, description: null })
+  }
   ctx.focusReview = {
     subjectType,
     subjectId,

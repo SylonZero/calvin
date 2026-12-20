@@ -134,10 +134,10 @@ export function contextSummary(ctx) {
     product: ctx.activeProduct,
     asset: ctx.activeAsset,
     focus: ctx.focusReview
-      ? { title: ctx.focusReview.title, subjectType: ctx.focusReview.subjectType, version: ctx.focusReview.version, running: Boolean(ctx.focusReview.running) }
+      ? { title: ctx.focusReview.title, subjectType: ctx.focusReview.subjectType, version: ctx.focusReview.version, running: Boolean(ctx.focusReview.running), productName: ctx.focusReview.productName || null }
       : null,
     ritual: ctx.ritual
-      ? { id: ctx.ritual.id, title: ctx.ritual.title, role: ctx.ritual.role, stepIndex: ctx.ritual.stepIndex, total: ctx.ritual.steps.length, completed: Boolean(ctx.ritual.completed), steps: ctx.ritual.steps.map((s, i) => ({ id: s.id, title: s.title, status: ctx.ritual.completed || i < ctx.ritual.stepIndex ? 'done' : i === ctx.ritual.stepIndex ? 'now' : 'todo' })) }
+      ? { id: ctx.ritual.id, title: ctx.ritual.title, role: ctx.ritual.role, stepIndex: ctx.ritual.stepIndex, total: ctx.ritual.steps.length, completed: Boolean(ctx.ritual.completed), prompt: ctx.ritual.completed ? null : ctx.ritual.steps[ctx.ritual.stepIndex]?.prompt || ctx.ritual.steps[ctx.ritual.stepIndex]?.say || null, steps: ctx.ritual.steps.map((s, i) => ({ id: s.id, title: s.title, status: ctx.ritual.completed || i < ctx.ritual.stepIndex ? 'done' : i === ctx.ritual.stepIndex ? 'now' : 'todo' })) }
       : null,
     pendingConfirmation: ctx.pendingConfirmation
       ? {

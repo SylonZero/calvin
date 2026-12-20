@@ -170,6 +170,7 @@ export async function runModelLedTurn({ provider, tools = [], messages = [], cal
 
 /** Plain-word phrases for write tools whose names would read badly aloud. */
 const PROPOSAL_PHRASES = Object.freeze({
+  create_product: 'create the product',
   start_session: 'hand off to the coding agent',
   resume_session: 'resume the coding session',
   record_design_note: 'record design note',
@@ -199,5 +200,8 @@ export function describeProposal(proposal) {
   const title = a.title || a.name || (proposal.title && proposal.title !== proposal.tool ? proposal.title : null)
   const target = a.assetName || a.asset || a.productName || a.product || null
   const preview = a.body ? ` Body starts: ${String(a.body).replace(/\s+/g, ' ').slice(0, 120)}…` : ''
+  if (name === 'create_product') {
+    return `I'd like to create the product "${title || 'New product'}" in the spec registry${a.description ? ` — ${String(a.description).replace(/\s+/g, ' ').slice(0, 120)}` : ''}.`
+  }
   return `I'd like to ${what}${title ? ` "${title}"` : ''}${target ? ` on ${target}` : ''}.${preview}`
 }
