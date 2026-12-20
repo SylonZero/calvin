@@ -383,11 +383,11 @@ test('learned ritual generation from a multi-step factory session and validation
 
 test('ritual read-back names steps and capabilities in plain words, never raw tool names', () => {
   const text = ritualReadback({
-    title: 'Plan a feature',
+    title: 'Build a feature',
     allowedTools: ['list_products', 'create_spec', 'create_code_plan', 'start_session'],
     steps: [{ title: 'Describe the feature' }, { title: 'Draft the spec' }, { title: 'Hand it off' }],
   })
-  assert.match(text, /I'd save this as a ritual: "Plan a feature" — 3 steps: 1\. Describe the feature; 2\. Draft the spec; 3\. Hand it off\./)
+  assert.match(text, /I'd save this as a ritual: "Build a feature" — 3 steps: 1\. Describe the feature; 2\. Draft the spec; 3\. Hand it off\./)
   assert.match(text, /It can use: products, draft a spec, draft a plan, hand off to the coding agent\./)
   assert.equal(/create_spec|create_code_plan|start_session|list_products/.test(text), false, 'no raw tool names in the read-back')
 })
@@ -485,7 +485,7 @@ test('improve ritual X: edits through the same gate, keeps the previous version,
   assert.equal(learnedRituals.read('risky-flow'), riskyMd, 'a rejected ritual leaves the file untouched')
 })
 
-test('save this as a ritual: offered when the Plan a feature factory loop completes, read back, saved on yes', async () => {
+test('save this as a ritual: offered when the Build a feature factory loop completes, read back, saved on yes', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-learned-plan-'))
   const learnedRituals = createLearnedRitualStore({ dir, now: clock() })
   const registry = fakeWriteRegistry()
@@ -531,13 +531,13 @@ test('save this as a ritual: offered when the Plan a feature factory loop comple
   const readback = await o.handle('Yes', { modality: 'text' })
   assert.equal(readback.intent, 'save_ritual')
   assert.equal(readback.pending, true)
-  assert.match(readback.spoken, /I'd save this as a ritual: "Plan a feature" — 3 steps: 1\. Describe the feature; 2\. Draft and confirm the spec; 3\. Draft and confirm the code plan\./)
+  assert.match(readback.spoken, /I'd save this as a ritual: "Build a feature" — 3 steps: 1\. Describe the feature; 2\. Draft and confirm the spec; 3\. Draft and confirm the code plan\./)
   assert.match(readback.spoken, /It can use: a spec, a spec outline, products, draft a spec, update a spec, draft a plan, add tasks\./)
   assert.equal(/get_spec|create_spec|create_code_plan|list_products/.test(readback.spoken), false, 'no raw tool names are spoken')
   assert.equal(fs.readdirSync(dir).filter((n) => n.endsWith('.md')).length, 0)
 
   const yes = await o.handle('Yes', { modality: 'text' })
-  assert.match(yes.spoken, /^Done\. Saved "Plan a feature" as a learned ritual — 3 steps\./)
+  assert.match(yes.spoken, /^Done\. Saved "Build a feature" as a learned ritual — 3 steps\./)
   const files = fs.readdirSync(dir).filter((n) => n.endsWith('.md'))
   assert.equal(files.length, 1)
   assert.equal(learnedRituals.list()[0].id, 'plan-a-feature')
@@ -583,12 +583,12 @@ test('save this as a ritual: offered when a hand-off to the coding agent complet
 
   const readback = await o.handle('Yes', { modality: 'text' })
   assert.equal(readback.intent, 'save_ritual')
-  assert.match(readback.spoken, /I'd save this as a ritual: "Hand off to the harness" — 2 steps: 1\. Choose the task; 2\. Read back and start the session\./)
+  assert.match(readback.spoken, /I'd save this as a ritual: "Hand off to Claude Code" — 2 steps: 1\. Choose the task; 2\. Read back and start the session\./)
   assert.match(readback.spoken, /It can use: coding sessions/)
   assert.match(readback.spoken, /hand off to the coding agent/)
   assert.equal(/list_sessions|start_session|resume_session|get_session/.test(readback.spoken), false, 'no raw tool names are spoken')
   const saved = await o.handle('Yes', { modality: 'text' })
-  assert.match(saved.spoken, /^Done\. Saved "Hand off to the harness" as a learned ritual — 2 steps\./)
+  assert.match(saved.spoken, /^Done\. Saved "Hand off to Claude Code" as a learned ritual — 2 steps\./)
 })
 
 test('a confirmed design note is audited as its own decision kind', async () => {

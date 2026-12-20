@@ -20,20 +20,26 @@
  */
 
 import { getActiveProject, listDecisions, listForemanEvents, listProjects } from '../db/repositories.mjs'
+import { plainRowLine, plainSectionLabel, plainWhy } from '../plain.mjs'
 
 const FALLBACK_SECTION_LABELS = Object.freeze({
   blocking: 'Needs your decision',
   look_again: 'Changed since you approved',
   catch_up: 'New since you last looked',
   requested: 'Asked by someone',
-  unrequested: 'Not yet asked',
+  unrequested: 'No review yet',
   optional: 'Optional',
 })
 
 export function defaultSectionLabel(section) {
   const key = String(section || '')
   if (FALLBACK_SECTION_LABELS[key]) return FALLBACK_SECTION_LABELS[key]
-  return key.replace(/_/g, ' ')
+  return plainSectionLabel(key)
+}
+
+/** Plain one-line description for a queue row (never the raw CodePlans headline). */
+export function plainRow(row) {
+  return plainRowLine(row)
 }
 
 const SECTION_ORDER = ['blocking', 'look_again', 'catch_up', 'requested', 'unrequested', 'optional']
@@ -134,7 +140,7 @@ function decisionText(decision) {
 function mapQueueRow(row, section, label) {
   const subjectType = row.subjectType === 'code_plan' ? 'code_plan' : 'spec'
   const sec = row.section || section
-  return {
+  const base = {
     key: row.key || `${subjectType}:${row.subjectId}`,
     subjectType,
     subjectId: row.subjectId || null,
@@ -144,14 +150,21 @@ function mapQueueRow(row, section, label) {
     verb: row.verb || 'Review',
     version: row.version ?? null,
     why: Array.isArray(row.why) ? row.why : [],
+    whyPlain: plainWhy(row),
     headline: row.headline || null,
     effort: row.effort ?? null,
     canDecide: Boolean(row.canDecide || row.canRatify),
     canRatify: Boolean(row.canRatify),
+    required: row.required === undefined ? null : Boolean(row.required),
+    versionsBehind: row.versionsBehind ?? null,
+    deliveryState: row.deliveryState || null,
+    requestedByName: row.requestedByName || null,
     reviewId: row.reviewId || null,
     product: row.product || row.productName || null,
     running: false,
   }
+  base.line = plainRowLine(base)
+  return base
 }
 
 async function probeVoice(voiceUrl, fetchImpl) {
@@ -325,6 +338,7 @@ export async function buildDesk({
   for (const row of queue.rows) {
     const hit = matchSession(row)
     row.running = Boolean(hit && hit.status === 'running')
+    row.line = plainRowLine(row)
     if (hit) {
       row.sessionId = hit.id
       // Progress for the desk: tasks done / total from the plan itself.

@@ -387,3 +387,18 @@ test('orchestrator: the next model-led turn sees the earlier tool rounds as they
   assert.ok(second.some((m) => m.role === 'tool' && m.tool_call_id === 't1'))
   assert.equal(second.at(-1).content, 'Anything else?')
 })
+
+test('an unrelated sentence after a read-back still reaches the model-led tier (not "unknown")', async () => {
+  const { connectors } = registry()
+  const provider = scriptedProvider([{ content: 'Happy to help you plan CSV invoice export. Want me to draft a spec?', toolCalls: [] }])
+  const o = new Orchestrator({ client: { callTool: async () => ({}) }, user: { name: 'Alex' }, inference: provider, connectors, tier: 'model-led' })
+  o.ctx.focusReview = { subjectType: 'spec', subjectId: 's1', title: 'Usage-based billing', version: 2, reviewId: 'r1', canDecide: true, canRatify: false, why: [] }
+  const readback = await o.handle('Approve it', { modality: 'text' })
+  assert.equal(readback.intent, 'decide')
+  assert.equal(readback.pending, true)
+  const res = await o.handle('I want people to export their invoices as CSV', { modality: 'text' })
+  assert.equal(res.intent, 'model_led')
+  assert.equal(res.pending, false)
+  assert.match(res.spoken, /CSV invoice export/)
+  assert.equal(o.ctx.pendingConfirmation, null, 'the stale read-back is discarded')
+})

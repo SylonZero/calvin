@@ -12,6 +12,8 @@ import { offerIsExpired, pendingIsExpired } from './context.mjs'
 
 export const LENS_WORDS = {
   developer: 'developer',
+  beginner: 'developer',
+  'a beginner': 'developer',
   'code owner': 'code_owner',
   codeowner: 'code_owner',
   'code-owner': 'code_owner',
@@ -253,6 +255,15 @@ export function parseIntent(text, ctx = {}) {
       if (/^not now\b/.test(norm)) {
         return { intent: 'defer_item', args: { query: null, until: null } }
       }
+      if (/^(?:(?:do|defer|leave|put|push|snooze)\s+(?:it\s+)?)?(?:until\s+)?tomorrow$/.test(norm)) {
+        return { intent: 'defer_item', args: { query: null, until: 'tomorrow' } }
+      }
+      if (/^(tell me more|more detail|details|what changed( exactly)?|whats changed( exactly)?|show me what changed|explain (it|this)|what.s in it)$/.test(norm)) {
+        const item = walk.agenda?.[walk.cursor]
+        // A code plan has no spec diff: read the plan (tasks + review state) and keep focus.
+        if (item?.subjectType === 'code_plan') return { intent: 'read_focus', args: {} }
+        return { intent: 'diff_spec', args: { query: null } }
+      }
     }
   }
 
@@ -265,7 +276,11 @@ export function parseIntent(text, ctx = {}) {
     /\b(start|begin|run|do|open|take me through)\b.*\breview\s+pass\b/.test(norm) ||
     /^(?:a\s+|the\s+)?review\s+pass(?:\s+please)?$/.test(norm)
   ) {
-    return { intent: 'start_ritual', args: { query: 'queue walkthrough' } }
+    // A review pass goes straight to item 1 (no confirmation prompt).
+    return { intent: 'start_ritual', args: { query: 'queue walkthrough', start: true } }
+  }
+  if (/^(?:what did claude code (?:build|change|do)|review what claude code (?:built|changed|did))\b/.test(norm)) {
+    return { intent: 'start_ritual', args: { query: 'review what the harness did' } }
   }
   if (/^(?:please\s+)?(?:record|write|draft|save)\s+(?:the|a|this|that)?\s*design\s+note(?:\s+(?:now|please|for\s+(?:this|it)))?$/.test(norm)) {
     return { intent: 'start_ritual', args: { query: 'record a design note' } }
@@ -308,8 +323,8 @@ export function parseIntent(text, ctx = {}) {
   }
   if (
     /\b(switch|change|use|show|view|be in|as|give me|put me in)\b.*\b(view|lens|mode|perspective)\b/.test(norm) ||
-    /\b(architect|developer|code owner|codeowner|eng manager|engineering manager|admin)\s+(view|lens|mode|perspective)\b/.test(norm) ||
-    /^(i am|im|as)\s+(an?\s+)?(architect|developer|code owner|eng manager|engineering manager|admin)\b/.test(norm)
+    /\b(architect|developer|code owner|codeowner|eng manager|engineering manager|admin|beginner)\s+(view|lens|mode|perspective)\b/.test(norm) ||
+    /^(i am|im|as)\s+(an?\s+)?(architect|developer|code owner|eng manager|engineering manager|admin|beginner)\b/.test(norm)
   ) {
     const lens = matchLens(norm)
     if (lens) return { intent: 'switch_lens', args: { lens } }

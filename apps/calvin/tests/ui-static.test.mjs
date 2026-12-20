@@ -62,3 +62,78 @@ test('the v3 UI speaks the plain factory language, not CodePlans queue terms', (
   assert.match(text, /Learned \$\{formatDay\(fact\.validFrom\)\} · from \$\{memorySource\(fact\)\}/)
   assert.match(text, /a conversation/)
 })
+
+
+test('review item 1: no generic fallback card, structured cards only, no intent ids or user name in card chrome', () => {
+  const js = UI_FILES['libs/ui/public/factory.js']
+  assert.equal(/case 'generic'/.test(js), false, 'no generic card renderer')
+  assert.equal(/defaultCard/.test(js), false, 'no defaultCard in the UI')
+  assert.match(js, /case 'digest'/)
+  assert.match(js, /case 'review_item'/)
+  assert.match(js, /case 'plan'/)
+  assert.match(js, /No generic card: unknown card types render nothing/)
+  assert.match(js, /function friendlyKind\(label\)/)
+  // No intent ids in card chrome.
+  assert.equal(/INTENT_TITLES/.test(js), false)
+})
+
+test('review item 2: the review pass stage carries the header, item segments and short action chips', () => {
+  const js = UI_FILES['libs/ui/public/factory.js']
+  assert.match(js, /Review pass · Item \$\{cursor \+ 1\} of \$\{Math\.max\(total, 1\)\}/)
+  assert.match(js, /Review pass · Complete · \$\{handled\} of \$\{total\} handled/)
+  assert.match(js, /about \$\{min\} min left/)
+  for (const state of ['Now', 'Waiting', 'Approved', 'Tomorrow', 'Skipped', 'Changes asked', 'Commented']) {
+    assert.ok(js.includes(`'${state}'`), `segment state ${state} rendered`)
+  }
+  assert.match(js, /add\('Approve it'\)/)
+  assert.match(js, /add\('What changed exactly\?'\)/)
+  assert.match(js, /add\('Do it tomorrow'\)/)
+  assert.match(js, /add\('Next one'\)/)
+  assert.equal(/Defer it until tomorrow|sitting/i.test(js), false, 'no sentence chips or "sitting"')
+})
+
+test('review item 3: the Speaking label only shows while audio is actually playing', () => {
+  const js = UI_FILES['libs/ui/public/factory.js']
+  assert.match(js, /const audioOn = S\.speakOn && S\.voiceConnected && !reduceMotion/)
+  assert.match(js, /if \(!audioOn \|\| !words\.length\)/)
+  // speakingTurnId is set before the gate only to be cleared; the timer runs after the gate.
+  assert.match(js, /S\.speakingTurnId = null\n    settleVoice\(\)\n    renderThread\(\)\n    return/)
+})
+
+test('review item 4: friendly lens labels, friendly ritual roles and pluralised steps', () => {
+  const js = UI_FILES['libs/ui/public/factory.js']
+  assert.match(js, /developer: 'A beginner'/)
+  assert.match(js, /code_owner: 'Engineering manager'/)
+  assert.match(js, /eng_manager: 'Engineering manager'/)
+  assert.equal(/code_owner: 'Code owner'|developer: 'Developer'/.test(js), false)
+  assert.match(js, /step\$\{r\.steps === 1 \? '' : 's'\}/)
+})
+
+test('review item 5: no "harness" in user-facing UI strings', () => {
+  const settings = read('libs/ui/public/settings.js')
+  const all = Object.values(UI_FILES).join('\n') + settings
+  for (const text of [UI_FILES['libs/ui/public/factory.js'], settings]) {
+    assert.equal(/Hand off to the harness|review what the harness did|Coding harness|a coding harness/i.test(text), false, 'no harness in user-facing copy')
+  }
+  assert.match(UI_FILES['libs/ui/public/factory.js'], /Start the what-claude-code-built ritual/)
+})
+
+test('review item 8: the model chip uses friendly labels and says Model off · keyword mode', () => {
+  const js = UI_FILES['libs/ui/public/factory.js']
+  assert.match(js, /Model off · keyword mode/)
+  assert.match(js, /Gemma 4 12B/)
+  assert.match(js, /Kimi K3\.1 Pro/)
+  assert.match(js, /function friendlyModel\(id\)/)
+})
+
+test('review item 9: first run keeps the in-conversation setup card (project step + connect inputs); no auto wizard modal', () => {
+  const js = UI_FILES['libs/ui/public/factory.js']
+  const settings = read('libs/ui/public/settings.js')
+  assert.equal(/maybeAutoWizard\(\)/.test(js), false, 'the first run does not call maybeAutoWizard')
+  assert.match(settings, /async maybeAutoWizard\(\) \{\n      return false/)
+  assert.match(js, /id="setupProjectName"/)
+  assert.match(js, /id="setupRepoPath"/)
+  assert.match(js, /id="setupKey"/)
+  assert.match(js, /data-act="setupConnect"/)
+  assert.match(js, /data-act="setupProject"/)
+})

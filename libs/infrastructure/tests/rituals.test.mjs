@@ -59,6 +59,34 @@ test('parseRituals skips malformed files and loadRitualsFromDir loads the bundle
   assert.equal(findRitual(rituals, 'run morning triage').id, 'morning-triage')
   assert.equal(findRitual(rituals, 'release check').id, 'release-check')
   assert.equal(findRitual(rituals, 'nonsense words'), null)
+  // Old and new names both resolve to the same ritual ids (files/ids never changed).
+  assert.equal(findRitual(rituals, 'start the morning check-in ritual').id, 'morning-triage')
+  assert.equal(findRitual(rituals, 'start the queue walkthrough').id, 'queue-walkthrough')
+  assert.equal(findRitual(rituals, 'start a review pass').id, 'queue-walkthrough')
+  assert.equal(findRitual(rituals, 'build a feature').id, 'plan-a-feature')
+  assert.equal(findRitual(rituals, 'plan a feature').id, 'plan-a-feature')
+  assert.equal(findRitual(rituals, 'hand off to the harness').id, 'hand-off-to-harness')
+  assert.equal(findRitual(rituals, 'hand off to claude code').id, 'hand-off-to-harness')
+  assert.equal(findRitual(rituals, 'review what the harness did').id, 'review-what-the-harness-did')
+  assert.equal(findRitual(rituals, 'what did claude code build').id, 'review-what-the-harness-did')
+})
+
+test('ritual titles and descriptions are user-facing plain words (no harness, no jargon)', () => {
+  const rituals = loadRitualsFromDir(path.join(ROOT, 'rituals'))
+  const byId = Object.fromEntries(rituals.map((r) => [r.id, r]))
+  assert.equal(byId['morning-triage'].title, 'Morning check-in')
+  assert.equal(byId['plan-a-feature'].title, 'Build a feature')
+  assert.equal(byId['hand-off-to-harness'].title, 'Hand off to Claude Code')
+  assert.equal(byId['queue-walkthrough'].title, 'Review pass')
+  assert.equal(byId['record-a-design-note'].title, 'Record a design note')
+  assert.equal(byId['release-check'].title, 'Release check')
+  assert.equal(byId['start-a-project'].title, 'Start a project')
+  for (const r of rituals) {
+    const text = [r.title, r.description, ...r.steps.map((s) => `${s.title} ${s.prompt}`)].join('\n')
+    assert.equal(/harness/i.test(text), false, `${r.id} user-facing text must not say harness`)
+    assert.equal(/\b(read-back|defer|ratify|sitting)\b/i.test(text), false, `${r.id} user-facing text keeps plain words`)
+    assert.equal(r.role === 'Beginner' || r.role === 'Code owner' || r.role === 'Eng manager' || r.role === 'Chief of staff', false, `${r.id} role is a friendly lens name`)
+  }
 })
 
 test('ritualAllows, currentRitualStep and ritualView track progress', () => {

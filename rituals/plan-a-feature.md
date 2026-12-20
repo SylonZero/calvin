@@ -1,8 +1,8 @@
 ---
 id: plan-a-feature
-title: Plan a feature
-role: Beginner
-description: Turn a feature idea into a draft spec and a code plan with tasks — each write read back and confirmed by you
+title: Build a feature
+role: A beginner
+description: Idea to plan to hand-off to design note
 allowedTools: get_spec, get_spec_outline, list_products, list_assets, create_spec, update_spec, create_code_plan, create_task
 ---
 

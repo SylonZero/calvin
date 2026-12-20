@@ -8,12 +8,14 @@
  * proposals are shaped here so the gate stays deterministic.
  */
 
+import { effortMinutes, plainRowLine, plainSectionLabel, plainWhy } from '../../infrastructure/plain.mjs'
+
 export const SECTION_LABELS = {
   blocking: 'needs your decision',
   look_again: 'changed since you approved',
   catch_up: 'new since you last looked',
   requested: 'asked by someone',
-  unrequested: 'not yet asked',
+  unrequested: 'no review yet',
   optional: 'optional',
 }
 
@@ -24,6 +26,7 @@ export function sectionCountLabel(section, count) {
 }
 
 export const AGENDA_SECTIONS = ['blocking', 'look_again', 'catch_up', 'requested', 'unrequested', 'optional']
+
 
 /** How a recorded decision is tagged: voice turns → voice, typed/card turns → chat. */
 export function channelForModality(modality) {
@@ -45,6 +48,7 @@ export function normalizeAgendaRow(row) {
     subjectId: row.subjectId,
     title,
     headline: row.headline || `${title} needs your review.`,
+    line: row.line || plainRowLine(row),
     section: row.section || 'requested',
     verb: row.verb || 'Review',
     reviewId: row.reviewId || null,
@@ -60,7 +64,22 @@ export function normalizeAgendaRow(row) {
     why: Array.isArray(row.why) ? row.why : [],
     deliveryState: row.deliveryState || null,
     workflowLevel: row.workflowLevel || null,
+    effort: row.effort ?? null,
+    versionsBehind: row.versionsBehind ?? null,
   }
+}
+
+/** Minutes left in the sitting from the cursor onward (unhandled items only). */
+export function remainingMinutes(walk) {
+  const agenda = walk?.agenda || []
+  const done = new Set((walk?.outcomes || []).map((o) => o.index))
+  const from = walk?.phase === 'closed' ? agenda.length : Math.max(0, Number(walk?.cursor) || 0)
+  let total = 0
+  for (let i = from; i < agenda.length; i++) {
+    if (done.has(i)) continue
+    total += effortMinutes(agenda[i].effort)
+  }
+  return total
 }
 
 /** About one sitting's worth of items (CodePlans' suggestedPass is the top 12 by rank). */
@@ -178,7 +197,7 @@ export function composeBrief({ agenda, summary, myWork, lastCheckedAt = null, qu
 }
 
 /** Deterministic brief for the current item: headline, what changed, comments, decision prompt. */
-export function composeItemBrief({ item, index, total, diff = null, diffError = null, outline = null, plan = null, comments = [] }) {
+export function composeItemBrief({ item, index, total, diff = null, diffError = null, outline = null, plan = null, comments = [], remainingMin = null }) {
   const lines = [`Item ${index + 1} of ${total}. ${item.headline}`]
 
   if (item.subjectType === 'spec') {
@@ -236,15 +255,32 @@ export function composeItemBrief({ item, index, total, diff = null, diffError = 
     ...(diff?.sections || []).map((s) => `  [${s.change}] ${s.heading}`),
     ...(plan ? (plan.tasks || []).map((t) => `  [${t.status}] ${t.title}`) : []),
   ].join('\n')
+  const changed = [
+    ...(diff?.sections || []).filter((s) => s.change !== 'unchanged').map((s) => `${s.heading} (${s.change})`),
+    ...(plan ? (plan.tasks || []).map((t) => `${t.title} — ${String(t.status || '').replace(/_/g, ' ') || 'not started'}`) : []),
+  ]
+  if (!changed.length && item.subjectType === 'spec' && outline?.sections?.length) {
+    changed.push(...outline.sections.slice(0, 6).map((s) => s.heading))
+  }
   const card = {
-    type: 'queue',
-    kindLabel: `Walkthrough · ${index + 1} of ${total}`,
+    type: 'review_item',
+    kindLabel: `Review pass · Item ${index + 1} of ${total}`,
     title: item.title,
-    meta: `${sectionLabel(item.section)}${item.productName ? ` · ${item.productName}` : ''}${item.canDecide || item.canRatify ? '' : ' · no decision'}`,
-    rows: [
-      ...(diff?.sections || []).filter((s) => s.change !== 'unchanged').map((s) => ({ rank: null, title: s.heading, section: s.change, sectionLabel: s.change, meta: '', why: '' })),
-      ...(plan?.tasks || []).map((t) => ({ rank: null, title: t.title, section: t.status, sectionLabel: String(t.status).replace(/_/g, ' '), meta: '', why: '' })),
-    ],
+    subjectLabel: item.subjectType === 'spec' ? 'Spec' : 'Code plan',
+    sectionLabel: plainSectionLabel(item.section),
+    section: item.section,
+    meta: `${item.productName ? `${item.productName} · ` : ''}version ${item.version ?? '—'}${item.canDecide || item.canRatify ? '' : ' · no decision'}`,
+    version: item.version ?? null,
+    reviewId: item.reviewId || null,
+    index,
+    total,
+    canDecide: Boolean(item.canDecide || item.canRatify),
+    canRatify: Boolean(item.canRatify),
+    running: Boolean(item.running),
+    why: plainWhy(item),
+    changed: changed.slice(0, 8),
+    planSummary: plan ? (() => { const ts = plan.tasks || []; return `${ts.filter((t) => t.status === 'done').length} of ${ts.length} task${ts.length === 1 ? '' : 's'} done` })() : null,
+    remainingMin,
   }
   return { speech, detail, card }
 }

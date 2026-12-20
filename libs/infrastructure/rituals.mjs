@@ -135,6 +135,29 @@ export function loadRitualsFromDir(dir) {
   return parseRituals(names.map((name) => ({ name, content: fs.readFileSync(path.join(dir, name), 'utf8') })))
 }
 
+/**
+ * Old and new phrasings for the same ritual (ids and files never change; the
+ * displayed title did, and people still say the old words).
+ */
+const RITUAL_ALIASES = {
+  'morning triage': 'morning-triage',
+  'morning check in': 'morning-triage',
+  'morning check-in': 'morning-triage',
+  'queue walkthrough': 'queue-walkthrough',
+  'queue-walk-through': 'queue-walkthrough',
+  'review pass': 'queue-walkthrough',
+  'walk the queue': 'queue-walkthrough',
+  'plan a feature': 'plan-a-feature',
+  'build a feature': 'plan-a-feature',
+  'hand off to the harness': 'hand-off-to-harness',
+  'hand off to claude code': 'hand-off-to-harness',
+  'review what the harness did': 'review-what-the-harness-did',
+  'what claude code built': 'review-what-the-harness-did',
+  'what did claude code build': 'review-what-the-harness-did',
+  'record a design note': 'record-a-design-note',
+  'design note': 'record-a-design-note',
+}
+
 /** Find a ritual by id, title or loose words ("spec review", "triage", "release"). */
 export function findRitual(rituals = [], query) {
   const q = String(query || '').trim().toLowerCase()
@@ -142,6 +165,11 @@ export function findRitual(rituals = [], query) {
   if (!q) return rituals[0]
   const exact = rituals.find((r) => r.id.toLowerCase() === q || r.title.toLowerCase() === q)
   if (exact) return exact
+  const aliasId = RITUAL_ALIASES[q.replace(/\s+/g, ' ')]
+  if (aliasId) {
+    const byAlias = rituals.find((r) => r.id.toLowerCase() === aliasId)
+    if (byAlias) return byAlias
+  }
   const tokens = q
     .replace(/[^a-z0-9 ]/g, ' ')
     .split(/\s+/)

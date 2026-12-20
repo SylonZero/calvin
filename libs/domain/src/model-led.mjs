@@ -37,6 +37,7 @@ function summarizeToolResult(value) {
 export async function runModelLedTurn({ provider, tools = [], messages = [], callTool, onAck = null, system = MODEL_LED_SYSTEM_PROMPT, maxIterations = MAX_ITERATIONS }) {
   const byName = new Map(tools.map((t) => [t.name, t]))
   const toolDefs = tools.map((t) => ({ name: t.name, description: t.description || '', inputSchema: t.inputSchema || null }))
+  let servedModel = null
   const convo = [...messages]
   const actions = []
   const proposals = []
@@ -55,6 +56,7 @@ export async function runModelLedTurn({ provider, tools = [], messages = [], cal
   for (let i = 0; i < maxIterations; i++) {
     iterations++
     const res = await provider.chatWithTools({ system, messages: convo, tools: toolDefs, ...(maxTokens ? { maxTokens } : {}) })
+    if (res?.model) servedModel = res.model
     stopReason = res?.stopReason || null
     if (stopReason === 'refusal') {
       // A safety refusal: say so plainly, never pass the empty content off as an answer.
@@ -132,7 +134,7 @@ export async function runModelLedTurn({ provider, tools = [], messages = [], cal
       }
     }
   }
-  return { reply: reply || '', actions, proposals, iterations, exchange, stopReason, ...(refusal ? { refusal } : {}) }
+  return { reply: reply || '', actions, proposals, iterations, exchange, stopReason, model: servedModel || provider.model || null, ...(refusal ? { refusal } : {}) }
 }
 
 /** Plain-word phrases for write tools whose names would read badly aloud. */

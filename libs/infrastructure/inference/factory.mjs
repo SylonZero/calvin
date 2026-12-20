@@ -10,7 +10,7 @@
 import { DEFAULT_INFERENCE, defaultModelForProvider } from '../config/settings-store.mjs'
 import { BundledMlxProvider } from './bundled-mlx.mjs'
 import { OpenAiCompatibleProvider, providerLabel, resolveBaseUrl } from './openai-compatible.mjs'
-import { AnthropicProvider, CLOUD_PROVIDERS, FireworksProvider, NexusProvider, OpenAiProvider, defaultTierFor, localityFor } from './cloud.mjs'
+import { AnthropicProvider, CLOUD_PROVIDERS, FireworksProvider, NexusProvider, OpenAiProvider, defaultTierFor, friendlyModelLabel, friendlyModelWhere, localityFor } from './cloud.mjs'
 
 export function bundledMlxUrl({ env = {}, voicePort = 4180 } = {}) {
   if (env.INFERENCE_URL) return String(env.INFERENCE_URL).replace(/\/$/, '')
@@ -75,6 +75,8 @@ export function describeInference(config = {}) {
     baseUrl,
     timeoutMs: cfg.timeoutMs,
     label: providerLabel({ provider: cfg.provider, preset: cfg.preset }),
+    modelLabel: friendlyModelLabel(cfg.model),
+    where: friendlyModelWhere({ provider: cfg.provider }),
     // Where the model runs and how much it leads: cloud providers are model-led
     // and send project content off the machine; local models stay routed under ~30B.
     locality: localityFor({ provider: cfg.provider }),

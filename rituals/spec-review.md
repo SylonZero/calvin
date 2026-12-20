@@ -33,4 +33,4 @@ exit: The latest reply or comment has been read back.
 action: decide
 prompt: Approve it, request changes, or comment?
 tools: approve_spec, decide_review, defer_review_item
-exit: The decision is read back, confirmed with a spoken yes, and recorded — or the item is deferred.
+exit: The decision is shown for a spoken yes and recorded — or the item is left for later.

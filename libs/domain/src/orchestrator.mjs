@@ -82,56 +82,24 @@ function turnKey(intent) {
   return `${intent?.intent}:${JSON.stringify(Object.keys(args).sort().map((k) => [k, args[k]]))}`
 }
 
-const INTENT_TITLES = {
-  switch_product: 'Product',
-  switch_asset: 'Asset',
-  where_am_i: 'Where you are',
-  who_owns: 'Ownership',
-  dependencies: 'Dependencies',
-  search: 'Search',
-  list_products: 'Products',
-  list_assets: 'Assets',
-  panel: 'Panel',
-  explain_why: 'Why it is ranked here',
-  switch_lens: 'Lens',
-  confirm: 'Recorded',
-  decide: 'Decision read-back',
-  propose_decision: 'Decision read-back',
-  provide_note: 'Note',
-  clarify: 'Clarify',
-  repeat: 'Repeat',
-  in_flight: 'In flight',
-  watching: 'Watching',
-}
-
-function defaultCard(intent, out, ctx) {
-  const type = intent.intent
+/**
+ * Only structured cards are shown in the UI. A pending write/decision read-back
+ * is a structured card (the DRAFT card); everything else returns whatever
+ * structured card its skill built, or null — never a generic echo card with a
+ * raw intent id or the user's name.
+ */
+function pendingCard(intent, out, ctx) {
   const pending = ctx.pendingConfirmation
-  if (pending) {
-    return {
-      type: 'confirm',
-      kindLabel: 'Decision read-back',
-      title: pending.title,
-      meta: pending.kind === 'review_deferral' ? 'Deferral' : 'Pinned to version',
-      decision: pending.kind === 'review_deferral' ? 'defer' : pending.decision,
-      version: pending.version || null,
-      until: pending.until || null,
-      body: out.speech,
-    }
-  }
-  const title =
-    ctx.focusReview?.title ||
-    ctx.activeAsset?.name ||
-    ctx.activeProduct?.name ||
-    INTENT_TITLES[type] ||
-    type.replace(/_/g, ' ')
+  if (!pending) return null
   return {
-    type: 'generic',
-    kindLabel: INTENT_TITLES[type] || type.replace(/_/g, ' '),
-    title,
-    meta: ctx.user?.name || '',
-    body: String(out.detail || out.speech || '').slice(0, 1500),
-    speech: out.speech,
+    type: 'confirm',
+    kindLabel: pending.kind === 'memory_write' || pending.kind === 'memory_forget' ? 'Memory read-back' : 'Write read-back',
+    title: pending.title,
+    meta: pending.kind === 'review_deferral' ? 'Deferral' : pending.kind === 'review_decision' ? 'Review decision' : 'Proposal',
+    decision: pending.kind === 'review_deferral' ? 'defer' : pending.decision || 'write',
+    version: pending.version || null,
+    until: pending.until || null,
+    body: pending.readback || out.speech,
   }
 }
 
@@ -315,6 +283,16 @@ export class Orchestrator {
     // --- Model-led tier: the model runs a tool-calling loop over the curated
     // toolsets. Gate-owned turns (confirm/cancel/affirm/decline/reset/help/...)
     // stay deterministic so the read-back gate is identical in both tiers.
+    // A new, unrelated command discards a pending confirmation so an old
+    // read-back can never be confirmed by an unrelated "yes" later. Done
+    // before the model-led check so an unrelated sentence after a read-back
+    // still reaches the model instead of falling through to "unknown".
+    if (ctx.pendingConfirmation && intent.intent !== 'confirm' && intent.intent !== 'cancel') {
+      clearPending(ctx)
+    }
+    if (ctx.awaitingNote && intent.intent !== 'provide_note' && intent.intent !== 'cancel') {
+      ctx.awaitingNote = null
+    }
     const MODEL_LED_DELEGATED = new Set(['confirm', 'cancel', 'affirm', 'decline', 'decline_offer', 'foreman_snooze', 'decide', 'propose_decision', 'defer_item', 'provide_note', 'reset', 'help', 'greeting', 'repeat', 'empty', 'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual', 'walkthrough_next', 'walkthrough_resume', 'walkthrough_skip', 'remember_fact', 'forget_fact', 'save_ritual', 'improve_ritual', 'search_past_sessions'])
     const modelLedEligible =
       this.tier === 'model-led' &&
@@ -324,15 +302,6 @@ export class Orchestrator {
       !foremanOfferTurn &&
       !ctx.pendingConfirmation &&
       !ctx.awaitingNote
-
-    // A new, unrelated command discards a pending confirmation so an old
-    // read-back can never be confirmed by an unrelated "yes" later.
-    if (ctx.pendingConfirmation && intent.intent !== 'confirm' && intent.intent !== 'cancel') {
-      clearPending(ctx)
-    }
-    if (ctx.awaitingNote && intent.intent !== 'provide_note' && intent.intent !== 'cancel') {
-      ctx.awaitingNote = null
-    }
     // The offer is consumed by "yes" or "no"; any other command clears it
     // after routing (the model still sees it in context for this turn).
     if (viaOffer || intent.intent === 'decline_offer') clearOffer(ctx)
@@ -415,7 +384,7 @@ export class Orchestrator {
       intent = { intent: 'model_led', args: {} }
       repeatKey = turnKey(intent)
       inferenceTrace = {
-        model: this.inference?.model || null,
+        model: modelLedTurn.model || this.inference?.model || null,
         tier: 'model-led',
         route: false,
         respond: false,
@@ -639,7 +608,12 @@ export class Orchestrator {
       }
     }
     const leadOffer = walkOffer || learnOffer
-    const offers = leadOffer ? [leadOffer, ...baseOffers.filter((o) => o.intent !== leadOffer.intent)] : baseOffers
+    // While a review-pass item is open only the engine's own offer (e.g. "Back
+    // to it?") is registered — never a generic closing offer that would hijack
+    // the short action chips ("Do it tomorrow").
+    const walkItemOpen = Boolean(ctx.ritual?.walk && ctx.ritual.walk.phase === 'item')
+    const tailOffers = walkItemOpen ? [] : baseOffers
+    const offers = leadOffer ? [leadOffer, ...tailOffers.filter((o) => o.intent !== leadOffer.intent)] : tailOffers
     const primaryOffer = offers[0] || null
     if (respondEligible) {
       const started = Date.now()
@@ -695,7 +669,7 @@ export class Orchestrator {
       }
     }
 
-    const card = out.card || defaultCard(intent, out, ctx)
+    const card = out.card || pendingCard(intent, out, ctx)
     ctx.lastIntent = { intent: intent.intent, args: intent.args || {} }
     if (!repeated) ctx.lastTurn = { key: repeatKey, intent: intent.intent, args: intent.args || {} }
     ctx.history.push({ role: 'assistant', text: out.speech, modality: turnModality, at: new Date().toISOString(), ...(modelLedTurn?.exchange?.length ? { exchange: modelLedTurn.exchange } : {}) })
@@ -840,7 +814,7 @@ export class Orchestrator {
         const staged = this.#stageMemoryWrite({ text: proposal.args?.text, scope: proposal.args?.scope, sourceKind: 'turn' })
         if (!staged.ok) {
           return {
-            out: { speech: staged.speech, detail: staged.speech, card: { type: 'generic', kindLabel: 'Memory', title: 'Memory', meta: 'not saved', body: staged.speech }, pending: false, extraActions },
+            out: { speech: staged.speech, detail: staged.speech, card: null, pending: false, extraActions },
             ack,
             error,
             exchange: result.exchange || [],
@@ -859,7 +833,7 @@ export class Orchestrator {
         // The engine refuses a decision the user cannot make (e.g. their own spec).
         const refused = prepared.refused
         return {
-          out: { speech: refused, detail: refused, card: { type: 'generic', kindLabel: 'Queue walkthrough', title: ctx.ritual?.title || 'Queue walkthrough', meta: 'no decision', body: refused }, pending: false, extraActions },
+          out: { speech: refused, detail: refused, card: null, pending: false, extraActions },
           ack,
           error,
         }
@@ -882,11 +856,11 @@ export class Orchestrator {
     const out = {
       speech,
       detail: speech,
-      card: card || { type: 'generic', kindLabel: 'Model-led', title: ctx.focusReview?.title || ctx.activeAsset?.name || ctx.activeProduct?.name || 'Calvin', meta: this.inference?.model || '', body: speech },
+      card,
       pending,
       extraActions,
     }
-    return { out, ack, error, exchange: result.exchange || [] }
+    return { out, ack, error, exchange: result.exchange || [], model: result.model || null }
   }
 
   /** Confirm a model-led write proposal: execute it now (and only now). */
@@ -949,11 +923,11 @@ export class Orchestrator {
         return this.#walkthroughSkip()
       case 'help':
         return {
-          speech: 'I can plan with you, hand work to your coding agent, explain what changed, help you review and decide, and remember how you and your project work. Try: "what\'s in flight", "plan a feature", "hand off to the harness", "what did we decide about auth?", "what\'s waiting for review", "tell me about the first one", "approve it".',
+          speech: 'I can plan with you, hand work to Claude Code, explain what changed, help you review and decide, and remember how you and your project work. Try: "what\'s in flight", "plan a feature", "hand it to Claude Code", "what did we decide about auth?", "what\'s waiting for review", "tell me about the first one", "approve it".',
           detail: [
             'Examples:',
             '  • what\'s in flight · what needs a decision · what am I watching',
-            '  • plan a feature · hand off to the harness · review what the harness did · release check',
+            '  • plan a feature · hand it to Claude Code · what did Claude Code build? · release check',
             '  • what did we decide about auth? · search past sessions for billing',
             '  • remember that we use pnpm workspaces · save this as a ritual',
             '  • switch to Codeplans API · open API Gateway · where am I · who owns this · what depends on this',
@@ -1105,7 +1079,7 @@ export class Orchestrator {
       type: 'ritual',
       kindLabel,
       title: view.title,
-      meta: `${view.role ? view.role + ' · ' : ''}${view.total} steps`,
+      meta: `${view.role ? view.role + ' · ' : ''}${view.total} step${view.total === 1 ? '' : 's'}`,
       steps: view.steps,
       choices: choices || null,
       completed: view.completed,
@@ -1137,7 +1111,26 @@ export class Orchestrator {
       ctx.ritual.walk = { phase: 'brief', agenda: [], cursor: 0, outcomes: [], checkedAt: null, lastCheckedAt: ctx.walkthroughCheckedAt || null, currentBrief: null }
     }
     // The first step executes straight away — a ritual opens with real work.
-    const auto = await this.#runRitualActions(deps)
+    let auto = await this.#runRitualActions(deps)
+    // "Start a review pass" goes straight to item 1 (no confirmation): the
+    // brief runs to build the agenda, then the first item opens in focus.
+    const walk = ctx.ritual?.walk
+    if (ritual.id === 'queue-walkthrough' && args.start && walk && walk.phase === 'brief' && walk.agenda?.length) {
+      ctx.ritual.steps[0].status = 'done'
+      ctx.ritual.stepIndex = 1
+      const itemStep = ctx.ritual.steps[1]
+      if (itemStep) itemStep.autoRan = false
+      walk.phase = 'item'
+      const itemAuto = await this.#runRitualActions(deps)
+      const min = walkthrough.remainingMinutes(walk)
+      const n = walk.agenda.length
+      const lead = `${n} thing${n === 1 ? '' : 's'}, about ${min} minute${min === 1 ? '' : 's'}.`
+      return {
+        speech: `${lead} ${itemAuto.speech || auto.speech}`.trim(),
+        detail: itemAuto.detail || auto.detail || `Ritual: ${ritual.title}`,
+        card: itemAuto.card || this.#ritualCard(ctx.ritual),
+      }
+    }
     const head = `Starting ${ritual.title}${ritual.role ? ` (${ritual.role})` : ''}.`
     return {
       speech: `${head} ${auto.speech}`.trim(),
@@ -1268,12 +1261,12 @@ export class Orchestrator {
       }
       case 'harness_review': {
         const harness = this.connectors?.resolve('harness', { projectId: ctx.projectId || null })
-        if (!harness || !harness.hasCapability('observe')) return { speech: 'No coding harness is connected yet. Connect Claude Code first.', completeStep: false, card: fallbackCard() }
+        if (!harness || !harness.hasCapability('observe')) return { speech: 'Claude Code is not connected yet. Connect it in Settings, then ask again.', completeStep: false, card: fallbackCard() }
         let sessions = []
         try {
           sessions = (await deps.callTool('list_sessions', {})) || []
         } catch (err) {
-          return { speech: `I couldn't reach the harness: ${err?.message || err}`, completeStep: false, card: fallbackCard() }
+          return { speech: `I couldn't reach Claude Code: ${err?.message || err}`, completeStep: false, card: fallbackCard() }
         }
         if (!Array.isArray(sessions) || !sessions.length) return { speech: 'There are no Claude Code sessions for this project yet.', completeStep: false, card: fallbackCard() }
         const latest = sessions[0]
@@ -1283,11 +1276,11 @@ export class Orchestrator {
         const label = latest.title || String(latest.lastMessage || changes.lastMessage || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || null
         ctx.lastHarnessReview = { sessionId: latest.sessionId, title: label }
         const speech = `Latest Claude Code session ${String(latest.sessionId).slice(0, 8)} is ${changes.status || latest.status || 'idle'}${files.length ? ` and touched ${files.length} file${files.length === 1 ? '' : 's'}: ${files.slice(0, 4).join(', ')}` : ''}. ${changes.lastMessage ? `It said: ${String(changes.lastMessage).slice(0, 160)}` : ''}`.trim()
-        return { speech, detail: JSON.stringify(changes, null, 2), completeStep: true, card: { type: 'generic', kindLabel: 'Harness changes', title: `Session ${String(latest.sessionId).slice(0, 8)}`, meta: changes.status || 'idle', body: files.join('\n') || 'No files touched yet.' } }
+        return { speech, detail: JSON.stringify(changes, null, 2), completeStep: true, card: null }
       }
       case 'handoff': {
         const harness = this.connectors?.resolve('harness', { projectId: ctx.projectId || null })
-        if (!harness || !harness.hasCapability('hand-off')) return { speech: 'No coding harness with hand-off is connected yet. Connect Claude Code first.', completeStep: false, card: fallbackCard() }
+        if (!harness || !harness.hasCapability('hand-off')) return { speech: 'Claude Code is not connected yet. Connect it in Settings to hand work over.', completeStep: false, card: fallbackCard() }
         const task = ctx.focusReview?.title || ctx.activeAsset?.name || ctx.activeProduct?.name || 'the current task'
         const proposal = { tool: 'start_session', args: { prompt: `Work on: ${task}. Read the spec context, make the change, and tell me what you changed.`, allowedTools: ['Read', 'Edit'] }, title: `Hand off: ${task}` }
         const staged = this.#stageWriteProposal(proposal)
@@ -1367,8 +1360,8 @@ export class Orchestrator {
     walk.brief = brief
     const card = {
       type: 'queue',
-      kindLabel: 'Walkthrough · brief',
-      title: 'Your queue',
+      kindLabel: 'Review pass',
+      title: 'Waiting for review',
       meta: `${agenda.length} item${agenda.length === 1 ? '' : 's'}`,
       rows: agenda.map((r, i) => ({
         rank: i + 1,
@@ -1376,7 +1369,8 @@ export class Orchestrator {
         section: r.section,
         sectionLabel: walkthrough.sectionLabel(r.section),
         meta: `${r.productName || ''}${r.canDecide || r.canRatify ? '' : ' · no decision'}`,
-        why: r.headline,
+        why: r.line || r.headline,
+        line: r.line || r.headline,
       })),
     }
     return { speech: brief.speech, detail: brief.detail, card, completeStep: false }
@@ -1456,7 +1450,7 @@ export class Orchestrator {
     } catch {
       comments = []
     }
-    const brief = walkthrough.composeItemBrief({ item, index: walk.cursor, total: walk.agenda.length, diff, diffError, outline, plan, comments })
+    const brief = walkthrough.composeItemBrief({ item, index: walk.cursor, total: walk.agenda.length, diff, diffError, outline, plan, comments, remainingMin: walkthrough.remainingMinutes(walk) })
     walk.currentBrief = { speech: brief.speech }
     return { speech: brief.speech, detail: brief.detail, card: brief.card, completeStep: false }
   }
@@ -1860,11 +1854,7 @@ export class Orchestrator {
     }))
     const speech = `Here is what I found about "${query}": ${items.map((m, i) => `${i + 1}. ${m.kind} from ${m.date}: ${m.text}`).join('; ')}.`
     const body = items.map((m) => `${m.date} · ${m.kind}: ${m.text}`).join('\n')
-    return {
-      speech,
-      detail: body,
-      card: { type: 'generic', kindLabel: 'Past sessions', title: `Search: ${query}`, meta: `${items.length} match${items.length === 1 ? '' : 'es'}`, body },
-    }
+    return { speech, detail: body, card: null }
   }
 
   #ritualFromCompleted(ritualState) {
@@ -1987,7 +1977,7 @@ export class Orchestrator {
     return {
       speech: `Looking at ${focus} through ${lens.name} (${lens.author}, ${lens.source}): ${lens.questions.join(' ')}`,
       detail: `${lens.name} — ${lens.author}\nSource: ${lens.source}\nLicense: ${lens.license}\nPin: ${lens.pin}\n\n${lens.questions.map((q, i) => `${i + 1}. ${q}`).join('\n')}`,
-      card: { type: 'generic', kindLabel: `Lens · ${lens.name}`, title: focus, meta: lens.author, body: lens.questions.map((q, i) => `${i + 1}. ${q}`).join('\n') },
+      card: null,
     }
   }
 
@@ -1999,7 +1989,8 @@ export class Orchestrator {
     const speech = `Pattern cards that may fit ${focus || 'this'}: ${cards.map((c) => `${c.name} (${c.when})`).join('; ')}. I only suggest — say "apply ${cards[0].name}" if you want a draft to confirm.`
     return {
       speech,
-      card: { type: 'generic', kindLabel: 'Pattern cards', title: focus || 'Patterns', meta: 'suggest only', body: cards.map((c) => `${c.name} — ${c.when}\nSource: ${c.source}`).join('\n\n') },
+      detail: cards.map((c) => `${c.name} — ${c.when}\nSource: ${c.source}`).join('\n\n'),
+      card: null,
     }
   }
 
@@ -2025,7 +2016,7 @@ export class Orchestrator {
     const ctx = this.ctx
     const harness = this.connectors?.resolve('harness', { projectId: ctx.projectId || null })
     if (!harness || !harness.hasCapability('observe')) {
-      return { speech: 'No coding harness is connected yet. Connect Claude Code in Settings, then ask me again.' }
+      return { speech: 'Claude Code is not connected yet. Connect it in Settings, then ask me again.' }
     }
     // A specific session (e.g. from a foreman "harness finished" offer): report
     // what it changed and what it said.
@@ -2045,23 +2036,13 @@ export class Orchestrator {
       const fallback = String(changes.lastMessage || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || null
       ctx.lastHarnessReview = { sessionId, title: offerTask || changes.title || fallback }
       const speech = `Claude Code session ${short} is ${changes.status || 'idle'}${files.length ? ` and touched ${files.length} file${files.length === 1 ? '' : 's'}: ${files.slice(0, 4).join(', ')}` : ' and touched no files'}. ${changes.lastMessage ? `It said: ${String(changes.lastMessage).slice(0, 200)}` : ''}`.trim()
-      return {
-        speech,
-        detail: JSON.stringify(changes, null, 2),
-        card: {
-          type: 'generic',
-          kindLabel: 'Harness changes',
-          title: `Session ${short}`,
-          meta: changes.status || 'idle',
-          body: files.join('\n') || changes.lastMessage || 'No files touched.',
-        },
-      }
+      return { speech, detail: JSON.stringify(changes, null, 2), card: null }
     }
     let sessions = []
     try {
       sessions = (await deps.callTool('list_sessions', {})) || []
     } catch (err) {
-      return { speech: `I couldn't reach the harness: ${err?.message || err}` }
+      return { speech: `I couldn't reach Claude Code: ${err?.message || err}` }
     }
     if (!Array.isArray(sessions) || !sessions.length) {
       return { speech: 'There are no Claude Code sessions for this project yet.' }
@@ -2083,16 +2064,30 @@ export class Orchestrator {
     return {
       speech: `You have ${sessions.length} Claude Code session${sessions.length === 1 ? '' : 's'}. ${spoken}.`,
       detail: sessions.map((s) => `${s.sessionId} · ${s.status || 'idle'} · ${s.lastMessage || ''}`).join('\n'),
-      card: { type: 'queue', kindLabel: 'Claude Code sessions', title: 'Harness sessions', rows },
+      card: { type: 'queue', kindLabel: 'Claude Code sessions', title: 'Claude Code sessions', rows },
     }
   }
 
   async #readFocus(deps) {
     const ctx = this.ctx
     if (ctx.focusReview) {
+      const f = ctx.focusReview
       return review.readSubject(ctx, deps, {
-        subject: { subjectType: ctx.focusReview.subjectType, subjectId: ctx.focusReview.subjectId },
-        item: { title: ctx.focusReview.title, why: ctx.focusReview.why, section: ctx.focusReview.section, rank: ctx.focusReview.rank, running: Boolean(ctx.focusReview.running) },
+        subject: { subjectType: f.subjectType, subjectId: f.subjectId },
+        item: {
+          title: f.title,
+          why: f.why || [],
+          section: f.section ?? null,
+          rank: f.rank ?? null,
+          running: Boolean(f.running),
+          version: f.version,
+          reviewId: f.reviewId,
+          canDecide: f.canDecide,
+          canRatify: f.canRatify,
+          productName: f.productName,
+          subjectType: f.subjectType,
+          subjectId: f.subjectId,
+        },
       })
     }
     if (ctx.activeAsset) {

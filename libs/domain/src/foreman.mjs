@@ -415,7 +415,7 @@ export class Foreman {
     if (nowMinutes < at) return []
     const date = localDateKey(t)
     const ref = `morning-triage:${date}`
-    const question = 'Morning triage is due — want to run it?'
+    const question = 'Morning check-in is due — want to run it?'
     return [
       {
         kind: FOREMAN_KINDS.SCHEDULED_RITUAL,
@@ -425,7 +425,7 @@ export class Foreman {
         say: 'run it',
         intent: 'start_ritual',
         args: { query: 'morning triage' },
-        title: 'Morning triage',
+        title: 'Morning check-in',
         meta: `Scheduled · ${cfg.morningTriageAt || DEFAULT_MORNING_TRIAGE_AT}`,
         body: 'Your scheduled morning triage is due.',
         kindLabel: 'Scheduled ritual',

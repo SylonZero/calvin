@@ -204,7 +204,7 @@ test('scheduled ritual: fires once per day at the configured local time', async 
   assert.equal(fired.length, 1)
   assert.equal(fired[0].kind, FOREMAN_KINDS.SCHEDULED_RITUAL)
   assert.equal(fired[0].ref, 'morning-triage:2026-12-20')
-  assert.equal(fired[0].question, 'Morning triage is due — want to run it?')
+  assert.equal(fired[0].question, 'Morning check-in is due — want to run it?')
   assert.equal(fired[0].intent, 'start_ritual')
   assert.deepEqual(fired[0].args, { query: 'morning triage' })
 
