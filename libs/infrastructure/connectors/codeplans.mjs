@@ -57,6 +57,76 @@ export const CODEPLANS_WRITE_TOOLS = [
 const NOTIFICATION_TOOLS = new Set(['list_notifications', 'mark_notifications_done', 'snooze_notifications'])
 
 /**
+ * JSON schemas for the curated CodePlans tools. The model-led tier shows these
+ * to the model, so argument names and enums must match the CodePlans MCP
+ * server (e.g. diff_spec takes { id }, list_comments takes { subjectType,
+ * subjectId }, decide_review takes decision: approved | changes_requested |
+ * commented with reviewId and expectedVersion).
+ */
+export const CODEPLANS_TOOL_SCHEMAS = {
+  list_products: { type: 'object', properties: {} },
+  get_product: { type: 'object', properties: { slug: { type: 'string' } }, required: ['slug'] },
+  get_asset: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+  get_my_work: { type: 'object', properties: { productId: { type: 'string' }, since: { type: 'string', description: 'ISO timestamp: mark rows new or changed since it.' } } },
+  get_review_queue: {
+    type: 'object',
+    properties: {
+      productId: { type: 'string' },
+      section: { type: 'string', enum: ['blocking', 'look_again', 'catch_up', 'requested', 'unrequested', 'optional'] },
+      lens: { type: 'string', enum: ['developer', 'code_owner', 'architect', 'eng_manager'] },
+      subjectType: { type: 'string', enum: ['spec', 'code_plan'] },
+      limit: { type: 'integer' },
+      cursor: { type: 'string' },
+    },
+  },
+  get_review: { type: 'object', properties: { subjectType: { type: 'string', enum: ['spec', 'code_plan'] }, subjectId: { type: 'string' } }, required: ['subjectType', 'subjectId'] },
+  get_spec: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+  get_spec_outline: { type: 'object', properties: { id: { type: 'string' }, version: { type: 'integer' } }, required: ['id'] },
+  get_spec_section: { type: 'object', properties: { id: { type: 'string' }, slug: { type: 'string' }, version: { type: 'integer' } }, required: ['id', 'slug'] },
+  diff_spec: { type: 'object', properties: { id: { type: 'string' }, fromVersion: { type: 'integer' }, toVersion: { type: 'integer' } }, required: ['id'] },
+  get_code_plan: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+  list_comments: { type: 'object', properties: { subjectType: { type: 'string', enum: ['spec', 'code_plan', 'work_item', 'release', 'asset'] }, subjectId: { type: 'string' } }, required: ['subjectType', 'subjectId'] },
+  search: { type: 'object', properties: { query: { type: 'string' }, types: { type: 'array', items: { type: 'string' } }, productId: { type: 'string' }, limit: { type: 'integer' } }, required: ['query'] },
+  list_notifications: { type: 'object', properties: { limit: { type: 'integer' }, since: { type: 'string' } } },
+  add_comment: {
+    type: 'object',
+    properties: {
+      subjectType: { type: 'string', enum: ['spec', 'code_plan', 'work_item', 'release', 'asset'] },
+      subjectId: { type: 'string' },
+      body: { type: 'string' },
+      parentId: { type: 'string' },
+      kind: { type: 'string', enum: ['comment', 'question', 'suggestion'] },
+      mentionEmails: { type: 'array', items: { type: 'string' } },
+      channel: { type: 'string', description: 'How the comment was given: voice, chat, cli or ide.' },
+    },
+    required: ['subjectType', 'subjectId', 'body'],
+  },
+  resolve_comment: { type: 'object', properties: { id: { type: 'string' }, resolved: { type: 'boolean' } }, required: ['id'] },
+  decide_review: {
+    type: 'object',
+    properties: {
+      reviewId: { type: 'string' },
+      decision: { type: 'string', enum: ['approved', 'changes_requested', 'commented'] },
+      expectedVersion: { type: 'integer' },
+      note: { type: 'string' },
+      channel: { type: 'string', description: 'How the decision was given: voice, chat, cli or ide.' },
+    },
+    required: ['reviewId', 'decision', 'expectedVersion'],
+  },
+  approve_spec: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { specId: { type: 'string' }, expectedVersion: { type: 'integer' }, note: { type: 'string' } }, required: ['specId', 'expectedVersion'] } }, activate: { type: 'boolean' }, channel: { type: 'string' } }, required: ['items'] },
+  defer_review_item: { type: 'object', properties: { reviewId: { type: 'string' }, until: { type: 'string', description: 'ISO date or timestamp, in the future.' }, untilChanged: { type: 'boolean', description: 'Come back when the subject content changes.' } }, required: ['reviewId'] },
+  mark_notifications_done: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' } } }, required: ['ids'] },
+  snooze_notifications: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' } }, until: { type: 'string' } }, required: ['ids', 'until'] },
+  create_spec: { type: 'object', properties: { productId: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, specType: { type: 'string' } }, required: ['productId', 'title', 'body', 'specType'] },
+  update_spec: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, specType: { type: 'string' }, area: { type: 'string' }, status: { type: 'string', enum: ['draft', 'in_review', 'active', 'archived'] }, expectedVersion: { type: 'integer' }, changeSummary: { type: 'string' } }, required: ['id'] },
+  create_code_plan: { type: 'object', properties: { productId: { type: 'string' }, title: { type: 'string' }, type: { type: 'string', enum: ['refactor', 'feature', 'improvement', 'bugfix'] }, description: { type: 'string' }, targetAssetIds: { type: 'array', items: { type: 'string' } }, ownerEmail: { type: 'string' } }, required: ['productId', 'title', 'type'] },
+  create_task: { type: 'object', properties: { codePlanId: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, assetId: { type: 'string' }, assigneeEmail: { type: 'string' }, priority: { type: 'string', enum: ['low', 'medium', 'high', 'critical'] } }, required: ['codePlanId', 'title'] },
+  update_task_status: { type: 'object', properties: { id: { type: 'string' }, status: { type: 'string', enum: ['not_started', 'in_progress', 'done'] } }, required: ['id', 'status'] },
+  update_work_item_status: { type: 'object', properties: { id: { type: 'string' }, status: { type: 'string', enum: ['open', 'planned', 'in_progress', 'resolved', 'wont_do'] } }, required: ['id', 'status'] },
+  record_design_note: { type: 'object', properties: { assetId: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, codePlanId: { type: 'string' } }, required: ['assetId', 'title'] },
+}
+
+/**
  * Build the CodePlans registry connector around a CodePlansClient.
  * `projectId` optionally binds the connector to one project record.
  */
@@ -64,7 +134,7 @@ export function createCodePlansRegistryConnector({ client, writeClient = null, i
   if (!client || typeof client.callTool !== 'function') throw new Error('CodePlans registry connector needs a client')
   const tools = []
   const declare = (name, mode, capability, description) =>
-    tools.push(defineTool({ name, kind: 'registry', capability, mode, description, handler: (args) => client.callTool(name, args) }))
+    tools.push(defineTool({ name, kind: 'registry', capability, mode, description, inputSchema: CODEPLANS_TOOL_SCHEMAS[name] || null, handler: (args) => client.callTool(name, args) }))
 
   for (const name of CODEPLANS_READ_TOOLS) {
     const capability = NOTIFICATION_TOOLS.has(name) ? 'notifications' : name === 'search' ? 'search' : 'read'
@@ -85,6 +155,7 @@ export function createCodePlansRegistryConnector({ client, writeClient = null, i
           mode: 'write',
           title: w.title,
           description: `CodePlans ${w.name} (read-back + explicit yes)`,
+          inputSchema: CODEPLANS_TOOL_SCHEMAS[w.name] || null,
           handler: (args) => writeClient.callTool(w.name, args),
         }),
       )

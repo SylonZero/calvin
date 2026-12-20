@@ -1099,6 +1099,7 @@ export class Orchestrator {
       }
     }
     const agenda = walkthrough.buildAgenda({ summary, rowsBySection })
+    const queueRows = [...new Set([...walkthrough.AGENDA_SECTIONS.flatMap((sec) => rowsBySection[sec] || [])])]
     let myWork = null
     try {
       myWork = await deps.callTool('get_my_work', ctx.walkthroughCheckedAt ? { since: ctx.walkthroughCheckedAt } : {})
@@ -1106,6 +1107,7 @@ export class Orchestrator {
       myWork = null
     }
     walk.agenda = agenda
+    walk.queueTotal = Number(summary.total ?? queueRows.length)
     walk.cursor = 0
     walk.outcomes = []
     walk.checkedAt = myWork?.checkedAt || null
@@ -1117,7 +1119,7 @@ export class Orchestrator {
       return { speech: 'Your review queue is empty right now — nothing to walk through.', completeStep: true, card: this.#ritualCard(ctx.ritual, 'Ritual complete') }
     }
     walk.phase = 'brief'
-    const brief = walkthrough.composeBrief({ agenda, summary, myWork, lastCheckedAt: ctx.walkthroughCheckedAt || null })
+    const brief = walkthrough.composeBrief({ agenda, summary, myWork, lastCheckedAt: ctx.walkthroughCheckedAt || null, queueRows })
     walk.brief = brief
     const card = {
       type: 'queue',
@@ -1169,7 +1171,9 @@ export class Orchestrator {
       } catch (err) {
         diffError = err?.message || String(err)
         // Never decided on this spec: compare from the last version the user approved,
-        // else from version 1, so the sections still show; fall back to the outline.
+        // else from version 1. When that is the current version (a v1 spec nobody has
+        // decided), a diff would only say "no section changed between v1 and v1" —
+        // read the outline instead.
         let from = 1
         try {
           const rv = await deps.callTool('get_review', { subjectType: 'spec', subjectId: item.subjectId })
@@ -1177,13 +1181,21 @@ export class Orchestrator {
         } catch {
           /* keep v1 */
         }
-        try {
-          diff = await deps.callTool('diff_spec', { id: item.subjectId, fromVersion: from })
-        } catch {
+        if (from >= Number(item.version ?? 1)) {
           try {
             outline = await deps.callTool('get_spec_outline', { id: item.subjectId })
           } catch {
             outline = null
+          }
+        } else {
+          try {
+            diff = await deps.callTool('diff_spec', { id: item.subjectId, fromVersion: from })
+          } catch {
+            try {
+              outline = await deps.callTool('get_spec_outline', { id: item.subjectId })
+            } catch {
+              outline = null
+            }
           }
         }
       }

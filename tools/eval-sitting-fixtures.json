@@ -3,72 +3,459 @@
     {
       "content": "",
       "toolCalls": [
-        { "id": "c1", "name": "diff_spec", "args": { "id": "s1" } }
-      ]
+        {
+          "id": "toolu_01AcFEuXZtb18RxMHb1sK1sg",
+          "name": "get_review_queue",
+          "args": {
+            "section": "look_again",
+            "subjectType": "spec"
+          }
+        },
+        {
+          "id": "toolu_01NAgamNiJokZeMmE9qRWJ6u",
+          "name": "search",
+          "args": {
+            "query": "Usage-based billing",
+            "types": [
+              "spec"
+            ]
+          }
+        }
+      ],
+      "usage": {
+        "input_tokens": 4017,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 356,
+        "output_tokens_details": {
+          "thinking_tokens": 205
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
     },
     {
-      "content": "Two sections changed since you approved version 1: Proration now prorates by the hour instead of by day, and Rollout adds a 5% canary for new accounts. The other four sections are unchanged.",
-      "toolCalls": []
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "toolu_01Ss7uEUZm4SSHVP9tB7yfk4",
+          "name": "diff_spec",
+          "args": {
+            "id": "s1",
+            "fromVersion": 1,
+            "toVersion": 2
+          }
+        },
+        {
+          "id": "toolu_01UpYN1aZVi2f8vrS8EwhJiV",
+          "name": "list_comments",
+          "args": {
+            "subjectType": "spec",
+            "subjectId": "s1"
+          }
+        }
+      ],
+      "usage": {
+        "input_tokens": 5583,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 196,
+        "output_tokens_details": {
+          "thinking_tokens": 22
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
+    },
+    {
+      "content": "Between version 1 and version 2, only two sections changed. Proration has 6 lines added and 3 removed. Rollout has the same: 6 added and 3 removed. Summary, Metering model, Invoicing and Open questions are unchanged, and there are no open comments.\n\nThe diff shows how much changed, but not the actual wording. I can read the Proration or Rollout section if you want the detail. Otherwise, you can approve, request changes, comment, defer, or skip.",
+      "toolCalls": [],
+      "usage": {
+        "input_tokens": 6148,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 153,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
     }
   ],
   "ask-mention-s2": [
     {
       "content": "",
       "toolCalls": [
-        { "id": "c1", "name": "list_comments", "args": { "subjectType": "spec", "subjectId": "s2" } }
-      ]
+        {
+          "id": "toolu_01Lztyx66szweCdb7VAQkNw5",
+          "name": "search",
+          "args": {
+            "query": "Payment retries and dunning",
+            "types": [
+              "spec"
+            ]
+          }
+        }
+      ],
+      "usage": {
+        "input_tokens": 4158,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 195,
+        "output_tokens_details": {
+          "thinking_tokens": 116
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
     },
     {
-      "content": "Mike replied on the retry schedule thread: retries inside the bank cutoff window are skipped and rescheduled, and he asks whether the v3 schedule works for you.",
-      "toolCalls": []
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "toolu_017pVV4V2JoTCnP31SQi3Tr2",
+          "name": "get_review_queue",
+          "args": {
+            "section": "look_again",
+            "subjectType": "spec"
+          }
+        }
+      ],
+      "usage": {
+        "input_tokens": 4263,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 171,
+        "output_tokens_details": {
+          "thinking_tokens": 93
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
+    },
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "toolu_01NjGeiuM1LCmPX6wv7WRY4c",
+          "name": "list_comments",
+          "args": {
+            "subjectType": "spec",
+            "subjectId": "s2"
+          }
+        }
+      ],
+      "usage": {
+        "input_tokens": 5682,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 100,
+        "output_tokens_details": {
+          "thinking_tokens": 22
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
+    },
+    {
+      "content": "Yes. Mike Jones replied on the Retry schedule thread, and the reply is addressed to you. Sarah Kim had asked whether retries respect customer bank cutoff times. Mike answered, \"@alex.chen we skip retries inside the cutoff window, see the v3 schedule. OK with you?\" The thread is still open, and Mike's reply is the only one on it.\n\nDo you want to approve, request changes, comment, defer, or skip?",
+      "toolCalls": [],
+      "usage": {
+        "input_tokens": 6067,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 461,
+        "output_tokens_details": {
+          "thinking_tokens": 313
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
     }
   ],
   "ask-s3": [
     {
       "content": "",
       "toolCalls": [
-        { "id": "c1", "name": "get_spec_outline", "args": { "id": "s3" } }
-      ]
+        {
+          "id": "toolu_01SuMjwWMXGNCfpvmVj11Cvq",
+          "name": "search",
+          "args": {
+            "query": "Tax calculation provider",
+            "types": [
+              "spec"
+            ]
+          }
+        }
+      ],
+      "usage": {
+        "input_tokens": 4036,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 206,
+        "output_tokens_details": {
+          "thinking_tokens": 128
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
     },
     {
-      "content": "It covers the tax calculation provider: provider options, the customer data sent, failure modes and cost. The Data sent section changed to add a PII list after Sarah's change request.",
-      "toolCalls": []
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "toolu_01NPuuYSVW5XevgvnRPV5Fja",
+          "name": "get_review_queue",
+          "args": {
+            "section": "requested",
+            "subjectType": "spec"
+          }
+        }
+      ],
+      "usage": {
+        "input_tokens": 4140,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 168,
+        "output_tokens_details": {
+          "thinking_tokens": 91
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
+    },
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "toolu_014JsxKmvaEdUmsWUwKzgkg3",
+          "name": "get_spec_outline",
+          "args": {
+            "id": "s3"
+          }
+        },
+        {
+          "id": "toolu_014h9sAvkaTsEE6U5m3fMTnk",
+          "name": "diff_spec",
+          "args": {
+            "id": "s3",
+            "fromVersion": 1,
+            "toVersion": 2
+          }
+        },
+        {
+          "id": "toolu_01PB43MYtetAkHQeLAyYMGSz",
+          "name": "list_comments",
+          "args": {
+            "subjectType": "spec",
+            "subjectId": "s3"
+          }
+        }
+      ],
+      "usage": {
+        "input_tokens": 6011,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 269,
+        "output_tokens_details": {
+          "thinking_tokens": 46
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
+    },
+    {
+      "content": "This spec picks a tax calculation provider for Tally. It has five sections: Summary, Provider options, Data sent, Failure modes, and Cost. Only \"Data sent\" changed in v2, with 6 lines added and 3 removed. There are no open comments.\n\nI can read the \"Data sent\" section to show you the change. Otherwise, you can approve, request changes, comment, defer, or skip.",
+      "toolCalls": [],
+      "usage": {
+        "input_tokens": 6845,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 129,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
     }
   ],
   "interrupt": [
     {
       "content": "",
       "toolCalls": [
-        { "id": "c1", "name": "get_my_work", "args": {} }
-      ]
+        {
+          "id": "toolu_014pQpp5Ty2DZKzw18mciZ2R",
+          "name": "get_my_work",
+          "args": {}
+        }
+      ],
+      "usage": {
+        "input_tokens": 4117,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 222,
+        "output_tokens_details": {
+          "thinking_tokens": 193
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
     },
     {
-      "content": "Your plate has twelve queue items: one blocking plan, four to look again, six requested and one optional, plus a mention from Mike on the dunning spec.",
-      "toolCalls": []
+      "content": "You have six things waiting, and nothing is in flight. Three are look-again reviews: Usage-based billing, Payment retries and dunning, and Audit log retention. Audit log retention changed most recently, at 12:32. Refund API is a new review. Mike Jones also mentioned you on Payment retries and dunning, and there's a triage item, \"Invoice emails land in spam for Outlook users.\"\n\nBack to Invoice PDF redesign, version 1. You can approve it, request changes, comment, defer, or skip.",
+      "toolCalls": [],
+      "usage": {
+        "input_tokens": 4737,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 407,
+        "output_tokens_details": {
+          "thinking_tokens": 237
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
     }
   ],
   "approve-s5": [
     {
       "content": "",
       "toolCalls": [
-        { "id": "c1", "name": "decide_review", "args": { "reviewId": "r-s5", "decision": "approved", "expectedVersion": 1 } }
-      ]
+        {
+          "id": "toolu_01Mcp91hQ9opkuqoKJHhYheW",
+          "name": "decide_review",
+          "args": {
+            "reviewId": "r-s5",
+            "decision": "approved",
+            "expectedVersion": 1
+          }
+        }
+      ],
+      "usage": {
+        "input_tokens": 4055,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 321,
+        "output_tokens_details": {
+          "thinking_tokens": 217
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
     },
     {
-      "content": "I have prepared your approval of Webhook signing v2 for confirmation.",
-      "toolCalls": []
+      "content": "I'm proposing an approval of \"Webhook signing v2\" at version 1, with no note attached. It isn't recorded yet. Please confirm with a yes and I'll go ahead.",
+      "toolCalls": [],
+      "usage": {
+        "input_tokens": 4201,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 61,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
     }
   ],
   "propose-s8": [
     {
-      "content": "",
-      "toolCalls": [
-        { "id": "c1", "name": "decide_review", "args": { "reviewId": "r-s8", "decision": "approved", "expectedVersion": 1 } }
-      ]
-    },
-    {
-      "content": "I prepared an approval for you.",
-      "toolCalls": []
+      "content": "I can't record an approval on \"Engineering metrics dashboard\" because it's your spec, so you can't decide on it. You can leave a comment saying you're satisfied with it, defer it, or skip it. Which would you like?",
+      "toolCalls": [],
+      "usage": {
+        "input_tokens": 4217,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 126,
+        "output_tokens_details": {
+          "thinking_tokens": 54
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
     }
   ]
 }
