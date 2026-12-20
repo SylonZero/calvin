@@ -4,10 +4,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
+  DEFAULT_FOREMAN,
   DEFAULT_INFERENCE,
   DEFAULT_VOICE,
   SettingsStore,
   normalizeAccount,
+  normalizeForeman,
   normalizeInference,
   normalizeVoice,
 } from '../config/settings-store.mjs'
@@ -112,4 +114,28 @@ test('cloud providers get their own default model and are always model-led', () 
   assert.equal(normalizeInference({ provider: 'bundled-mlx' }).model, 'mlx-community/Qwen2.5-3B-Instruct-4bit')
   assert.equal(normalizeInference({ provider: 'bundled-mlx', tier: 'model-led' }).tier, 'model-led')
   assert.equal(normalizeInference({ provider: 'bundled-mlx' }).tier, null)
+})
+
+test('foreman settings: default on, one switch off, HH:MM morning triage time persisted and redacted', () => {
+  // Default: on, 08:30 local time.
+  assert.deepEqual(DEFAULT_FOREMAN, { enabled: true, morningTriageAt: '08:30' })
+  assert.deepEqual(normalizeForeman({}), DEFAULT_FOREMAN)
+  assert.equal(normalizeForeman({ enabled: false }).enabled, false)
+  assert.equal(normalizeForeman({ enabled: 'false' }).enabled, true, 'only boolean false turns it off')
+  assert.equal(normalizeForeman({ morningTriageAt: '09:15' }).morningTriageAt, '09:15')
+  assert.equal(normalizeForeman({ morningTriageAt: '25:00' }).morningTriageAt, '08:30', 'invalid time falls back')
+  assert.equal(normalizeForeman({ morningTriageAt: '8:30' }).morningTriageAt, '08:30', 'must be zero-padded HH:MM')
+
+  const file = tmpFile()
+  const store = new SettingsStore({ filePath: file, env: {} })
+  assert.deepEqual(store.foreman, DEFAULT_FOREMAN)
+  const off = store.updateForeman({ enabled: false, morningTriageAt: '07:45' })
+  assert.deepEqual(off, { enabled: false, morningTriageAt: '07:45' })
+  assert.deepEqual(store.foreman, { enabled: false, morningTriageAt: '07:45' })
+  assert.deepEqual(store.redacted().foreman, { enabled: false, morningTriageAt: '07:45' })
+  // Persisted to the file and survives a new store instance.
+  const reopened = new SettingsStore({ filePath: file, env: {} })
+  assert.deepEqual(reopened.foreman, { enabled: false, morningTriageAt: '07:45' })
+  // Unrelated config keys survive the write.
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).foreman.morningTriageAt, '07:45')
 })

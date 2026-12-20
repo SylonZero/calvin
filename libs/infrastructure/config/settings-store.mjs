@@ -14,6 +14,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { DEFAULT_VOICE as DEFAULT_KOKORO_VOICE, SPEED_MAX, SPEED_MIN, VALID_VOICE_IDS } from './voice-options.mjs'
+import { CLOUD_PROVIDERS, CLOUD_DEFAULT_MODELS } from '../inference/cloud.mjs'
+
+export { CLOUD_PROVIDERS, CLOUD_DEFAULT_MODELS }
 
 export const DEFAULT_ACCOUNT = { url: '', mcpUrl: '', apiKey: '', apiKeyRef: null, writeApiKey: '', writeApiKeyRef: null, name: '', email: '' }
 export const DEFAULT_INFERENCE = {
@@ -28,6 +31,9 @@ export const DEFAULT_INFERENCE = {
   tier: null, // null = default tier for the provider/model (routed or model-led)
 }
 export const DEFAULT_VOICE = { voice: DEFAULT_KOKORO_VOICE, speed: 1.0, language: 'en' }
+// Proactive foreman: on by default (it only ever offers, never acts), with a
+// single switch to turn every watcher off and a local time for morning triage.
+export const DEFAULT_FOREMAN = { enabled: true, morningTriageAt: '08:30' }
 export const DEFAULT_MCP_URL = 'http://localhost:4123/api/mcp/voice/mcp'
 export const VOICE_MCP_PATH = '/api/mcp/voice/mcp'
 const LEGACY_MCP_URL = 'http://localhost:4123/api/mcp/mcp'
@@ -49,10 +55,9 @@ export function normalizeAccount(raw = {}) {
   }
 }
 
-/** Cloud providers always run model-led: there is no routed override for Claude/OpenAI. */
-export const CLOUD_PROVIDERS = new Set(['anthropic', 'openai'])
-export const CLOUD_DEFAULT_MODELS = { anthropic: 'claude-sonnet-5-5', openai: 'gpt-5.2' }
+/** Cloud providers always run model-led: there is no routed override for Claude/OpenAI/Fireworks/Nexus. */
 export const LOCAL_DEFAULT_MODEL = DEFAULT_INFERENCE.model
+const VALID_PROVIDERS = ['openai-compatible', ...CLOUD_PROVIDERS]
 
 export function defaultModelForProvider(provider, model) {
   const m = typeof model === 'string' ? model.trim() : ''
@@ -66,7 +71,7 @@ export function defaultModelForProvider(provider, model) {
 
 export function normalizeInference(raw = {}) {
   const r = raw && typeof raw === 'object' ? raw : {}
-  const provider = ['openai-compatible', 'anthropic', 'openai'].includes(r.provider) ? r.provider : 'bundled-mlx'
+  const provider = VALID_PROVIDERS.includes(r.provider) ? r.provider : 'bundled-mlx'
   const presetRaw = typeof r.preset === 'string' ? r.preset.trim().toLowerCase() : ''
   const preset = provider === 'openai-compatible' && ['ollama', 'lmstudio', 'llamacpp', 'custom'].includes(presetRaw) ? presetRaw : null
   const timeoutMs = Number(r.timeoutMs)
@@ -93,6 +98,16 @@ export function normalizeVoice(raw = {}) {
     voice: VALID_VOICE_IDS.has(requested) ? requested : DEFAULT_VOICE.voice,
     speed: Number.isFinite(speed) ? Math.min(SPEED_MAX, Math.max(SPEED_MIN, speed)) : DEFAULT_VOICE.speed,
     language: 'en',
+  }
+}
+
+export function normalizeForeman(raw = {}) {
+  const r = raw && typeof raw === 'object' ? raw : {}
+  const at = typeof r.morningTriageAt === 'string' ? r.morningTriageAt.trim() : ''
+  const valid = /^([01]\d|2[0-3]):[0-5]\d$/.test(at)
+  return {
+    enabled: r.enabled !== false,
+    morningTriageAt: valid ? at : DEFAULT_FOREMAN.morningTriageAt,
   }
 }
 
@@ -162,13 +177,24 @@ export class SettingsStore {
     if (account.mcpUrl && account.mcpUrl.endsWith('/api/mcp/mcp')) account.mcpUrl = account.mcpUrl.replace(/\/api\/mcp\/mcp$/, VOICE_MCP_PATH)
 
     const storedInference = normalizeInference(file.inference || {})
+    // Pick the env key that belongs to the configured provider (never hand the
+    // Anthropic key to Fireworks or vice versa); INFERENCE_API_KEY is the generic fallback.
+    const envProvider = VALID_PROVIDERS.includes(env.INFERENCE_PROVIDER) ? env.INFERENCE_PROVIDER : 'bundled-mlx'
+    const envApiKey =
+      envProvider === 'anthropic'
+        ? env.ANTHROPIC_API_KEY || env.INFERENCE_API_KEY
+        : envProvider === 'openai'
+          ? env.OPENAI_API_KEY || env.INFERENCE_API_KEY
+          : envProvider === 'fireworks' || envProvider === 'nexus'
+            ? env.FIREWORKS_API_KEY || env.INFERENCE_API_KEY
+            : env.INFERENCE_API_KEY || env.ANTHROPIC_API_KEY || env.OPENAI_API_KEY || env.FIREWORKS_API_KEY
     const envInference = normalizeInference({
       enabled: truthy(env.INFERENCE_ENABLED) || truthy(env.LOCAL_INFERENCE),
       provider: env.INFERENCE_PROVIDER,
       preset: env.INFERENCE_PRESET,
       model: env.INFERENCE_MODEL || undefined,
       baseUrl: env.INFERENCE_BASE_URL || null,
-      apiKey: env.ANTHROPIC_API_KEY || env.OPENAI_API_KEY || env.INFERENCE_API_KEY || undefined,
+      apiKey: envApiKey || undefined,
       timeoutMs: env.INFERENCE_TIMEOUT_MS ? Number(env.INFERENCE_TIMEOUT_MS) : undefined,
       tier: env.CALVIN_TIER || undefined,
     })
@@ -187,7 +213,9 @@ export class SettingsStore {
     })
     const voice = file.voice ? storedVoice : envVoice
 
-    return { account, inference, voice }
+    const foreman = normalizeForeman(file.foreman || {})
+
+    return { account, inference, voice, foreman }
   }
 
   get account() {
@@ -202,6 +230,10 @@ export class SettingsStore {
     return this.read().voice
   }
 
+  get foreman() {
+    return this.read().foreman
+  }
+
   /** True when an account has both an API key and an MCP URL. */
   accountConfigured() {
     const a = this.account
@@ -210,7 +242,7 @@ export class SettingsStore {
 
   /** Settings safe to return over HTTP: no raw keys. */
   redacted() {
-    const { account, inference, voice } = this.read()
+    const { account, inference, voice, foreman } = this.read()
     return {
       configured: Boolean((account.apiKey || account.apiKeyRef) && account.mcpUrl),
       needsSetup: !((account.apiKey || account.apiKeyRef) && account.mcpUrl),
@@ -226,6 +258,7 @@ export class SettingsStore {
       },
       inference: { ...inference, apiKey: inference.apiKey || inference.apiKeyRef ? '••••' : null },
       voice,
+      foreman,
     }
   }
 
@@ -257,6 +290,13 @@ export class SettingsStore {
     const current = this.#readFile()
     const merged = normalizeVoice({ ...(current.voice || {}), ...patch })
     this.#writeFile({ voice: merged })
+    return merged
+  }
+
+  updateForeman(patch) {
+    const current = this.#readFile()
+    const merged = normalizeForeman({ ...(current.foreman || {}), ...patch })
+    this.#writeFile({ foreman: merged })
     return merged
   }
 }

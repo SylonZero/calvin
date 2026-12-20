@@ -76,6 +76,24 @@ export const memories = sqliteTable('memories', {
   createdAt: text('created_at').notNull(),
 })
 
+/**
+ * Foreman events: what the proactive foreman has noticed (handed-off harness
+ * sessions to watch, finished harness sessions, blocking reviews, scheduled
+ * rituals), so a restart never fires the same event twice. `status` is one of
+ * watching | queued | offered | accepted | declined | snoozed | done.
+ */
+export const foremanEvents = sqliteTable('foreman_events', {
+  id: text('id').primaryKey(),
+  kind: text('kind').notNull(),
+  ref: text('ref').notNull(),
+  status: text('status').notNull().default('queued'),
+  firedAt: text('fired_at'),
+  snoozedUntil: text('snoozed_until'),
+  payloadJson: text('payload_json').notNull().default('{}'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
 export const decisions = sqliteTable('decisions', {
   id: text('id').primaryKey(),
   projectId: text('project_id'),

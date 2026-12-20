@@ -153,7 +153,7 @@ export function loadConfig(dir) {
     language: 'en',
   }
   const inf = raw && typeof raw.inference === 'object' && raw.inference !== null ? raw.inference : {}
-  const provider = inf.provider === 'openai-compatible' ? 'openai-compatible' : 'bundled-mlx'
+  const provider = ['openai-compatible', 'anthropic', 'openai', 'fireworks', 'nexus'].includes(inf.provider) ? inf.provider : 'bundled-mlx'
   const presetRaw = typeof inf.preset === 'string' ? inf.preset.trim().toLowerCase() : ''
   const preset = provider === 'openai-compatible' && ['ollama', 'lmstudio', 'llamacpp', 'custom'].includes(presetRaw) ? presetRaw : null
   const timeoutMs = Number(inf.timeoutMs)
@@ -237,7 +237,7 @@ export function buildSidecarSpecs({
   if (!isPackaged && existsSync(keysFile)) orchestratorEnv.CODEPLANS_KEYS_FILE = keysFile
 
   const inference = config.inference || {}
-  const provider = inference.provider === 'openai-compatible' ? 'openai-compatible' : 'bundled-mlx'
+  const provider = ['openai-compatible', 'anthropic', 'openai', 'fireworks', 'nexus'].includes(inference.provider) ? inference.provider : 'bundled-mlx'
   if (inference.enabled) {
     // The orchestrator reads inference settings from the settings file; env is
     // the fallback and the override channel when the session forces inference on.

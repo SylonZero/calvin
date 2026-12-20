@@ -157,6 +157,28 @@ test('loadConfig normalizes the inference provider block', () => {
   assert.equal(bad.inference.preset, null)
 })
 
+test('loadConfig and buildSidecarSpecs pass through cloud providers including fireworks and nexus', () => {
+  const dir = tmpDir()
+  fs.writeFileSync(configFile(dir), JSON.stringify({ inference: { enabled: true, provider: 'fireworks', model: 'accounts/fireworks/models/kimi-k3p1-pro' } }))
+  const cfg = loadConfig(dir)
+  assert.equal(cfg.inference.provider, 'fireworks')
+  assert.equal(cfg.inference.model, 'accounts/fireworks/models/kimi-k3p1-pro')
+  const specs = buildSidecarSpecs({
+    appRoot: '/repo/apps/desktop',
+    execPath: '/e',
+    config: { ...cfg, mcpUrl: 'http://x/api/mcp/mcp', apiKey: '' },
+    env: {},
+    secrets: { inferenceApiKey: 'fw_key' },
+    existsSync: () => false,
+  })
+  assert.equal(specs.orchestrator.env.INFERENCE_PROVIDER, 'fireworks')
+  assert.equal(specs.orchestrator.env.INFERENCE_API_KEY, 'fw_key')
+  assert.equal(specs.orchestrator.env.INFERENCE_URL, undefined)
+  assert.equal(specs.voice, null)
+  fs.writeFileSync(configFile(dir), JSON.stringify({ inference: { enabled: true, provider: 'nexus' } }))
+  assert.equal(loadConfig(dir).inference.provider, 'nexus')
+})
+
 test('buildSidecarSpecs resolves packaged resources', () => {
   const resourcesPath = '/Applications/App.app/Contents/Resources'
   const existing = new Set([

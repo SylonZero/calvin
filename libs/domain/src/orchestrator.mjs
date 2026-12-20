@@ -38,12 +38,11 @@ function focusMatchesQuery(focus, query) {
 // no closing offer is attached to them.
 const REPEAT_GUARD_EXEMPT = new Set([
   'unknown', 'empty', 'confirm', 'cancel', 'propose_decision', 'provide_note', 'defer_item',
-  'reset', 'help', 'greeting', 'repeat', 'affirm', 'decline', 'decline_offer',
+  'reset', 'help', 'greeting', 'repeat', 'affirm', 'decline', 'decline_offer', 'foreman_snooze',
   'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual', 'model_led',
   'walkthrough_next', 'walkthrough_resume', 'walkthrough_skip',
   'remember_fact', 'forget_fact', 'save_ritual', 'improve_ritual', 'search_past_sessions',
 ])
-
 // Local tools that live in Calvin itself (not a connector). Read-only ones are
 // allowed inside rituals; the write one always goes through the confirmation gate.
 const LOCAL_READ_TOOLS = new Set(['search_past_sessions'])
@@ -72,7 +71,10 @@ function factOverlapScore(a, b) {
   const shared = new Set(x.filter((w) => setY.has(w))).size
   return shared / Math.min(x.length, y.length)
 }
-const NO_OFFER_INTENTS = new Set(['clarify', 'unknown', 'help', 'greeting', 'repeat', 'provide_note', 'empty', 'reset', 'confirm', 'cancel'])
+const NO_OFFER_INTENTS = new Set(['clarify', 'unknown', 'help', 'greeting', 'repeat', 'provide_note', 'empty', 'reset', 'confirm', 'cancel', 'foreman_snooze'])
+// A proactive foreman offer stays answerable longer than a closing question:
+// the user may be away from the screen when it arrives.
+const FOREMAN_OFFER_TTL_MS = 10 * 60_000
 
 /** Stable key for "same intent with the same arguments". */
 function turnKey(intent) {
@@ -150,8 +152,11 @@ function previewResult(value) {
 }
 
 export class Orchestrator {
-  constructor({ client, user = null, context = null, inference = null, rituals = [], audit = null, connectors = null, tier = 'routed', memory = null, sessionSearch = null, learnedRituals = null } = {}) {
+  constructor({ client, user = null, context = null, inference = null, rituals = [], audit = null, connectors = null, tier = 'routed', foreman = null, memory = null, sessionSearch = null, learnedRituals = null } = {}) {
     this.client = client
+    // Optional proactive foreman: when a foreman offer is accepted, declined
+    // or snoozed the orchestrator reports it back so the event row is resolved.
+    this.foreman = foreman
     this.ctx = context || createContext({ user })
     if (user && !this.ctx.user) this.ctx.user = user
     // Optional local inference client (v0.2.0). Advisory only: every result is
@@ -194,8 +199,52 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * Surface a proactive foreman event as a pending offer + card. The offer is
+   * the same yes/no mechanism every reply uses, so "yes" runs the stored
+   * intent + args and "no" clears it. Returns null when the session is not
+   * quiet (a decision read-back, awaiting note or another offer is active).
+   */
+  presentForemanOffer(event, { now = Date.now(), ttlMs = FOREMAN_OFFER_TTL_MS } = {}) {
+    if (!event) return null
+    const ctx = this.ctx
+    // Never over a decision read-back, an awaiting note, or another foreman
+    // offer. A plain closing offer ("Want me to ...?") is superseded.
+    if (ctx.pendingConfirmation || ctx.awaitingNote || ctx.foremanOffer) return null
+    const offer = {
+      id: event.id,
+      kind: event.kind,
+      ref: event.ref,
+      question: event.question || '',
+      speak: event.speak || event.question || '',
+      say: event.say || 'yes',
+      intent: event.intent,
+      args: { ...(event.args || {}) },
+      title: event.title || 'Calvin',
+      meta: event.meta || '',
+      body: event.body || event.question || '',
+      kindLabel: event.kindLabel || 'Foreman',
+    }
+    ctx.foremanOffer = offer
+    ctx.pendingOffer = createPendingOffer({ intent: offer.intent, args: offer.args, say: offer.say, question: offer.question, ttlMs, now })
+    return {
+      offer,
+      card: {
+        type: 'foreman',
+        kindLabel: offer.kindLabel,
+        title: offer.title,
+        meta: offer.meta,
+        body: offer.body,
+        question: offer.question,
+        eventId: offer.id,
+        kind: offer.kind,
+      },
+    }
+  }
+
   reset() {
     const user = this.ctx.user
+    if (this.ctx.foremanOffer?.id) this.foreman?.resolve(this.ctx.foremanOffer.id, 'declined')
     const fresh = createContext({ user })
     fresh.sessionId = this.ctx.sessionId
     fresh.productsCache = this.ctx.productsCache
@@ -250,22 +299,29 @@ export class Orchestrator {
     }
 
     const ctx = this.ctx
+    // Capture any foreman event being offered before the turn clears the offer,
+    // so accepting / declining / snoozing resolves the persisted event row.
+    const foremanBefore = ctx.foremanOffer ? { ...ctx.foremanOffer } : null
     ctx.history.push({ role: 'user', text: utterance, modality: turnModality, ...(turnActionId ? { actionId: turnActionId } : {}), at: new Date().toISOString() })
     const deterministic = parseIntent(utterance, ctx)
     let intent = deterministic
     // A "yes" answered a pending offer: the router already resolved it to the
     // offered intent + args, and the offer is consumed.
     const viaOffer = Boolean(deterministic.viaOffer)
+    // A foreman offer's "yes" always runs the stored intent deterministically
+    // (even in the model-led tier) so the promised action actually happens.
+    const foremanOfferTurn = Boolean(viaOffer && foremanBefore)
 
     // --- Model-led tier: the model runs a tool-calling loop over the curated
     // toolsets. Gate-owned turns (confirm/cancel/affirm/decline/reset/help/...)
     // stay deterministic so the read-back gate is identical in both tiers.
-    const MODEL_LED_DELEGATED = new Set(['confirm', 'cancel', 'affirm', 'decline', 'decline_offer', 'decide', 'propose_decision', 'defer_item', 'provide_note', 'reset', 'help', 'greeting', 'repeat', 'empty', 'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual', 'walkthrough_next', 'walkthrough_resume', 'walkthrough_skip', 'remember_fact', 'forget_fact', 'save_ritual', 'improve_ritual', 'search_past_sessions'])
+    const MODEL_LED_DELEGATED = new Set(['confirm', 'cancel', 'affirm', 'decline', 'decline_offer', 'foreman_snooze', 'decide', 'propose_decision', 'defer_item', 'provide_note', 'reset', 'help', 'greeting', 'repeat', 'empty', 'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual', 'walkthrough_next', 'walkthrough_resume', 'walkthrough_skip', 'remember_fact', 'forget_fact', 'save_ritual', 'improve_ritual', 'search_past_sessions'])
     const modelLedEligible =
       this.tier === 'model-led' &&
       Boolean(this.connectors) &&
       typeof this.inference?.chatWithTools === 'function' &&
       !MODEL_LED_DELEGATED.has(deterministic.intent) &&
+      !foremanOfferTurn &&
       !ctx.pendingConfirmation &&
       !ctx.awaitingNote
 
@@ -371,7 +427,7 @@ export class Orchestrator {
       out = { speech: "That's the same as what I just read out." }
     } else {
       try {
-        out = await this.#dispatch(intent, traced, utterance)
+        out = await this.#dispatch(intent, traced, utterance, { foremanBefore })
       } catch (err) {
         const failed = toolCalls.find((t) => !t.ok)
         out = {
@@ -391,6 +447,15 @@ export class Orchestrator {
         ctx.sessionTurns.push({ utterance, tools: okTools })
         if (ctx.sessionTurns.length > 40) ctx.sessionTurns.splice(0, ctx.sessionTurns.length - 40)
       }
+    }
+
+    // --- Foreman event resolution: "yes" accepted the offer, "no" declined it,
+    // "snooze" re-queues it later (handled in dispatch), anything else cleared
+    // the offer and dismisses the event.
+    if (foremanBefore) {
+      if (viaOffer) this.foreman?.resolve(foremanBefore.id, 'accepted')
+      else if (intent.intent === 'decline_offer') this.foreman?.resolve(foremanBefore.id, 'declined')
+      else if (intent.intent !== 'foreman_snooze') this.foreman?.resolve(foremanBefore.id, 'declined')
     }
 
     // --- Audit: confirmed decisions and ritual runs (modality + timestamp) ---
@@ -827,17 +892,32 @@ export class Orchestrator {
     ctx.pendingConfirmation = null
     if (!pending || pendingIsExpired(pending)) return { speech: 'That confirmation expired. Ask me again and I will read it back.' }
     const proposal = pending.proposal
+    let result = null
     try {
-      await deps.callTool(proposal.tool, proposal.args || {})
+      result = await deps.callTool(proposal.tool, proposal.args || {})
     } catch (err) {
       return { speech: `Sorry, I couldn't complete that: ${err?.message || err}` }
+    }
+    // A confirmed hand-off is remembered so the foreman can report when the
+    // Claude Code session finishes (it never starts or acts on its own).
+    if (proposal.tool === 'start_session' && this.foreman) {
+      const prompt = String(proposal.args?.prompt || '')
+      const titleCandidate = String(proposal.title || '').replace(/^Hand off:\s*/i, '').trim()
+      const pendingCandidate = String(pending.title || '').replace(/^Hand off:\s*/i, '').trim()
+      const rawTitle = (titleCandidate && titleCandidate !== proposal.tool ? titleCandidate : '') || (pendingCandidate && pendingCandidate !== proposal.tool ? pendingCandidate : '')
+      const task = rawTitle || prompt.replace(/^Work on:\s*/i, '').split(/[.\n]/)[0].trim().slice(0, 80) || 'the task'
+      try {
+        this.foreman.noteHandoff({ sessionId: result?.sessionId || null, task, title: rawTitle || null, prompt })
+      } catch {
+        /* noting a hand-off must never break the confirmed action */
+      }
     }
     const done = `Done. ${pending.readback}`
     this.#auditDecision({ kind: 'registry_write', summary: done, targetRef: pending.title || proposal.tool, modality: this.ctx.history.filter((h) => h.role === 'user').at(-1)?.modality || 'text', readback: pending.readback, confirmedAt: new Date().toISOString() })
     return { speech: done }
   }
 
-  async #dispatch(intent, deps, utterance) {
+  async #dispatch(intent, deps, utterance, { foremanBefore = null } = {}) {
     const ctx = this.ctx
     const { callTool } = deps
     const args = intent.args || {}
@@ -896,6 +976,14 @@ export class Orchestrator {
         return review.cancelPending(ctx)
       case 'decline_offer':
         return { speech: 'Okay, I will leave it.' }
+      case 'foreman_snooze': {
+        const ev = foremanBefore || ctx.foremanOffer
+        if (!ev) return { speech: "There's nothing to snooze right now." }
+        const minutes = Number.isFinite(Number(args.minutes)) && Number(args.minutes) > 0 ? Math.min(24 * 60, Math.round(Number(args.minutes))) : 30
+        this.foreman?.snooze(ev.id, minutes)
+        const label = minutes === 60 ? 'an hour' : minutes > 60 && minutes % 60 === 0 ? `${minutes / 60} hours` : `${minutes} minutes`
+        return { speech: `Okay, I'll remind you about that in ${label}.` }
+      }
       case 'affirm':
         return { speech: "I don't have anything pending to say yes to." }
       case 'decline':
@@ -974,7 +1062,7 @@ export class Orchestrator {
       case 'read_focus':
         return this.#readFocus(deps)
       case 'harness_status':
-        return this.#harnessStatus(deps)
+        return this.#harnessStatus(deps, args)
       case 'lens_critique':
         return this.#lensCritique(args.query)
       case 'suggest_patterns':
@@ -1915,11 +2003,36 @@ export class Orchestrator {
   }
 
   /** Read-only harness status: which Claude Code sessions exist and what they are doing. */
-  async #harnessStatus(deps) {
+  async #harnessStatus(deps, args = {}) {
     const ctx = this.ctx
     const harness = this.connectors?.resolve('harness', { projectId: ctx.projectId || null })
     if (!harness || !harness.hasCapability('observe')) {
       return { speech: 'No coding harness is connected yet. Connect Claude Code in Settings, then ask me again.' }
+    }
+    // A specific session (e.g. from a foreman "harness finished" offer): report
+    // what it changed and what it said.
+    if (args.sessionId) {
+      const sessionId = String(args.sessionId)
+      const short = sessionId.slice(0, 8)
+      let changes = null
+      try {
+        changes = (await deps.callTool('get_session_changes', { sessionId })) || {}
+      } catch (err) {
+        return { speech: `I couldn't read that Claude Code session: ${err?.message || err}` }
+      }
+      const files = changes.filesTouched || []
+      const speech = `Claude Code session ${short} is ${changes.status || 'idle'}${files.length ? ` and touched ${files.length} file${files.length === 1 ? '' : 's'}: ${files.slice(0, 4).join(', ')}` : ' and touched no files'}. ${changes.lastMessage ? `It said: ${String(changes.lastMessage).slice(0, 200)}` : ''}`.trim()
+      return {
+        speech,
+        detail: JSON.stringify(changes, null, 2),
+        card: {
+          type: 'generic',
+          kindLabel: 'Harness changes',
+          title: `Session ${short}`,
+          meta: changes.status || 'idle',
+          body: files.join('\n') || changes.lastMessage || 'No files touched.',
+        },
+      }
     }
     let sessions = []
     try {
