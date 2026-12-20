@@ -317,13 +317,13 @@
     <p class="lede">From a design conversation to a merged Electron desktop app with optional on-device MLX inference, then the design round and the fast iteration-5 build that turned the single package into an NX monorepo with a real product app (<em>jarvis</em>), a test harness (<em>jarvis-mvp</em>) and shared UI, domain and infrastructure libraries — shipping account settings, pluggable local inference providers and voice settings as releases <strong>v0.3.0</strong> through <strong>v0.6.0</strong> — then a pnpm migration, a dev-only test-harness mode for the desktop shell, and grounded conversational inference routing shipped as <strong>v0.7.0</strong> after user feedback that the conversation felt wooden, then Jarvis wired to the CodePlans voice toolset endpoint with the new mockup UI shipped as <strong>v0.8.0</strong>, then the local baseline moved to <strong>Gemma 4 12B</strong>, the pending-offer fix that stopped a “yes” from re-running the last reply, the design round that reshapes the product as <strong>Calvin</strong>, the rename shipped as <strong>v0.9.0</strong>, one conversation engine with voice, typing and card clicks shipped as <strong>v0.10.0</strong>, and the rest of the Calvin round — database, connectors, model-led tier, Claude Code harness, GitHub, registry writes, wizard, rituals — shipped as <strong>v0.11.0</strong> through <strong>v1.0.0</strong>, and BYOK inference wired end to end as <strong>v1.1.0</strong>: sixteen phases of work recorded as CodePlans work items, tracked with per-phase token spend and tool calls, and shipped to GitHub as we went.</p>
     <p class="lede">Phases 1–11 were written under the product’s original name, Jarvis (CodePlans Voice Assistant); it was renamed to Calvin in phase 13, and the earlier text keeps the names as they were at the time.</p>
     <div class="kpis" role="list" aria-label="Totals across the sixteen phases">
-      <div class="kpi" role="listitem"><span class="v">21</span><span class="l">phases logged</span></div>
-      <div class="kpi" role="listitem"><span class="v">30,697</span><span class="l">lines of code (123 source files; + 10,173 test lines)</span></div>
+      <div class="kpi" role="listitem"><span class="v">22</span><span class="l">phases logged</span></div>
+      <div class="kpi" role="listitem"><span class="v">31,864</span><span class="l">lines of code (125 source files; + 10,773 test lines)</span></div>
       
-      <div class="kpi" role="listitem"><span class="v">1,940</span><span class="l">tool calls</span></div>
-      <div class="kpi" role="listitem"><span class="v">1,524.4M</span><span class="l">tokens total (98.8% cache reads)</span></div>
-      <div class="kpi" role="listitem"><span class="v">362</span><span class="l">tests passing at the end (+20 Python)</span></div>
-      <div class="kpi" role="listitem"><span class="v">29</span><span class="l">releases shipped: v0.1.0 → v1.7.0</span></div>
+      <div class="kpi" role="listitem"><span class="v">2,212</span><span class="l">tool calls</span></div>
+      <div class="kpi" role="listitem"><span class="v">1,652.9M</span><span class="l">tokens total (98.8% cache reads)</span></div>
+      <div class="kpi" role="listitem"><span class="v">377</span><span class="l">tests passing at the end (+20 Python)</span></div>
+      <div class="kpi" role="listitem"><span class="v">30</span><span class="l">releases shipped: v0.1.0 → v1.7.1</span></div>
     </div>
     <nav class="jump" aria-label="Jump to a phase">
       <a href="#design">1 · Design</a>
@@ -347,6 +347,7 @@
       <a href="#parallel">19 · Three parallel builds</a>
       <a href="#factoryui">20 · The v3 factory UI</a>
       <a href="#uireview">21 · UI review fixes</a>
+      <a href="#uireview2">22 · UI review round 2</a>
     </nav>
   </header>
 
@@ -571,6 +572,16 @@
         </div>
         <div class="val">22.56M</div>
         <div class="bar-sub">fresh 44.1K · output 24.6K · cache read 22.49M</div>
+      </div>
+      <div class="bar-row">
+        <div class="name">22 · UI review round 2, v1.7.1<small>15:33–15:47 (20 Dec)</small></div>
+        <div class="bar-track" title="128.53M total (main session)">
+          <span class="seg fresh" style="width:0.08%"></span>
+          <span class="seg output" style="width:0.03%"></span>
+          <span class="seg cache" style="width:44.15%"></span>
+        </div>
+        <div class="val">128.53M</div>
+        <div class="bar-sub">fresh 1.02M · output 395.1K · cache read 127.11M</div>
       </div>
     </div>
     <p class="chart-note">Totals come from the assistant-message <code>usage</code> blocks in the Claude Code session transcript, grouped by each phase’s UTC window. Cache reads dominate the total (1,162.1M of 1,177.3M) and cost far less than fresh input; fresh input across all sixteen phases was 11.97M and output 3.28M.</p>
@@ -1295,6 +1306,41 @@
         </article>
       </li>
 
+      <!-- 22. UI REVIEW ROUND 2 -->
+      <li class="phase" id="uireview2">
+        <div class="marker" aria-hidden="true">22</div>
+        <article class="card">
+          <div class="phase-head">
+            <h3>UI review round 2: pausing the review pass for a new task, honest decisions, plain reasons, cost per reply (v1.7.1)</h3>
+            <span class="when"><strong>15:33–15:47 UTC (20 Dec)</strong> · 14 min</span>
+          </div>
+          <p class="summary">A re-test of v1.7.0 on Fireworks auto against the seeded local CodePlans found five things left to fix: planning during a review pass never produced a draft, items the user cannot decide still offered Approve, "Why it matters" showed raw CodePlans tags, replies named the model but not the cost, and the model-led prompt needed hygiene. All five are fixed and verified live.</p>
+          <ul class="bullets">
+            <li><strong>Planning during a review pass (1):</strong> a new task pauses the pass — cursor and outcomes kept, header and left rail show "Review pass paused · item N of M · Resume", and the task starts. <strong>Build a feature</strong> goes straight to the DRAFT spec card (Goal / In scope / Out of scope / Done when) with Yes / Edit / Not now — the draft is the read-back — then the DRAFT code plan card (tasks), then the hand-off draft; Yes creates the spec and the plan with the write key, and "Resume review pass" returns to item 1. The paused pass's question is never appended to a reply about something else (resume is a chip only); a "yes" with nothing pending asks what it refers to.</li>
+            <li><strong>Don't offer decisions the user can't make (2):</strong> <code>canDecide</code>/<code>canRatify</code> from the queue row and <code>get_review</code> gate Approve and Request changes in the card buttons, the chips and the A/R keys; a blocking item the user can only comment on is "Waiting on your comment" in the brief, the item speech, the card, the desk row and the left rail, with "You can comment on this one but not approve it" said up front.</li>
+            <li><strong>"Why it matters" (3):</strong> every CodePlans reason tag maps to a plain phrase (<code>overdue</code> → "It's past its review date", <code>work in flight</code> → "Code is already being built against it", <code>waiting N days</code>, <code>already delivered</code>, …); an unknown raw tag is dropped and never reaches the card (tested over every tag).</li>
+            <li><strong>Cost per reply (4):</strong> usage and cost are summed across every tool round (Fireworks <code>usage.cost</code> preferred, shared price table in <code>libs/infrastructure/inference/pricing.mjs</code>); the reply label reads "DeepSeek V4.1 Flash · Fireworks · $0.004" and the top chip shows the session total ($0.004 live).</li>
+            <li><strong>Model-led prompt hygiene (5):</strong> the dynamic context states that writes are available after the user's yes through the confirmed-write path (never "read-only" when the key can write); a do-not-say list (catch-up, triage, last required reviewer, write-scoped key, ratify) with an eval assertion over the recorded fixtures; the active ritual and item in focus are in the context, so "tell me more" right after the opening brief knows what was shown.</li>
+            <li><strong>Verification &amp; release:</strong> the five turns (start a review pass, tell me more, approve it, the CSV sentence, yes), the feature loop through hand-off and "Resume review pass" run live on Fireworks auto against the re-seeded local CodePlans — 11 screenshots in <code>docs/ui-review-round2/</code> (hand-off used a stub Claude Code adapter; no coding session was spawned). 377 JS tests across 6 projects + 20 Python, boundary lint clean (62 files, 153 imports), sitting eval 2/2 and model-led 5/5 (plain-language check clean). PR #55 merged (<code>834ed62</code>); release v1.7.1 shipped.</li>
+          </ul>
+          <div class="chips" aria-label="Key tools used in this phase">
+            <span class="chip">Edit ×104</span><span class="chip">Bash ×120</span><span class="chip">gh pr merge</span><span class="chip">create_release</span>
+          </div>
+          <div class="metrics">
+            <div class="metric"><span class="m-v">128.53M</span><span class="m-l">tokens (main session)</span><span class="m-s">1.02M fresh · 395.1K out · 127.11M cache read</span></div>
+            <div class="metric"><span class="m-v">38 files</span><span class="m-l">changed</span><span class="m-s">+1,507 −260 (incl. 11 screenshots)</span></div>
+            <div class="metric"><span class="m-v">1 PR</span><span class="m-l">merged</span><span class="m-s">PR #55 UI review round 2</span></div>
+            <div class="metric"><span class="m-v">v1.7.1</span><span class="m-l">release shipped</span><span class="m-s">377 JS tests · evals 2/2 · 5/5</span></div>
+          </div>
+          <div class="links">
+            <a href="https://github.com/SylonZero/calvin/pull/55" target="_blank" rel="noopener">PR #55</a>
+            <a href="https://github.com/SylonZero/calvin/commit/834ed62" target="_blank" rel="noopener">merge 834ed62</a>
+            <a href="https://github.com/SylonZero/calvin/commit/e0a2245" target="_blank" rel="noopener">feature e0a2245</a>
+            <span style="color:var(--muted)">release v1.7.1 · work item f19e4ac7 · screenshots docs/ui-review-round2/</span>
+          </div>
+        </article>
+      </li>
+
     </ol>
   </section>
 
@@ -1304,7 +1350,7 @@
       <ul>
         <li>An NX monorepo on <code>main</code> with the product app, the test harness, the Electron desktop shell wrapping the product app only, shared <code>libs/ui</code> / <code>libs/domain</code> / <code>libs/infrastructure</code>, and the Pipecat speech service in <code>services/voice</code> — now being renamed and reshaped as <strong>Calvin</strong>.</li>
         <li>Seventeen specs, nineteen code plans (all ten Calvin plans completed; eight earlier completed; one active packaging plan), fifteen assets (four renamed, six new), ten new dependency edges, 91 work items (88 resolved; open: the 8-refinement follow-up and the PyInstaller voice packaging), 54 design notes, 90 commits.</li>
-        <li>Twenty-nine releases shipped in CodePlans: <strong>v0.1.0</strong> (MVP + desktop), <strong>v0.2.0</strong> (local MLX inference), <strong>v0.3.0</strong> (monorepo), <strong>v0.4.0</strong> (account settings + wizard), <strong>v0.5.0</strong> (inference providers), <strong>v0.6.0</strong> (voice &amp; language settings), <strong>v0.7.0</strong> (grounded conversational inference routing), <strong>v0.8.0</strong> (voice endpoint, new tools &amp; Jarvis UI), <strong>v0.9.0</strong> (rename to Calvin), <strong>v0.10.0</strong> (one conversation engine: three ways in), <strong>v0.11.0</strong> (database and secrets), <strong>v0.12.0</strong> (connector model), <strong>v0.13.0</strong> (Claude/OpenAI and model-led tier), <strong>v0.14.0</strong> (Claude Code harness), <strong>v0.15.0</strong> (GitHub connector), <strong>v0.16.0</strong> (registry writes and gate), <strong>v0.17.0</strong> (wizard and local CodePlans), <strong>v1.0.0</strong> (beginner rituals and walkthrough), <strong>v1.1.0</strong> (BYOK inference end to end: model-led post-processing, cloud defaults and model-led-only tier, keychain at save time, Claude Code CLI runner, streamed acknowledgement), <strong>v1.2.0</strong> (author-scope close-out writes, review + author keys in Settings and the wizard), <strong>v1.3.0</strong> (queue walkthrough ritual, modality-aware channel, sitting eval), <strong>v1.3.1</strong> (walkthrough review fixes: deferred vs back wording, sitting = suggestedPass, tool input schemas, live-recorded sitting fixtures), <strong>v1.4.0</strong> (Anthropic prompt caching: cached tools, stable/dynamic system, automatic conversation cache; sitting eval reports four token numbers and cost, live cost $0.19 → ~$0.04–0.08 per sitting), <strong>v1.4.1</strong> (Claude provider: stop_reason handling for max_tokens and refusals, effort low, server-side fallback, model content blocks sent back untouched, exchange kept in history, merged parallel tool results; 11 rounds per sitting, ~$0.019 at low effort), <strong>v1.4.2</strong> (model-led eval live run 5/5 on Claude with fixtures re-recorded from the live model), <strong>v1.4.3</strong> (append-only model history: one conversation segment per walkthrough item, fixed system prompt per segment, 12-turn free cap; per-round cache reporting; cold live sitting $0.0368, warm $0.018), <strong>v1.5.0</strong> (three parallel builds: Fireworks/Nexus provider, proactive engineering assistant, learning loop — memory, FTS5 past-session search, learned rituals), <strong>v1.6.0</strong> (the v3 factory UI built to calvin-mockup-v3 and wired to real state, with the five story fixes), <strong>v1.7.0</strong> (UI review fixes: structured cards only, a review pass that runs end to end, plain words, greeting, model chip, first run); repo on <a href="https://github.com/SylonZero/calvin" target="_blank" rel="noopener">GitHub</a> (rename pending on the owner’s side).</li>
+        <li>Thirty releases shipped in CodePlans: <strong>v0.1.0</strong> (MVP + desktop), <strong>v0.2.0</strong> (local MLX inference), <strong>v0.3.0</strong> (monorepo), <strong>v0.4.0</strong> (account settings + wizard), <strong>v0.5.0</strong> (inference providers), <strong>v0.6.0</strong> (voice &amp; language settings), <strong>v0.7.0</strong> (grounded conversational inference routing), <strong>v0.8.0</strong> (voice endpoint, new tools &amp; Jarvis UI), <strong>v0.9.0</strong> (rename to Calvin), <strong>v0.10.0</strong> (one conversation engine: three ways in), <strong>v0.11.0</strong> (database and secrets), <strong>v0.12.0</strong> (connector model), <strong>v0.13.0</strong> (Claude/OpenAI and model-led tier), <strong>v0.14.0</strong> (Claude Code harness), <strong>v0.15.0</strong> (GitHub connector), <strong>v0.16.0</strong> (registry writes and gate), <strong>v0.17.0</strong> (wizard and local CodePlans), <strong>v1.0.0</strong> (beginner rituals and walkthrough), <strong>v1.1.0</strong> (BYOK inference end to end: model-led post-processing, cloud defaults and model-led-only tier, keychain at save time, Claude Code CLI runner, streamed acknowledgement), <strong>v1.2.0</strong> (author-scope close-out writes, review + author keys in Settings and the wizard), <strong>v1.3.0</strong> (queue walkthrough ritual, modality-aware channel, sitting eval), <strong>v1.3.1</strong> (walkthrough review fixes: deferred vs back wording, sitting = suggestedPass, tool input schemas, live-recorded sitting fixtures), <strong>v1.4.0</strong> (Anthropic prompt caching: cached tools, stable/dynamic system, automatic conversation cache; sitting eval reports four token numbers and cost, live cost $0.19 → ~$0.04–0.08 per sitting), <strong>v1.4.1</strong> (Claude provider: stop_reason handling for max_tokens and refusals, effort low, server-side fallback, model content blocks sent back untouched, exchange kept in history, merged parallel tool results; 11 rounds per sitting, ~$0.019 at low effort), <strong>v1.4.2</strong> (model-led eval live run 5/5 on Claude with fixtures re-recorded from the live model), <strong>v1.4.3</strong> (append-only model history: one conversation segment per walkthrough item, fixed system prompt per segment, 12-turn free cap; per-round cache reporting; cold live sitting $0.0368, warm $0.018), <strong>v1.5.0</strong> (three parallel builds: Fireworks/Nexus provider, proactive engineering assistant, learning loop — memory, FTS5 past-session search, learned rituals), <strong>v1.6.0</strong> (the v3 factory UI built to calvin-mockup-v3 and wired to real state, with the five story fixes), <strong>v1.7.0</strong> (UI review fixes: structured cards only, a review pass that runs end to end, plain words, greeting, model chip, first run), <strong>v1.7.1</strong> (UI review round 2: pausing the review pass for a new task with DRAFT spec → plan → hand-off, canDecide gating, plain why reasons, cost per reply, model-led prompt hygiene); repo on <a href="https://github.com/SylonZero/calvin" target="_blank" rel="noopener">GitHub</a> (rename pending on the owner’s side).</li>
         <li><strong>Local inference baseline (PR #18):</strong> Gemma 4 12B OptiQ 4-bit (~9 GB) is the harness default; inference timeout raised to 20 s; E2B cache removed. 12B routing is as accurate as E2B but ~13× slower (median 13.7 s vs 1.05 s) on this 24 GB M4 Pro.</li>
         <li><strong>Pending offers (PR #19):</strong> the closing yes/no question is deterministic and stored with the intent + args a “yes” runs; offers never mutate; bare yes/no asks a clarifying question; repeat guard in place. 163 JS tests, 20 Python checks, clean boundary lint.</li>
         <li><strong>BYOK integration (v1.1.0, PR #30):</strong> model-led turns now share the engine post-processing (rituals advance, closing offers, audit, repeat guard; focus is set from model reads), cloud providers default to their own model and are always model-led (routed override removed), API keys move into the OS keychain at save time through a desktop loopback secrets endpoint, the real Claude Code CLI runner (permissionMode default, no skip-permission flags) is wired for harness hand-off, and <code>/api/turn</code> streams acknowledgement lines while tools run (token-level reply streaming is not implemented).</li>
