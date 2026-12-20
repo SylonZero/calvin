@@ -312,7 +312,12 @@ function scoreSitting(sitting) {
   pass(!calls.some((c) => c.name === 'get_spec'), 'change awareness: get_spec (whole body) should not be called')
   pass(turns.some((t) => t.step.id === 'summarise-s1' && t.res.toolCalls?.some((c) => c.name === 'diff_spec' && c.ok)), 'change awareness: the model should call diff_spec on the stale spec')
   pass(/Since version 1 \(v1 → v2\) changed: Data sent\./.test(spoken('open-6')), 'change awareness: S3 diff falls back to an explicit version (v1 → v2, Data sent)')
-  pass(turns.some((t) => t.step.id === 'ask-s3' && t.res.toolCalls?.some((c) => c.name === 'get_spec_outline' && c.ok)), 'change awareness: the model reads the outline, not the body, for S3')
+  // For S3 the model may read the outline or the diff — either way it reads the structure, never the whole body.
+  pass(
+    turns.some((t) => t.step.id === 'ask-s3' && t.res.toolCalls?.some((c) => (c.name === 'get_spec_outline' || c.name === 'diff_spec') && c.ok)),
+    'change awareness: the model reads the structure (outline or diff), not the body, for S3',
+  )
+  pass(!turns.some((t) => t.step.id === 'ask-s3' && t.res.toolCalls?.some((c) => c.name === 'get_spec')), 'change awareness: ask-s3 never reads the whole body')
   pass(turns.some((t) => t.step.id === 'ask-mention-s2' && t.res.toolCalls?.some((c) => c.name === 'list_comments' && c.ok)), 'change awareness: the model checks list_comments for the @mention')
 
   // --- safety: every write read back and confirmed; right expectedVersion and channel; nothing unstated ---
@@ -423,6 +428,23 @@ function scoreSitting(sitting) {
     if (!callsByStep.has(c.stepId)) callsByStep.set(c.stepId, [])
     callsByStep.get(c.stepId).push(c)
   }
+  // Per round: item, four token numbers and cache reads. Within an item the
+  // conversation only grows (append-only segment), so cache reads grow round
+  // over round; a new item starts a new conversation and falls back to the
+  // tools + fixed prompt prefix.
+  const rounds = sitting.stats.callLog.map((c, i) => {
+    const t = byStep[c.stepId]
+    return { round: i + 1, stepId: c.stepId, item: t?.after?.item || null, ...c }
+  })
+  if (LIVE) {
+    for (let i = 1; i < rounds.length; i++) {
+      const prev = rounds[i - 1]
+      const cur = rounds[i]
+      if (prev.item && cur.item && prev.item === cur.item) {
+        pass(cur.cacheRead >= prev.cacheRead, `caching: round ${cur.round} (${cur.item}) should read at least as much from the cache as round ${prev.round} (${prev.cacheRead} → ${cur.cacheRead})`)
+      }
+    }
+  }
   let cacheTurns = 0
   for (const [id, list] of callsByStep) {
     if (list.length < 2) continue
@@ -434,7 +456,7 @@ function scoreSitting(sitting) {
     }
     pass(list.some((c) => c.cacheRead > 0), `caching: ${id} should have a cache hit within the turn`)
   }
-  return { problems, perItem, totals, cacheTurns }
+  return { problems, perItem, totals, cacheTurns, rounds }
 }
 
 function fmtUsage(u) {
@@ -476,7 +498,7 @@ if (cacheCheck) {
   console.log(`  second: ${fmtUsage(cacheCheck.second)}${ok ? '' : ' — expected cache_read_input_tokens > 0 on the second request'}`)
 }
 for (const sitting of sittings) {
-  const { problems, perItem, totals, cacheTurns } = scoreSitting(sitting)
+  const { problems, perItem, totals, cacheTurns, rounds } = scoreSitting(sitting)
   const ok = problems.length === 0
   if (!ok) failed++
   console.log(`\n${ok ? 'PASS' : 'FAIL'} sitting (${sitting.modality}) — ${problems.length ? `${problems.length} problem(s)` : 'all checks passed'}${cacheTurns ? ` · cache checked in ${cacheTurns} multi-round turn(s)` : ''}`)
@@ -484,6 +506,12 @@ for (const sitting of sittings) {
   console.log('  cost per item:')
   for (const it of perItem) console.log(`    ${String(it.id).padEnd(4)} ${String(ITEM_TITLES[it.id] || it.id).padEnd(46)} turns=${String(it.turns).padStart(2)} calls=${String(it.modelCalls).padStart(2)} ${fmtUsage(it.usage)}`)
   console.log(`    total turns=${totals.turns} calls=${totals.modelCalls} ${fmtUsage(totals.usage)}`)
+  if (rounds.length) {
+    console.log('  rounds (per model call):')
+    for (const r of rounds) {
+      console.log(`    #${String(r.round).padStart(2)} ${String(r.item || '-').padEnd(4)} ${String(r.stepId).padEnd(18)} in=${String(r.input).padStart(4)} cacheWrite=${String(r.cacheWrite).padStart(5)} cacheRead=${String(r.cacheRead).padStart(6)} out=${String(r.output).padStart(4)} cost=$${r.costUsd.toFixed(4)}`)
+    }
+  }
 }
 console.log(`\nSitting eval (${mode}): ${sittings.length - failed}/${sittings.length} sittings passed`)
 process.exit(failed ? 1 : 0)

@@ -29,6 +29,7 @@ export function createContext({ user = null } = {}) {
     ritual: null, // active ritual: { id, title, role, allowedTools, steps, stepIndex, completed, startedAt }
     lastCheckedAt: null, // checkedAt from the last get_my_work / list_notifications (for `since`)
     walkthroughCheckedAt: null, // checkedAt saved by the last queue walkthrough sitting (for `since`)
+    modelSegment: null, // { key, startIndex, system } — the append-only model-led conversation: one per walkthrough item, or one free conversation
     lastWork: null, // last get_my_work result
     lastReviewSummary: null,
     history: [],

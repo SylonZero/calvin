@@ -460,9 +460,12 @@ export class Orchestrator {
             if (next) walkOffer = { intent: 'walkthrough_next', args: {}, say: 'go on', question: `Next: ${next.headline} Go on?` }
           } else if (walk.phase === 'item' && intent.intent === 'model_led') {
             // An off-agenda question mid-item: offer to return to the current item.
+            // Off-agenda tools (workload, queue, products, search, notifications) mean
+            // the question left the item, even if the model also peeked at its comments.
             const used = toolCalls.filter((t) => t.ok).map((t) => t.name)
+            const offAgenda = used.some((n) => ['get_my_work', 'get_review_queue', 'list_products', 'get_product', 'get_asset', 'search', 'list_notifications'].includes(n))
             const onItem = used.some((n) => ['diff_spec', 'get_spec', 'get_spec_outline', 'get_spec_section', 'get_code_plan', 'list_comments', 'get_review'].includes(n))
-            if (!onItem) {
+            if (offAgenda || !onItem) {
               const item = walk.agenda?.[walk.cursor]
               if (item) walkOffer = { intent: 'walkthrough_resume', args: {}, say: 'back to it', question: `Back to ${item.title}?` }
             }
@@ -592,27 +595,43 @@ export class Orchestrator {
     // Same order on every request so Anthropic prompt caching hits: the cached
     // prefix is the tool list (then the stable system prompt), byte for byte.
     tools.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-    // Earlier model-led turns go back as they were sent (tool rounds, the
-    // model's own content blocks included), so the reasoning and the cached
-    // prefix survive; other turns stay plain text.
+    // One model conversation per walkthrough item (or one free conversation),
+    // append-only: a segment starts at a ctx.history index and only ever grows.
+    // Nothing already sent is removed, reordered, shortened or rewritten — when
+    // the conversation has to change (next item, walkthrough start/end, free
+    // cap) a new segment starts with no history. Thinking blocks are tied to
+    // the exact conversation before them, and a changed prefix breaks the cache.
+    const walk = ctx.ritual?.walk
+    const item = walk && walk.phase === 'item' ? walk.agenda?.[walk.cursor] : null
+    const segmentKey = walk ? (item ? `walk:${walk.cursor}:${item.key}` : `walk:${walk.phase}:${walk.cursor}`) : 'free'
+    const FREE_SEGMENT_TURNS = 12
+    const currentUserIndex = ctx.history.length - 1 // the user turn pushed at the top of handle()
+    let segment = ctx.modelSegment
+    const userTurnsInSegment = segment ? ctx.history.slice(segment.startIndex, currentUserIndex).filter((h) => h.role === 'user').length : Infinity
+    if (!segment || segment.key !== segmentKey || (segmentKey === 'free' && userTurnsInSegment >= FREE_SEGMENT_TURNS)) {
+      // A new conversation. The system prompt is fixed for the whole segment:
+      // the fixed prompt is cacheable (stable) and the walkthrough's per-item
+      // context (dynamic) is computed once, when the item opens.
+      segment = {
+        key: segmentKey,
+        startIndex: currentUserIndex,
+        system: item ? { stable: MODEL_LED_SYSTEM_PROMPT, dynamic: walkthrough.walkthroughModelContext(walk, ctx) } : MODEL_LED_SYSTEM_PROMPT,
+      }
+      ctx.modelSegment = segment
+    }
+    const system = segment.system
+    // Everything in the segment before the current user turn, as it was sent:
+    // model-led exchanges go back whole (tool rounds, the model's own content
+    // blocks included); routed turns go in as their stored text.
     const history = []
-    for (const h of (ctx.history || []).slice(-7, -1)) {
+    for (const h of ctx.history.slice(segment.startIndex, currentUserIndex)) {
       if (h.role === 'assistant' && Array.isArray(h.exchange) && h.exchange.length) history.push(...h.exchange)
-      else history.push({ role: h.role === 'assistant' ? 'assistant' : 'user', content: String(h.text || '').slice(0, 500) })
+      else history.push({ role: h.role === 'assistant' ? 'assistant' : 'user', content: String(h.text || '') })
     }
     let ack = null
     let result
     let error = null
     const toolResults = []
-    // In a queue walkthrough the engine hands the model the current item, what
-    // is left, the outcomes so far and the walkthrough instructions. The fixed
-    // prompt stays in `stable` (cached) and the per-item context in `dynamic`,
-    // so changing items never throws away the cached prefix.
-    const walk = ctx.ritual?.walk
-    const system =
-      walk && walk.phase === 'item'
-        ? { stable: MODEL_LED_SYSTEM_PROMPT, dynamic: walkthrough.walkthroughModelContext(walk, ctx) }
-        : MODEL_LED_SYSTEM_PROMPT
     try {
       result = await runModelLedTurn({
         provider: this.inference,
