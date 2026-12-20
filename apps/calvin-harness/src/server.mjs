@@ -16,6 +16,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createAppServer } from '../../../libs/infrastructure/server/http-server.mjs'
 import { Orchestrator } from '../../../libs/domain/src/orchestrator.mjs'
+import { createForeman } from '../../../libs/domain/src/foreman.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const APP_ROOT = path.resolve(__dirname, '..')
@@ -30,6 +31,7 @@ const app = createAppServer({
   demoKeysFile: KEYS_FILE,
   ritualsDir: path.join(REPO_ROOT, 'rituals'),
   Orchestrator,
+  createForeman,
 })
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

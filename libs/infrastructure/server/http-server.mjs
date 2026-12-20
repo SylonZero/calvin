@@ -38,7 +38,7 @@ import { KOKORO_VOICES, SPEED_DEFAULT, SPEED_MAX, SPEED_MIN, SUPPORTED_LANGUAGES
 import { normalizeAccountUrl, testAccountConnection } from './account.mjs'
 import { buildGreeting } from './greeting.mjs'
 import { loadRitualsFromDir } from '../rituals.mjs'
-import { openDatabase, importLegacyConfig, recordDecision, startRitualRun, updateRitualRun, upsertProject, listProjects, setActiveProject, getActiveProject } from '../db/index.mjs'
+import { openDatabase, importLegacyConfig, recordDecision, startRitualRun, updateRitualRun, upsertProject, listProjects, setActiveProject, getActiveProject, createForemanStore, createMemoryForemanStore } from '../db/index.mjs'
 import { ConnectorRegistry, createCodePlansRegistryConnector, createClaudeCodeHarnessConnector, createGitHubCodeHostConnector, createClaudeRunner, createTranscriptAdapter } from '../connectors/index.mjs'
 
 const MIME = {
@@ -107,6 +107,9 @@ export function orchestratorState(orchestrator) {
     pendingOffer: ctx.pendingOffer
       ? { intent: ctx.pendingOffer.intent, args: ctx.pendingOffer.args || {}, question: ctx.pendingOffer.question, expiresAt: ctx.pendingOffer.expiresAt }
       : null,
+    foremanOffer: ctx.foremanOffer
+      ? { id: ctx.foremanOffer.id, kind: ctx.foremanOffer.kind, ref: ctx.foremanOffer.ref, question: ctx.foremanOffer.question }
+      : null,
     ritual: ctx.ritual
       ? {
           id: ctx.ritual.id,
@@ -138,6 +141,11 @@ export function createAppServer({
   localCodePlans = null,
   // Domain orchestrator class, injected by the app so infrastructure never imports domain.
   Orchestrator,
+  // Domain foreman factory, injected the same way. Optional: without it no
+  // proactive watchers start (e.g. tests that only exercise turns).
+  createForeman = null,
+  // Test seams for the foreman (fake clock, fake connectors, autoStart: false).
+  foremanOptions = null,
 } = {}) {
   if (typeof Orchestrator !== 'function') throw new Error('createAppServer requires an Orchestrator class')
   // Calvin's own database: opened and migrated by the orchestrator process when
@@ -145,6 +153,8 @@ export function createAppServer({
   const database = db || (dbPath || env.CALVIN_DB_PATH ? openDatabase({ file: dbPath || env.CALVIN_DB_PATH }) : null)
   // One-time import of an existing desktop config.json (original kept, keys re-entered).
   const legacyImport = database && settingsFile ? importLegacyConfig({ legacyFile: settingsFile, db: database.db }) : null
+  // Foreman event persistence: Calvin's database when configured, else memory.
+  const foremanEvents = database ? createForemanStore(database.db) : createMemoryForemanStore()
   const audit = database
     ? {
         decision: (entry) => recordDecision(database.db, entry),
@@ -277,8 +287,41 @@ export function createAppServer({
         hasKeysFile: keyEntries.length > 0,
         demoMode: DEMO_MODE,
         needsSetup: !DEMO_MODE && !redacted.configured,
+        foreman: store.foreman,
         rituals: RITUALS.map((r) => ({ id: r.id, title: r.title, role: r.role, description: r.description, steps: r.steps.length })),
       })
+    }
+
+    // Proactive foreman: poll for a queued event that is safe to surface, and
+    // claim it (turning it into the session's pending offer + card).
+    if (req.method === 'GET' && url.pathname === '/api/foreman/pending') {
+      const sid = url.searchParams.get('sessionId')
+      const session = sid ? sessions.get(sid) : [...sessions.values()].at(-1)
+      const enabled = store.foreman.enabled
+      if (!session || !session.foreman || !enabled) return sendJson(res, 200, { enabled, pending: null })
+      const pending = session.foreman.peekPending()
+      return sendJson(res, 200, {
+        enabled,
+        pending: pending
+          ? { id: pending.id, kind: pending.kind, ref: pending.ref, question: pending.question, speak: pending.speak, title: pending.title, meta: pending.meta, body: pending.body }
+          : null,
+      })
+    }
+    if (req.method === 'POST' && url.pathname === '/api/foreman/claim') {
+      const body = await readBody(req)
+      const session = body.sessionId ? sessions.get(body.sessionId) : [...sessions.values()].at(-1)
+      if (!session) return sendJson(res, 404, { error: 'Session not found — start a session first' })
+      if (!session.foreman) return sendJson(res, 200, { offer: null })
+      const event = session.foreman.claim()
+      if (!event) return sendJson(res, 200, { offer: null })
+      const presented = session.orchestrator.presentForemanOffer(event)
+      if (!presented) {
+        // The session became busy between the gate check and presenting: keep
+        // the event queued for the next quiet moment.
+        session.foreman.requeue(event.id)
+        return sendJson(res, 200, { offer: null })
+      }
+      return sendJson(res, 200, { offer: presented.offer, card: presented.card })
     }
 
     // Harness detection for the wizard and settings: is Claude Code on PATH?
@@ -333,6 +376,24 @@ export function createAppServer({
 
     if (req.method === 'GET' && url.pathname === '/api/settings') {
       return sendJson(res, 200, store.redacted())
+    }
+
+    // Foreman settings: one switch turns every watcher off; the morning triage
+    // time is a local 24-hour HH:MM. Watchers read the store each tick, so a
+    // save takes effect immediately.
+    if (req.method === 'PUT' && url.pathname === '/api/settings/foreman') {
+      const body = await readBody(req)
+      const patch = {}
+      if (body.enabled !== undefined) patch.enabled = body.enabled === true
+      if (body.morningTriageAt !== undefined) {
+        const at = String(body.morningTriageAt || '').trim()
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(at)) {
+          return sendJson(res, 400, { ok: false, error: { code: 'invalid_time', message: 'Morning triage time must be HH:MM (24-hour, e.g. 08:30).' } })
+        }
+        patch.morningTriageAt = at
+      }
+      store.updateForeman?.(patch)
+      return sendJson(res, 200, { ok: true, foreman: store.foreman, settings: store.redacted() })
     }
 
     if (req.method === 'POST' && url.pathname === '/api/settings/account/test') {
@@ -403,7 +464,10 @@ export function createAppServer({
 
     if (req.method === 'POST' && url.pathname === '/api/settings/account/signout') {
       store.signOutAccount()
-      if (!DEMO_MODE) sessions.clear()
+      if (!DEMO_MODE) {
+        for (const session of sessions.values()) session.foreman?.stop()
+        sessions.clear()
+      }
       return sendJson(res, 200, { ok: true, settings: store.redacted() })
     }
 
@@ -671,13 +735,43 @@ export function createAppServer({
       const tier = inf.tier || defaultTierFor({ provider: inf.provider, model: inf.model })
       const orchestrator = new Orchestrator({ client, user, inference: await currentInferenceProvider(), rituals: RITUALS, audit, connectors, tier })
       const sessionId = crypto.randomUUID()
-      sessions.set(sessionId, { orchestrator, user, apiKey, createdAt: Date.now() })
+      const session = { orchestrator, user, apiKey, createdAt: Date.now(), busy: false, foreman: null }
+      sessions.set(sessionId, session)
       // Verify the key works before handing back the session.
       try {
         await client.listTools()
       } catch (err) {
         sessions.delete(sessionId)
         return sendJson(res, 502, { error: `CodePlans connection failed: ${err?.message || err}` })
+      }
+      // Proactive foreman: one per session, sharing the persisted event store.
+      // The quiet gate is the session itself: never surface an event while a
+      // turn is running, a decision read-back or note is waiting, or another
+      // foreman offer is active — the event stays queued for the next quiet
+      // moment (a plain closing offer is superseded).
+      if (typeof createForeman === 'function') {
+        const defaults = {
+          store: foremanEvents,
+          now: () => Date.now(),
+          settings: () => store.foreman,
+          harness: harnessConnector,
+          callTool: (name, args) => client.callTool(name, args),
+          canSurface: () => {
+            if (session.busy) return false
+            const c = orchestrator.ctx
+            return !c.pendingConfirmation && !c.awaitingNote && !c.foremanOffer
+          },
+        }
+        const foreman = createForeman({ ...defaults, ...(foremanOptions || {}) })
+        session.foreman = foreman
+        orchestrator.foreman = foreman
+        if (foremanOptions?.autoStart !== false) {
+          try {
+            foreman.start()
+          } catch {
+            /* the watcher must never break session start */
+          }
+        }
       }
       return sendJson(res, 200, {
         sessionId,
@@ -699,29 +793,35 @@ export function createAppServer({
       const fallbackModality = url.pathname === '/api/utterance' ? 'voice' : 'text'
       const modality = ['voice', 'text', 'card'].includes(body.modality) ? body.modality : fallbackModality
       const actionId = typeof body.actionId === 'string' && body.actionId.trim() ? body.actionId.trim() : null
-      // Streaming mode (NDJSON): an "ack" line arrives as soon as the model-led
-      // loop starts a tool, then the final "result" line — so the UI can speak
-      // or show the acknowledgement while tools run.
-      if (body.stream === true) {
-        res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' })
-        const writeLine = (obj) => {
-          try {
-            res.write(`${JSON.stringify(obj)}\n`)
-          } catch {
-            /* client went away */
+      // A running turn blocks the foreman from surfacing anything mid-turn.
+      session.busy = true
+      try {
+        // Streaming mode (NDJSON): an "ack" line arrives as soon as the model-led
+        // loop starts a tool, then the final "result" line — so the UI can speak
+        // or show the acknowledgement while tools run.
+        if (body.stream === true) {
+          res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' })
+          const writeLine = (obj) => {
+            try {
+              res.write(`${JSON.stringify(obj)}\n`)
+            } catch {
+              /* client went away */
+            }
           }
+          try {
+            const result = await session.orchestrator.handle(text, { modality, actionId, onAck: (ackText) => writeLine({ type: 'ack', text: ackText }) })
+            writeLine({ type: 'result', result })
+          } catch (err) {
+            writeLine({ type: 'error', error: err?.message || String(err) })
+          }
+          res.end()
+          return
         }
-        try {
-          const result = await session.orchestrator.handle(text, { modality, actionId, onAck: (ackText) => writeLine({ type: 'ack', text: ackText }) })
-          writeLine({ type: 'result', result })
-        } catch (err) {
-          writeLine({ type: 'error', error: err?.message || String(err) })
-        }
-        res.end()
-        return
+        const result = await session.orchestrator.handle(text, { modality, actionId })
+        return sendJson(res, 200, result)
+      } finally {
+        session.busy = false
       }
-      const result = await session.orchestrator.handle(text, { modality, actionId })
-      return sendJson(res, 200, result)
     }
 
     if (req.method === 'POST' && url.pathname === '/api/reset') {
@@ -746,5 +846,9 @@ export function createAppServer({
     }
   })
 
-  return { server, sessions, db: database, legacyImport, config: { appId, appName, port: PORT, mcpUrl: MCP_URL, voiceUrl: VOICE_WS_URL, demoMode: DEMO_MODE, rituals: RITUALS, db: Boolean(database) } }
+  server.on('close', () => {
+    for (const session of sessions.values()) session.foreman?.stop()
+  })
+
+  return { server, sessions, db: database, legacyImport, foremanEvents, config: { appId, appName, port: PORT, mcpUrl: MCP_URL, voiceUrl: VOICE_WS_URL, demoMode: DEMO_MODE, rituals: RITUALS, db: Boolean(database) } }
 }

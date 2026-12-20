@@ -31,6 +31,9 @@ export const DEFAULT_INFERENCE = {
   tier: null, // null = default tier for the provider/model (routed or model-led)
 }
 export const DEFAULT_VOICE = { voice: DEFAULT_KOKORO_VOICE, speed: 1.0, language: 'en' }
+// Proactive foreman: on by default (it only ever offers, never acts), with a
+// single switch to turn every watcher off and a local time for morning triage.
+export const DEFAULT_FOREMAN = { enabled: true, morningTriageAt: '08:30' }
 export const DEFAULT_MCP_URL = 'http://localhost:4123/api/mcp/voice/mcp'
 export const VOICE_MCP_PATH = '/api/mcp/voice/mcp'
 const LEGACY_MCP_URL = 'http://localhost:4123/api/mcp/mcp'
@@ -95,6 +98,16 @@ export function normalizeVoice(raw = {}) {
     voice: VALID_VOICE_IDS.has(requested) ? requested : DEFAULT_VOICE.voice,
     speed: Number.isFinite(speed) ? Math.min(SPEED_MAX, Math.max(SPEED_MIN, speed)) : DEFAULT_VOICE.speed,
     language: 'en',
+  }
+}
+
+export function normalizeForeman(raw = {}) {
+  const r = raw && typeof raw === 'object' ? raw : {}
+  const at = typeof r.morningTriageAt === 'string' ? r.morningTriageAt.trim() : ''
+  const valid = /^([01]\d|2[0-3]):[0-5]\d$/.test(at)
+  return {
+    enabled: r.enabled !== false,
+    morningTriageAt: valid ? at : DEFAULT_FOREMAN.morningTriageAt,
   }
 }
 
@@ -200,7 +213,9 @@ export class SettingsStore {
     })
     const voice = file.voice ? storedVoice : envVoice
 
-    return { account, inference, voice }
+    const foreman = normalizeForeman(file.foreman || {})
+
+    return { account, inference, voice, foreman }
   }
 
   get account() {
@@ -215,6 +230,10 @@ export class SettingsStore {
     return this.read().voice
   }
 
+  get foreman() {
+    return this.read().foreman
+  }
+
   /** True when an account has both an API key and an MCP URL. */
   accountConfigured() {
     const a = this.account
@@ -223,7 +242,7 @@ export class SettingsStore {
 
   /** Settings safe to return over HTTP: no raw keys. */
   redacted() {
-    const { account, inference, voice } = this.read()
+    const { account, inference, voice, foreman } = this.read()
     return {
       configured: Boolean((account.apiKey || account.apiKeyRef) && account.mcpUrl),
       needsSetup: !((account.apiKey || account.apiKeyRef) && account.mcpUrl),
@@ -239,6 +258,7 @@ export class SettingsStore {
       },
       inference: { ...inference, apiKey: inference.apiKey || inference.apiKeyRef ? '••••' : null },
       voice,
+      foreman,
     }
   }
 
@@ -270,6 +290,13 @@ export class SettingsStore {
     const current = this.#readFile()
     const merged = normalizeVoice({ ...(current.voice || {}), ...patch })
     this.#writeFile({ voice: merged })
+    return merged
+  }
+
+  updateForeman(patch) {
+    const current = this.#readFile()
+    const merged = normalizeForeman({ ...(current.foreman || {}), ...patch })
+    this.#writeFile({ foreman: merged })
     return merged
   }
 }

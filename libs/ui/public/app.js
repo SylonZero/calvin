@@ -31,6 +31,7 @@ let appConfig = null
 let settingsUi = null
 let sessionState = null
 let lastCard = null
+let foremanCardActive = false
 let seenIntents = new Set()
 let lastQueueRows = []
 let sayTimer = null
@@ -349,6 +350,17 @@ function renderCard(card) {
         <ul class="outline">${(card.steps || []).map((s, i) => `<li class="${s.status === 'now' ? 'cur' : ''}"><span>${i + 1}. ${esc(s.title)}</span><span class="d${s.status === 'done' ? ' add' : s.status === 'now' ? ' chg' : ''}">${s.status === 'done' ? 'done' : s.status === 'now' ? 'now' : ''}</span></li>`).join('')}</ul>`
       break
     }
+    case 'foreman': {
+      html = `${kind}<h3>${esc(card.title || 'Calvin')}</h3>
+        ${card.body ? `<div class="prose"><p>${esc(card.body)}</p></div>` : ''}
+        ${card.question ? `<div class="meta" style="margin-top:10px">${esc(card.question)}</div>` : ''}
+        <div class="gateBtns">
+          <button class="btn pri" data-say="Yes" data-action="foreman:yes">Yes</button>
+          <button class="btn" data-say="No" data-action="foreman:no">No</button>
+          <button class="btn" data-say="Snooze" data-action="foreman:snooze">Snooze 30 min</button>
+        </div>`
+      break
+    }
     case 'confirm': {
       const decisionLabel = String(card.decision || '').replace(/_/g, ' ')
       html = `${kind}<h3>${esc(card.title || '')}</h3>
@@ -631,6 +643,7 @@ async function startSession() {
   try {
     if (voiceConnected) stopVoice()
     seenIntents = new Set()
+    foremanCardActive = false
     lastQueueRows = []
     if (els.trace) els.trace.innerHTML = '<span class="empty">None yet this session.</span>'
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || null
@@ -673,6 +686,7 @@ function clearSessionUi() {
   setUserCaption('')
   if (els.says) els.says.innerHTML = ''
   if (els.trace) els.trace.innerHTML = '<span class="empty">None yet this session.</span>'
+  foremanCardActive = false
   if (els.sugg) els.sugg.innerHTML = '<span class="empty">Start a session to see suggestions.</span>'
   if (els.queueHead) els.queueHead.textContent = 'This pass'
   if (els.queue) els.queue.innerHTML = '<span class="empty">Ask “what needs me” or “review queue”.</span>'
@@ -702,6 +716,7 @@ async function resetSession() {
 
 function showResult(result) {
   if (!result) return
+  foremanCardActive = false
   if (result.intent) seenIntents.add(result.intent)
   lastCard = result.card || null
   renderTrace(result.actions || result.toolCalls || [])
@@ -800,6 +815,50 @@ async function sendUtterance(text, { modality = 'text', actionId = null } = {}) 
   }
 }
 
+// ---------- proactive foreman ----------
+// Poll for a queued foreman event and claim it only when the session is quiet:
+// never mid-turn, during a decision read-back, or while another offer/card is
+// waiting. Claiming registers the offer on the orchestrator; the user's Yes,
+// No or Snooze then goes through the normal /api/turn path.
+function foremanBlocked() {
+  if (!sessionId || busy || foremanCardActive) return true
+  if (els.textInput?.disabled) return true
+  if (sessionState?.pendingConfirmation || sessionState?.foremanOffer) return true
+  return false
+}
+
+function showForemanOffer({ offer, card }) {
+  foremanCardActive = true
+  lastCard = card || null
+  if (cardOn()) {
+    renderCard(card)
+    renderQueue(card)
+  }
+  renderSuggestions([])
+  const spoken = offer?.speak || offer?.question || ''
+  if (spokenOn()) {
+    setMode('speaking')
+    say(spoken)
+    // Speak it through the speech service when voice is on (best effort).
+    speakGreeting(spoken)
+  } else {
+    setMode('idle')
+    say(spoken, { instant: true })
+  }
+}
+
+async function pollForeman() {
+  if (foremanBlocked()) return
+  try {
+    const pending = await api(`/api/foreman/pending?sessionId=${encodeURIComponent(sessionId)}`)
+    if (!pending?.pending || foremanBlocked()) return
+    const claimed = await api('/api/foreman/claim', { sessionId }, 'POST')
+    if (claimed?.offer) showForemanOffer(claimed)
+  } catch {
+    /* the foreman poll is best effort */
+  }
+}
+
 /** Grow the multiline composer to fit pasted text (up to its max height). */
 function autoGrow() {
   const el = els.textInput
@@ -864,6 +923,9 @@ async function init() {
   if (APP_MODE === 'calvin' && appConfig?.needsSetup) {
     settingsUi.maybeAutoWizard()
   }
+
+  // Proactive foreman poll: only claims an event when the session is quiet.
+  setInterval(pollForeman, 3000)
 
   els.settingsBtn?.addEventListener('click', () => settingsUi.openSettings())
   els.talkBtn.addEventListener('click', () => {

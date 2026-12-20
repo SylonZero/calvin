@@ -124,6 +124,12 @@ export function parseIntent(text, ctx = {}) {
   // A live decision read-back always wins over an offer (handled above).
   const offer = ctx.pendingOffer
   const offerLive = offer && !offerIsExpired(offer)
+  // A proactive foreman offer can also be snoozed ("snooze", "remind me later",
+  // "snooze for 10 minutes"). The event re-queues when the snooze expires.
+  if (offerLive && ctx.foremanOffer && !ORDINAL_INSTEAD.test(norm)) {
+    const snooze = parseSnooze(norm)
+    if (snooze) return { intent: 'foreman_snooze', args: { minutes: snooze } }
+  }
   if (offerLive && !ORDINAL_INSTEAD.test(norm)) {
     if (AFFIRMATIVE.test(norm)) return { intent: offer.intent, args: { ...(offer.args || {}) }, viaOffer: true }
     if (NEGATIVE.test(norm) && !/\britual\b/.test(norm)) return { intent: 'decline_offer', args: {} }
@@ -428,6 +434,23 @@ export function parseIntent(text, ctx = {}) {
   if (/\bwhy (is )?(it|this|that) (ranked|here|first|so high)\b|\bwhy\b.*\brank/.test(norm)) return { intent: 'explain_why', args: {} }
 
   return { intent: 'unknown', args: { text: raw } }
+}
+
+/**
+ * Snooze phrase for a foreman offer → minutes (null when it is not a snooze).
+ * Defaults to 30 minutes; understands "snooze for 10 minutes" / "snooze 1 hour".
+ */
+export function parseSnooze(norm) {
+  if (/^(snooze|snooze it|snooze this|remind me later|remind me later please|later|not now|not right now|in a bit|in a while|give me a bit)( please| thanks| thank you)?$/.test(norm)) {
+    return 30
+  }
+  const m = norm.match(/^snooze(?:\s+(?:it|this))?(?:\s+(?:for|until))?\s+(\d+)\s*(m|min|mins|minute|minutes|h|hr|hour|hours)$/)
+  if (m) {
+    const n = Number(m[1])
+    const isHours = /^h/.test(m[2])
+    return Math.max(1, Math.min(24 * 60, isHours ? n * 60 : n))
+  }
+  return null
 }
 
 /** Extract an optional note: `note: ...`, `because ...`, `saying ...`. */

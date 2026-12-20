@@ -20,6 +20,7 @@ export function createContext({ user = null } = {}) {
     focusReview: null, // { subjectType, subjectId, title, version, reviewId, canDecide, canRatify, productName, why }
     pendingConfirmation: null, // { kind:'review_decision', decision, note, reviewId, subjectType, subjectId, title, version, readback, expiresAt }
     pendingOffer: null, // { intent, args, say, question, createdAt, expiresAt } — the yes/no offer the last reply ended with
+    foremanOffer: null, // { id, kind, ref, question, title, ... } — the proactive foreman event currently offered (if any)
     lastTurn: null, // { key, intent, args } of the last dispatched turn, for the repeat guard
     awaitingNote: null, // { decision } — waiting for the note for a changes_requested / commented decision
     productsCache: null, // { at, products }
@@ -80,6 +81,7 @@ export function createPendingOffer({ intent, args = {}, say = '', question = '',
 
 export function clearOffer(ctx) {
   ctx.pendingOffer = null
+  ctx.foremanOffer = null
 }
 
 export function createPendingConfirmation({
@@ -152,6 +154,9 @@ export function contextSummary(ctx) {
           question: ctx.pendingOffer.question,
           expiresAt: ctx.pendingOffer.expiresAt,
         }
+      : null,
+    foremanOffer: ctx.foremanOffer
+      ? { id: ctx.foremanOffer.id, kind: ctx.foremanOffer.kind, ref: ctx.foremanOffer.ref, question: ctx.foremanOffer.question }
       : null,
   }
 }
