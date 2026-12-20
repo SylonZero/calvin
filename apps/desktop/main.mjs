@@ -12,7 +12,7 @@
  *                  and exit 0 / 1 (used for automated verification).
  */
 
-import { app, BrowserWindow, Menu, dialog, safeStorage, session, shell } from 'electron'
+import { app, BrowserWindow, Menu, Notification, dialog, safeStorage, session, shell } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,6 +20,7 @@ import { buildSidecarSpecs, configFile, ensureConfigFile, harnessInferenceModel,
 import { SecretStore, migratePlaintextSecrets } from './lib/secrets.mjs'
 import { createSecretsServer } from './lib/secrets-server.mjs'
 import { SidecarManager, waitForHttp } from './lib/sidecars.mjs'
+import { createForemanNotifier } from './lib/foreman-notifier.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const APP_ROOT = __dirname
@@ -32,6 +33,7 @@ let win = null
 let manager = null
 let quitting = false
 let runtime = null
+let foremanNotifier = null
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
@@ -168,6 +170,35 @@ async function bootstrap() {
 
   createWindow({ baseUrl, origin, voiceHealthy, inferenceEnabled: config.inference.enabled, harness: config.harness })
   buildMenu()
+  startForemanNotifier(baseUrl)
+}
+
+/**
+ * Best-effort OS notification for proactive foreman offers: poll the
+ * orchestrator and notify only while the window is unfocused. Clicking the
+ * notification focuses Calvin, where the card and voice prompt wait.
+ */
+function startForemanNotifier(baseUrl) {
+  if (SMOKE) return
+  foremanNotifier = createForemanNotifier({
+    fetchPending: `${baseUrl}/api/foreman/pending`,
+    isFocused: () => !win || win.isDestroyed() || win.isFocused(),
+    showNotification: ({ title, body }) => {
+      try {
+        const notification = new Notification({ title, body })
+        notification.on('click', () => {
+          if (!win || win.isDestroyed()) return
+          if (win.isMinimized()) win.restore()
+          win.show()
+          win.focus()
+        })
+        notification.show()
+      } catch {
+        /* notifications may be unavailable on this platform */
+      }
+    },
+  })
+  foremanNotifier.start()
 }
 
 function createWindow({ baseUrl, origin, voiceHealthy, inferenceEnabled = false, harness = false }) {
@@ -285,6 +316,11 @@ function buildMenu() {
 }
 
 async function shutdown(code = 0) {
+  try {
+    foremanNotifier?.stop()
+  } catch {
+    /* ignore */
+  }
   try {
     await manager?.stopAll()
   } catch {

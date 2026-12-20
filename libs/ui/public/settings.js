@@ -763,6 +763,43 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
 
   sections.push({ id: 'voice', title: 'Voice & language', render: renderVoiceSection })
 
+  // ---------- Proactive foreman ----------
+  function renderForemanSection(el, ctx) {
+    const f = ctx.settings?.foreman || { enabled: true, morningTriageAt: '08:30' }
+    el.innerHTML = `
+      <h3>Foreman</h3>
+      <p class="hint">Calvin watches your Claude Code sessions, blocking reviews and scheduled rituals, and offers to act. It never acts on its own — every offer waits for your yes. Turn it off here to stop all proactive offers.</p>
+      <label class="radio-card"><input type="checkbox" id="foremanEnabled" ${f.enabled ? 'checked' : ''} /><span><strong>Proactive foreman</strong><small>Offers to act when something finishes, becomes blocking, or is due.</small></span></label>
+      <label for="foremanTriageAt">Morning triage time <small class="hint">(local time, 24-hour)</small>
+        <input id="foremanTriageAt" type="time" value="${esc(f.morningTriageAt || '08:30')}" />
+      </label>
+      <div class="section-actions">
+        <button type="button" class="btn primary" id="foremanSave">Save foreman settings</button>
+        <span class="test-result" id="foremanResult" aria-live="polite"></span>
+      </div>`
+    const enabledEl = el.querySelector('#foremanEnabled')
+    const timeEl = el.querySelector('#foremanTriageAt')
+    const resultEl = el.querySelector('#foremanResult')
+    const setResult = (text, cls = '') => {
+      resultEl.className = `test-result ${cls}`
+      resultEl.textContent = text
+    }
+    el.querySelector('#foremanSave').addEventListener('click', async () => {
+      try {
+        const res = await api('/api/settings/foreman', { enabled: enabledEl.checked, morningTriageAt: timeEl.value }, 'PUT')
+        if (!res.ok) return setResult(`✗ ${res.error?.message || 'Could not save'}`, 'error')
+        setResult(res.foreman?.enabled ? '✓ Saved — foreman is on' : '✓ Saved — foreman is off', 'ok')
+        await ctx.refresh?.()
+        await ctx.onSettingsChanged?.()
+        toast(res.foreman?.enabled ? 'Foreman on' : 'Foreman off — no proactive offers')
+      } catch (err) {
+        setResult(`✗ ${err.message}`, 'error')
+      }
+    })
+  }
+
+  sections.push({ id: 'foreman', title: 'Foreman', render: renderForemanSection })
+
   return {
     registerSection(section) {
       sections.push(section)

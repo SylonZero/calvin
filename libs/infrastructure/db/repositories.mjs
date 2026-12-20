@@ -4,7 +4,7 @@
  */
 import crypto from 'node:crypto'
 import { and, desc, eq } from 'drizzle-orm'
-import { connectorConfigs, decisions, harnessSessions, projects, ritualRuns, settings } from './schema.mjs'
+import { connectorConfigs, decisions, foremanEvents, harnessSessions, projects, ritualRuns, settings } from './schema.mjs'
 
 const nowIso = () => new Date().toISOString()
 const newId = () => crypto.randomUUID()
@@ -200,4 +200,92 @@ export function recordDecision(db, { id = null, projectId = null, kind = 'review
 export function listDecisions(db, { projectId = null, limit = 50 } = {}) {
   const rows = projectId ? db.select().from(decisions).where(eq(decisions.projectId, projectId)).all() : db.select().from(decisions).all()
   return rows.sort((a, b) => String(b.confirmedAt).localeCompare(String(a.confirmedAt))).slice(0, limit)
+}
+
+// ---------- foreman events ----------
+
+function decodeForemanEvent(row) {
+  if (!row) return null
+  let payload = {}
+  try {
+    payload = JSON.parse(row.payloadJson || '{}')
+  } catch {
+    payload = {}
+  }
+  const { payloadJson: _ignored, ...rest } = row
+  return { ...rest, payload }
+}
+
+/** Find the foreman event for a (kind, ref) pair — the dedupe key. */
+export function getForemanEvent(db, kind, ref) {
+  const row = db
+    .select()
+    .from(foremanEvents)
+    .where(and(eq(foremanEvents.kind, kind), eq(foremanEvents.ref, String(ref))))
+    .get()
+  return decodeForemanEvent(row)
+}
+
+export function getForemanEventById(db, id) {
+  return decodeForemanEvent(db.select().from(foremanEvents).where(eq(foremanEvents.id, id)).get())
+}
+
+export function listForemanEvents(db, { kind = null, status = null } = {}) {
+  const rows = db.select().from(foremanEvents).all()
+  return rows
+    .filter((r) => (!kind || r.kind === kind) && (!status || r.status === status))
+    .map(decodeForemanEvent)
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+}
+
+/**
+ * Insert or update the event for (kind, ref). `now` is an ISO timestamp
+ * (injectable so tests can pin it).
+ */
+export function upsertForemanEvent(db, { id = null, kind, ref, status = 'queued', firedAt = null, snoozedUntil = null, payload = {}, now = null }) {
+  const at = now || nowIso()
+  const key = String(ref)
+  const existing = db
+    .select()
+    .from(foremanEvents)
+    .where(and(eq(foremanEvents.kind, kind), eq(foremanEvents.ref, key)))
+    .get()
+  if (existing) {
+    const next = {
+      status: status ?? existing.status,
+      firedAt: firedAt !== undefined ? firedAt : existing.firedAt,
+      snoozedUntil: snoozedUntil !== undefined ? snoozedUntil : existing.snoozedUntil,
+      payloadJson: payload !== undefined ? JSON.stringify(payload || {}) : existing.payloadJson,
+      updatedAt: at,
+    }
+    db.update(foremanEvents).set(next).where(eq(foremanEvents.id, existing.id)).run()
+    return getForemanEventById(db, existing.id)
+  }
+  const row = {
+    id: id || newId(),
+    kind,
+    ref: key,
+    status,
+    firedAt,
+    snoozedUntil,
+    payloadJson: JSON.stringify(payload || {}),
+    createdAt: at,
+    updatedAt: at,
+  }
+  db.insert(foremanEvents).values(row).run()
+  return getForemanEventById(db, row.id)
+}
+
+export function updateForemanEvent(db, id, patch = {}, { now = null } = {}) {
+  const existing = db.select().from(foremanEvents).where(eq(foremanEvents.id, id)).get()
+  if (!existing) return null
+  const next = {
+    status: patch.status ?? existing.status,
+    firedAt: patch.firedAt !== undefined ? patch.firedAt : existing.firedAt,
+    snoozedUntil: patch.snoozedUntil !== undefined ? patch.snoozedUntil : existing.snoozedUntil,
+    payloadJson: patch.payload !== undefined ? JSON.stringify(patch.payload || {}) : existing.payloadJson,
+    updatedAt: now || nowIso(),
+  }
+  db.update(foremanEvents).set(next).where(eq(foremanEvents.id, id)).run()
+  return getForemanEventById(db, id)
 }
