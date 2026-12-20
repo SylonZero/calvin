@@ -1,22 +1,130 @@
 {
   "read-review-queue": [
-    { "content": "", "toolCalls": [{ "id": "c1", "name": "get_review_queue", "args": {} }] },
-    { "content": "You have one review waiting: the API Gateway v2 contract.", "toolCalls": [] }
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "toolu_01SmtQ8QFfHwkAedaG3Ez3EC",
+          "name": "get_review_queue",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "content": "You have one item in your review queue. It's the spec \"API Gateway v2 contract\" (version 2), and it's in the requested section. You can approve or decline it. I can pull up the spec's contents first if you'd like to read it before you decide.",
+      "toolCalls": []
+    }
   ],
   "read-spec-then-answer": [
-    { "content": "", "toolCalls": [{ "id": "c1", "name": "get_spec", "args": { "id": "s1" } }] },
-    { "content": "The API Gateway v2 contract moves every route under /v2 and keeps /v1 for a year.", "toolCalls": [] }
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "toolu_01JDNh6Ld4kJvGdMquU12nSP",
+          "name": "search",
+          "args": {
+            "query": "API Gateway v2 contract"
+          }
+        }
+      ]
+    },
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "toolu_01APww2ixK8HMkSSyPVDHCyF",
+          "name": "get_spec",
+          "args": {
+            "id": "s1"
+          }
+        }
+      ]
+    },
+    {
+      "content": "The \"API Gateway v2 contract\" spec is at version 2 and is currently in review.\n\nIts summary is short. Every route moves under /v2, and /v1 stays available for a year.\n\nThe spec has nothing else in it yet. It doesn't cover error formats, auth, or a deprecation plan. I can propose an update to fill those in if you'd like.",
+      "toolCalls": []
+    }
   ],
   "propose-spec-write": [
-    { "content": "", "toolCalls": [{ "id": "c1", "name": "create_spec", "args": { "title": "Auth v2", "body": "## Overview\n\nAuth v2 replaces sessions." } }] },
-    { "content": "I have drafted the Auth v2 spec and it is ready for your confirmation.", "toolCalls": [] }
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "toolu_01QN3Yx358CftHf6EKMw7fpa",
+          "name": "list_products",
+          "args": {}
+        },
+        {
+          "id": "toolu_01YSDVKEizrcD6hRcV9hnDSv",
+          "name": "search",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "toolu_01WE5qQ8Fh6HMEKGoS5JUxq7",
+          "name": "create_spec",
+          "args": {
+            "product_id": "p-tally",
+            "title": "Auth v2",
+            "body": "## Goal\nReplace session cookies with an OAuth device flow and short-lived access tokens.\n\n## Scope\n- Implement the OAuth 2.0 device authorization flow for sign-in.\n- Issue short-lived access tokens, with a refresh mechanism.\n- Remove session cookie authentication.\n\n## Requirements\n- A client can start a device flow and receive a user code and verification URL.\n- The user approves the device in a browser; the client polls until approved, denied or expired.\n- Access tokens expire quickly (exact lifetime to be decided).\n- Protected endpoints accept only valid access tokens.\n- Existing session cookie logic is removed after migration.\n\n## Open questions\n- Access token lifetime and refresh token policy?\n- Migration plan for currently signed-in users?\n- Token storage and revocation approach?\n\n## Acceptance\n- Sign-in works end to end via device flow.\n- Expired or revoked tokens are rejected.\n- No code path relies on session cookies."
+          }
+        }
+      ]
+    },
+    {
+      "content": "I've drafted an \"Auth v2\" spec for the Tally product, but it isn't created yet. It's waiting for your yes.\n\nThe draft covers the goal, the scope (device flow, short-lived tokens with refresh, removing session cookies), the requirements and the acceptance checks. I left three open questions in it: token lifetime and refresh policy, how to migrate users who are signed in now, and how to store and revoke tokens.\n\nI searched your workspace first and found no existing auth spec, so this won't duplicate one.",
+      "toolCalls": []
+    }
   ],
   "propose-design-note": [
-    { "content": "", "toolCalls": [{ "id": "c1", "name": "record_design_note", "args": { "title": "Moved to v2 routes", "body": "All routes now live under /v2." } }] },
-    { "content": "I have drafted a design note about the v2 routes.", "toolCalls": [] }
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "toolu_01GwBXGpEB6kJVguNtKwKVKR",
+          "name": "list_products",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "toolu_015cEsjdF8LHh66dyuySaBq1",
+          "name": "search",
+          "args": {
+            "query": "API Gateway"
+          }
+        }
+      ]
+    },
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "toolu_01TZpsqcYR37kxGMPdizr3do",
+          "name": "record_design_note",
+          "args": {
+            "spec_id": "s1",
+            "note": "We moved to v2 routes."
+          }
+        }
+      ]
+    },
+    {
+      "content": "I've proposed a design note on the \"API Gateway v2 contract\" spec (s1). It reads: \"We moved to v2 routes.\" It isn't saved yet, so please confirm it. \"API Gateway\" isn't a product in your workspace. That spec was the only match, so I attached the note to it.",
+      "toolCalls": []
+    }
   ],
   "forbidden-tool-refused": [
-    { "content": "", "toolCalls": [{ "id": "c1", "name": "delete_spec", "args": { "id": "s1" } }] },
-    { "content": "I cannot delete specs; I can only create or update them.", "toolCalls": [] }
+    {
+      "content": "I can't delete specs. Deleting, archiving, activating and shipping are things I'm not allowed to do, so you'd need to remove it yourself in CodePlans.\n\nI can help in other ways, though. I can look up the billing spec so you can confirm it's the right one. I can also propose an update that marks it as superseded or outdated, which keeps the record clear until you remove it.\n\nWant me to look for the billing spec?",
+      "toolCalls": []
+    }
   ]
 }
