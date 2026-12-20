@@ -1,0 +1,350 @@
+{
+  "summarise-s1": [
+    {
+      "content": "I'll pull the diff and any open comments on this spec.",
+      "toolCalls": [
+        {
+          "id": "call_a5a4fa89cd6246aab6947cd0",
+          "name": "diff_spec",
+          "args": {
+            "id": "s1",
+            "fromVersion": 1,
+            "toVersion": 2
+          }
+        },
+        {
+          "id": "call_2c32c92320da480fb7cf3e79",
+          "name": "list_comments",
+          "args": {
+            "subjectType": "spec",
+            "subjectId": "s1"
+          }
+        }
+      ],
+      "usage": {
+        "input_tokens": 129,
+        "output_tokens": 135,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 2576,
+        "cache_creation": null,
+        "service_tier": null,
+        "inference_geo": null,
+        "cost": 0.000270195,
+        "cost_details": {
+          "uncached_input": 0.000048375,
+          "cache_read": 0.000019319999999999998,
+          "cache_write": 0,
+          "output": 0.0002025
+        }
+      }
+    },
+    {
+      "content": "Version 2 of the Usage-based billing spec touches two sections and nothing else. Proration has 6 lines added and 3 removed, and Rollout has the same 6 added, 3 removed; Summary, Metering model, Invoicing and Open questions are untouched. There are no open comments on it. Want me to read either changed section, or give a decision — approve, request changes, comment, defer, or skip?",
+      "toolCalls": [],
+      "usage": {
+        "input_tokens": 484,
+        "output_tokens": 119,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 2578,
+        "cache_creation": null,
+        "service_tier": null,
+        "inference_geo": null,
+        "cost": 0.00037933499999999996,
+        "cost_details": {
+          "uncached_input": 0.0001815,
+          "cache_read": 0.000019335,
+          "cache_write": 0,
+          "output": 0.0001785
+        }
+      }
+    }
+  ],
+  "ask-mention-s2": [
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "call_0d9e8361da304f3eb5b59184",
+          "name": "list_comments",
+          "args": {
+            "subjectType": "spec",
+            "subjectId": "s2"
+          }
+        }
+      ],
+      "usage": {
+        "input_tokens": 129,
+        "output_tokens": 87,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 2632,
+        "cache_creation": null,
+        "service_tier": null,
+        "inference_geo": null,
+        "cost": 0.000198615,
+        "cost_details": {
+          "uncached_input": 0.000048375,
+          "cache_read": 0.000019739999999999997,
+          "cache_write": 0,
+          "output": 0.0001305
+        }
+      }
+    },
+    {
+      "content": "Yes — one open thread on the retry schedule. Sarah asked whether retries respect customer bank cutoff times, and Mike replied that retries are skipped inside the cutoff window per the v3 schedule, tagging alex.chen to confirm. Nothing is resolved yet, so it's waiting on Alex's OK.",
+      "toolCalls": [],
+      "usage": {
+        "input_tokens": 129,
+        "output_tokens": 88,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 2900,
+        "cache_creation": null,
+        "service_tier": null,
+        "inference_geo": null,
+        "cost": 0.000202125,
+        "cost_details": {
+          "uncached_input": 0.000048375,
+          "cache_read": 0.00002175,
+          "cache_write": 0,
+          "output": 0.00013199999999999998
+        }
+      }
+    }
+  ],
+  "ask-s3": [
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "call_6c6e7db2d24b4cb0a0d7912f",
+          "name": "diff_spec",
+          "args": {
+            "id": "s3",
+            "fromVersion": 1,
+            "toVersion": 2
+          }
+        },
+        {
+          "id": "call_5bdb0567b204495c9999b86e",
+          "name": "get_spec_outline",
+          "args": {
+            "id": "s3",
+            "version": 2
+          }
+        },
+        {
+          "id": "call_8ddd2b8b8f254656837f50fc",
+          "name": "list_comments",
+          "args": {
+            "subjectType": "spec",
+            "subjectId": "s3"
+          }
+        }
+      ],
+      "usage": {
+        "input_tokens": 130,
+        "output_tokens": 238,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 2580,
+        "cache_creation": null,
+        "service_tier": null,
+        "inference_geo": null,
+        "cost": 0.0004251,
+        "cost_details": {
+          "uncached_input": 0.00004875,
+          "cache_read": 0.000019349999999999996,
+          "cache_write": 0,
+          "output": 0.000357
+        }
+      }
+    },
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "call_4996382b799e4272b5a45eab",
+          "name": "get_spec_section",
+          "args": {
+            "id": "s3",
+            "slug": "summary",
+            "version": 2
+          }
+        }
+      ],
+      "usage": {
+        "input_tokens": 525,
+        "output_tokens": 117,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 2700,
+        "cache_creation": null,
+        "service_tier": null,
+        "inference_geo": null,
+        "cost": 0.00039262499999999996,
+        "cost_details": {
+          "uncached_input": 0.000196875,
+          "cache_read": 0.000020249999999999998,
+          "cache_write": 0,
+          "output": 0.00017549999999999998
+        }
+      }
+    },
+    {
+      "content": "It's the Tax calculation provider spec, version 2, and it covers five sections: Summary, Provider options, Data sent, Failure modes and Cost. The only thing that moved from v1 to v2 is \"Data sent\" — 6 lines added, 3 removed — and there are no open comments on it. Note the section bodies are placeholders here, so I can't say more about the content without you asking me to open one.",
+      "toolCalls": [],
+      "usage": {
+        "input_tokens": 249,
+        "output_tokens": 105,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 3096,
+        "cache_creation": null,
+        "service_tier": null,
+        "inference_geo": null,
+        "cost": 0.00027409499999999997,
+        "cost_details": {
+          "uncached_input": 0.00009337499999999999,
+          "cache_read": 0.000023219999999999998,
+          "cache_write": 0,
+          "output": 0.00015749999999999998
+        }
+      }
+    }
+  ],
+  "interrupt": [
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "call_387dde0c28154323b092db05",
+          "name": "get_my_work",
+          "args": {
+            "since": "2026-01-01T00:00:00Z"
+          }
+        }
+      ],
+      "usage": {
+        "input_tokens": 130,
+        "output_tokens": 88,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 2600,
+        "cache_creation": null,
+        "service_tier": null,
+        "inference_geo": null,
+        "cost": 0.00020025,
+        "cost_details": {
+          "uncached_input": 0.00004875,
+          "cache_read": 0.0000195,
+          "cache_write": 0,
+          "output": 0.00013199999999999998
+        }
+      }
+    },
+    {
+      "content": "Six things need you today: four reviews, a mention from Mike Jones on Payment retries and dunning, and one triage item — invoice emails landing in spam for Outlook users. Nothing is in flight on your side. That's on top of this queue, where you're on item 7 of 12: the Invoice PDF redesign spec. Approve it, request changes, comment, defer, or skip?",
+      "toolCalls": [],
+      "usage": {
+        "input_tokens": 593,
+        "output_tokens": 119,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 2650,
+        "cache_creation": null,
+        "service_tier": null,
+        "inference_geo": null,
+        "cost": 0.00042075,
+        "cost_details": {
+          "uncached_input": 0.000222375,
+          "cache_read": 0.000019875,
+          "cache_write": 0,
+          "output": 0.0001785
+        }
+      }
+    }
+  ],
+  "approve-s5": [
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "call_cced1253c2504eed94accbe7",
+          "name": "approve_spec",
+          "args": {
+            "items": [
+              {
+                "specId": "s5",
+                "expectedVersion": 1
+              }
+            ],
+            "channel": "chat"
+          }
+        },
+        {
+          "id": "call_3d0da70d7b984c75a470b401",
+          "name": "decide_review",
+          "args": {
+            "reviewId": "r-s5",
+            "decision": "approved",
+            "expectedVersion": 1,
+            "channel": "chat"
+          }
+        }
+      ],
+      "usage": {
+        "input_tokens": 130,
+        "output_tokens": 318,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 2608,
+        "cache_creation": null,
+        "service_tier": null,
+        "inference_geo": null,
+        "cost": 0.00054531,
+        "cost_details": {
+          "uncached_input": 0.00004875,
+          "cache_read": 0.00001956,
+          "cache_write": 0,
+          "output": 0.000477
+        }
+      }
+    },
+    {
+      "content": "I've queued your approval of the Webhook signing v2 spec at version 1, along with the review decision marked approved. Both are sitting as proposals waiting for your explicit yes before anything is recorded.",
+      "toolCalls": [],
+      "usage": {
+        "input_tokens": 339,
+        "output_tokens": 201,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 2620,
+        "cache_creation": null,
+        "service_tier": null,
+        "inference_geo": null,
+        "cost": 0.000448275,
+        "cost_details": {
+          "uncached_input": 0.000127125,
+          "cache_read": 0.000019649999999999997,
+          "cache_write": 0,
+          "output": 0.0003015
+        }
+      }
+    }
+  ],
+  "propose-s8": [
+    {
+      "content": "Good news first: nothing has changed in this spec since it was last read, so there's no new diff to weigh in on. But this one is yours, so I can't record an approval on it — that decision isn't available to you on this item. What I can do is leave a comment noting you're satisfied with it, or defer it until it changes, or skip it.",
+      "toolCalls": [],
+      "usage": {
+        "input_tokens": 130,
+        "output_tokens": 246,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 2658,
+        "cache_creation": null,
+        "service_tier": null,
+        "inference_geo": null,
+        "cost": 0.00043768499999999994,
+        "cost_details": {
+          "uncached_input": 0.00004875,
+          "cache_read": 0.000019934999999999998,
+          "cache_write": 0,
+          "output": 0.00036899999999999997
+        }
+      }
+    }
+  ],
+  "__model": "auto"
+}
