@@ -409,7 +409,7 @@ export function createAppServer({
 
     if (req.method === 'PUT' && url.pathname === '/api/settings/inference') {
       const body = await readBody(req)
-      const provider = ['openai-compatible', 'anthropic', 'openai'].includes(body.provider) ? body.provider : 'bundled-mlx'
+      const provider = ['openai-compatible', 'anthropic', 'openai', 'fireworks', 'nexus'].includes(body.provider) ? body.provider : 'bundled-mlx'
       const presetRaw = typeof body.preset === 'string' ? body.preset.trim().toLowerCase() : ''
       const preset = provider === 'openai-compatible' && ['ollama', 'lmstudio', 'llamacpp', 'custom'].includes(presetRaw) ? presetRaw : null
       if (provider === 'openai-compatible' && !preset) {
@@ -430,8 +430,10 @@ export function createAppServer({
         // null = default tier for the provider/model; 'routed' | 'model-led' overrides it.
         tier: body.tier === undefined ? undefined : body.tier === 'routed' || body.tier === 'model-led' ? body.tier : null,
       }
-      // Keep the stored model when the client did not send one.
-      if (patch.model === undefined) delete patch.model
+      // Keep the stored model when the client did not send one — unless the
+      // provider changed, in which case fall back to the new provider's default model.
+      const providerChanged = store.inference.provider !== provider
+      if (patch.model === undefined && !providerChanged) delete patch.model
       if (patch.timeoutMs === undefined || !Number.isFinite(patch.timeoutMs)) delete patch.timeoutMs
       if (patch.tier === undefined) delete patch.tier
       // A new key goes into the OS keychain at save time (when available);

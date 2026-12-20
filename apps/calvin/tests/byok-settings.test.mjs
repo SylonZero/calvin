@@ -175,3 +175,45 @@ test('the account screen takes both keys: review key (voice) and author key (wri
   assert.equal(registry.hasCapability('write-work-item'), true)
   assert.equal(registry.hasCapability('write-task'), true)
 })
+
+test('fireworks and nexus providers: key goes to the keychain, defaults are cloud and model-led', async (t) => {
+  const keychain = await startFakeKeychain()
+  t.after(() => keychain.server.close())
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-fireworks-'))
+  const settingsFile = path.join(dir, 'config.json')
+  const { base, app } = await startApp(t, { CALVIN_SECRETS_URL: keychain.url, CALVIN_SECRETS_TOKEN: 'tok' }, settingsFile)
+
+  const put = await jsonReq(`${base}/api/settings/inference`, 'PUT', { enabled: true, provider: 'fireworks', apiKey: 'fw_secret', tier: 'routed' })
+  assert.equal(put.status, 200, JSON.stringify(put.data))
+  assert.equal(put.data.inference.provider, 'fireworks')
+  assert.equal(put.data.inference.model, 'accounts/fireworks/models/deepseek-v4p1-flash-1214')
+  assert.equal(put.data.inference.tier, 'model-led', 'cloud providers are always model-led')
+  assert.equal(put.data.inference.locality, 'cloud')
+  assert.equal(put.data.inference.label, 'Fireworks')
+  // The key went to the keychain, not config.json.
+  assert.equal(keychain.secrets.get('inference.apiKey'), 'fw_secret')
+  const onDisk = fs.readFileSync(settingsFile, 'utf8')
+  assert.equal(onDisk.includes('fw_secret'), false, 'no plaintext key in config.json')
+  assert.equal(JSON.parse(onDisk).inference.apiKeyRef, 'secret:inference.apiKey')
+
+  // The provider is rebuilt from the keychain value and attached to a session.
+  const sessionId = 'fw-session'
+  app.sessions.set(sessionId, { orchestrator: new Orchestrator({ client: { callTool: async () => ({}) }, user: { name: 'Alex' } }), user: { name: 'Alex' }, apiKey: 'cpk_x' })
+  const put2 = await jsonReq(`${base}/api/settings/inference`, 'PUT', { enabled: true, provider: 'fireworks' })
+  assert.equal(put2.status, 200)
+  const attached = app.sessions.get(sessionId).orchestrator
+  assert.equal(attached.tier, 'model-led')
+  assert.equal(attached.inference?.id, 'fireworks', 'Fireworks provider resolved from the keychain')
+  assert.equal(attached.inference.baseUrl, 'https://api.fireworks.ai/inference/v1')
+
+  // Nexus selects the Anthropic-format provider at the Fireworks base URL.
+  const put3 = await jsonReq(`${base}/api/settings/inference`, 'PUT', { enabled: true, provider: 'nexus', apiKey: 'fw_nexus' })
+  assert.equal(put3.status, 200, JSON.stringify(put3.data))
+  assert.equal(put3.data.inference.provider, 'nexus')
+  assert.equal(put3.data.inference.model, 'auto')
+  assert.equal(put3.data.inference.label, 'Fireworks Nexus')
+  assert.equal(keychain.secrets.get('inference.apiKey'), 'fw_nexus')
+  const attachedNexus = app.sessions.get(sessionId).orchestrator.inference
+  assert.equal(attachedNexus?.id, 'nexus')
+  assert.equal(attachedNexus.baseUrl, 'https://api.fireworks.ai/inference')
+})

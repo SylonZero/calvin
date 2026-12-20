@@ -7,10 +7,10 @@
  * back to the deterministic path.
  */
 
-import { DEFAULT_INFERENCE } from '../config/settings-store.mjs'
+import { DEFAULT_INFERENCE, defaultModelForProvider } from '../config/settings-store.mjs'
 import { BundledMlxProvider } from './bundled-mlx.mjs'
 import { OpenAiCompatibleProvider, providerLabel, resolveBaseUrl } from './openai-compatible.mjs'
-import { AnthropicProvider, OpenAiProvider, defaultTierFor, localityFor } from './cloud.mjs'
+import { AnthropicProvider, CLOUD_PROVIDERS, FireworksProvider, NexusProvider, OpenAiProvider, defaultTierFor, localityFor } from './cloud.mjs'
 
 export function bundledMlxUrl({ env = {}, voicePort = 4180 } = {}) {
   if (env.INFERENCE_URL) return String(env.INFERENCE_URL).replace(/\/$/, '')
@@ -29,11 +29,19 @@ export function createInferenceProvider(config = {}, { env = {}, voicePort = 418
 
   if (cfg.provider === 'anthropic') {
     if (!cfg.apiKey) return null
-    return new AnthropicProvider({ apiKey: cfg.apiKey, model: cfg.model || 'claude-sonnet-5-5', timeoutMs })
+    return new AnthropicProvider({ apiKey: cfg.apiKey, model: defaultModelForProvider('anthropic', cfg.model), timeoutMs })
   }
   if (cfg.provider === 'openai') {
     if (!cfg.apiKey) return null
-    return new OpenAiProvider({ apiKey: cfg.apiKey, model: cfg.model || 'gpt-5.2', timeoutMs })
+    return new OpenAiProvider({ apiKey: cfg.apiKey, model: defaultModelForProvider('openai', cfg.model), timeoutMs })
+  }
+  if (cfg.provider === 'fireworks') {
+    if (!cfg.apiKey) return null
+    return new FireworksProvider({ apiKey: cfg.apiKey, model: defaultModelForProvider('fireworks', cfg.model), ...(cfg.baseUrl ? { baseUrl: cfg.baseUrl } : {}), timeoutMs })
+  }
+  if (cfg.provider === 'nexus') {
+    if (!cfg.apiKey) return null
+    return new NexusProvider({ apiKey: cfg.apiKey, model: defaultModelForProvider('nexus', cfg.model), ...(cfg.baseUrl ? { baseUrl: cfg.baseUrl } : {}), timeoutMs })
   }
 
   if (cfg.provider === 'openai-compatible') {
@@ -71,6 +79,6 @@ export function describeInference(config = {}) {
     // and send project content off the machine; local models stay routed under ~30B.
     locality: localityFor({ provider: cfg.provider }),
     defaultTier: defaultTierFor({ provider: cfg.provider, model: cfg.model }),
-    tier: cfg.provider === 'anthropic' || cfg.provider === 'openai' ? 'model-led' : cfg.tier || defaultTierFor({ provider: cfg.provider, model: cfg.model }),
+    tier: CLOUD_PROVIDERS.has(cfg.provider) ? 'model-led' : cfg.tier || defaultTierFor({ provider: cfg.provider, model: cfg.model }),
   }
 }

@@ -11,26 +11,34 @@
  *
  * Modes:
  *   node tools/eval-model-led.mjs            # CI: recorded fixtures (no network)
- *   node tools/eval-model-led.mjs --live     # call Claude/OpenAI with your key
+ *   node tools/eval-model-led.mjs --live     # call Claude/OpenAI/Fireworks with your key
  *   node tools/eval-model-led.mjs --record   # live run that refreshes the fixtures
  *
- * --live/--record read ANTHROPIC_API_KEY or OPENAI_API_KEY (provider from
- * CALVIN_EVAL_PROVIDER=anthropic|openai, default anthropic).
+ * --live/--record read ANTHROPIC_API_KEY, OPENAI_API_KEY or FIREWORKS_API_KEY
+ * (provider from CALVIN_EVAL_PROVIDER=anthropic|openai|fireworks|nexus, default
+ * anthropic; model from CALVIN_EVAL_MODEL). Fireworks/Nexus fixtures are
+ * recorded to tools/eval-model-led-fixtures.<provider>.json so the Claude
+ * fixtures stay untouched.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runModelLedTurn } from '../libs/domain/src/model-led.mjs'
-import { AnthropicProvider, OpenAiProvider } from '../libs/infrastructure/inference/cloud.mjs'
 import { ConnectorRegistry, defineTool, defineConnector } from '../libs/infrastructure/connectors/contracts.mjs'
+import { createEvalProvider, evalProviderId, fixturesPathFor } from './eval-provider.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
 const LIVE = args.includes('--live') || args.includes('--record')
 const RECORD = args.includes('--record')
+const EVAL_PROVIDER = evalProviderId()
 const CASES = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'eval-model-led-cases.json'), 'utf8'))
-const FIXTURES_PATH = path.join(ROOT, 'tools', 'eval-model-led-fixtures.json')
-const fixtures = JSON.parse(fs.readFileSync(FIXTURES_PATH, 'utf8'))
+const FIXTURES_PATH = path.join(ROOT, fixturesPathFor(EVAL_PROVIDER, 'eval-model-led-fixtures'))
+if (!LIVE && !fs.existsSync(FIXTURES_PATH)) {
+  console.error(`No recorded fixtures for provider "${EVAL_PROVIDER}" at ${FIXTURES_PATH}. Run with --record once the key is set.`)
+  process.exit(1)
+}
+const fixtures = fs.existsSync(FIXTURES_PATH) ? JSON.parse(fs.readFileSync(FIXTURES_PATH, 'utf8')) : {}
 
 /** A curated registry toolset mirroring the CodePlans connector (read + write), with realistic stub data. */
 function buildRegistry() {
@@ -85,15 +93,7 @@ function fixtureProvider(responses) {
 }
 
 function liveProvider() {
-  const which = (process.env.CALVIN_EVAL_PROVIDER || 'anthropic').toLowerCase()
-  if (which === 'openai') {
-    const key = process.env.OPENAI_API_KEY
-    if (!key) throw new Error('OPENAI_API_KEY is not set')
-    return new OpenAiProvider({ apiKey: key, model: process.env.CALVIN_EVAL_MODEL || 'gpt-5.2' })
-  }
-  const key = process.env.ANTHROPIC_API_KEY
-  if (!key) throw new Error('ANTHROPIC_API_KEY is not set (or set CALVIN_EVAL_PROVIDER=openai with OPENAI_API_KEY)')
-  return new AnthropicProvider({ apiKey: key, model: process.env.CALVIN_EVAL_MODEL || 'claude-sonnet-5-5' })
+  return createEvalProvider()
 }
 
 const results = []
