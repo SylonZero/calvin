@@ -829,6 +829,6 @@ test('bare yes with nothing pending is gate-owned: the model cannot route it bac
   assert.equal(res.intent, 'affirm')
   assert.equal(inference.calls.route.length, routesBefore, 'gate-owned intent must not call the model')
   assert.equal(mcp.calls.filter((c) => c.name === 'get_review_queue').length, queuesBefore)
-  assert.match(res.speech, /^I don't have anything pending to say yes to\./)
+  assert.match(res.speech, /^Yes to what\? There's nothing waiting for your confirmation right now\./)
   assert.match(res.speech, /Want me to pull up what's waiting for review\?$/)
 })

@@ -339,7 +339,7 @@ test('bare yes or no with nothing pending asks a short clarifying question and n
 
   let res = await o.handle('Yes')
   assert.equal(res.intent, 'affirm')
-  assert.match(res.speech, /^I don't have anything pending to say yes to\./)
+  assert.match(res.speech, /^Yes to what\? There's nothing waiting for your confirmation right now\./)
   assert.match(res.speech, /Want me to pull up what's waiting for review\?$/)
   assert.equal(client.calls.length, before, 'bare yes must not re-run get_review_queue')
   assert.deepEqual(res.toolCalls, [])

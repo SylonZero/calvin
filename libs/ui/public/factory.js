@@ -219,6 +219,8 @@ function applyResult(result) {
     t: 'calvin',
     say: spoken,
     model: inf?.model || null,
+    provider: inf?.provider || null,
+    costUsd: Number.isFinite(Number(inf?.costUsd)) ? Number(inf.costUsd) : null,
     tier: inf?.tier || null,
     used: Boolean(inf?.used || inf?.route || inf?.respond),
     card: result.card || null,
@@ -504,12 +506,29 @@ const connections = () => {
   return { ...c, codeplans: S.connDown ? 'down' : c.codeplans }
 }
 const queueRows = () => S.desk?.queue?.rows || []
+const SECTION_ORDER_ALL = ['blocking', 'look_again', 'catch_up', 'requested', 'unrequested', 'optional']
+// Counts come from the rows so a blocking row the user cannot decide counts as
+// "Waiting on your comment", not "Needs your decision".
 const queueSections = () => {
+  const rows = queueRows()
+  if (rows.length) {
+    const map = new Map()
+    for (const r of rows) {
+      const label = r.sectionLabel || KIND_FALLBACK[r.section] || String(r.section || '').replace(/_/g, ' ')
+      const key = `${r.section}|${label}`
+      const cur = map.get(key) || { section: r.section, label, count: 0, order: SECTION_ORDER_ALL.indexOf(r.section) }
+      cur.count++
+      map.set(key, cur)
+    }
+    return [...map.values()].sort((a, b) => a.order - b.order || a.label.localeCompare(b.label))
+  }
   if (S.desk?.queue?.sections?.length) return S.desk.queue.sections
   const counts = {}
-  for (const r of queueRows()) counts[r.section] = (counts[r.section] || 0) + 1
+  for (const r of rows) counts[r.section] = (counts[r.section] || 0) + 1
   return Object.entries(counts).map(([section, count]) => ({ section, label: KIND_FALLBACK[section] || section, count }))
 }
+const pausedWalk = () => S.state?.pausedWalkthrough || null
+const sessionCost = () => S.thread.reduce((sum, t) => sum + (Number(t.costUsd) || 0), 0)
 const focusRow = () => {
   const f = S.state?.focus
   if (!f) return null
@@ -611,6 +630,9 @@ function renderTop() {
   const turns = S.thread.filter((t) => t.t === 'calvin').length
   const lastTurn = lastCalvinTurn()
   const openModels = S.modelOpen
+  const spent = sessionCost()
+  // Small open-model replies cost fractions of a cent: show 3 decimals under $0.10.
+  const spentText = spent > 0 && spent < 0.1 ? spent.toFixed(3) : spent.toFixed(2)
   const models = S.models.length ? S.models : inf?.model ? [inf.model] : []
   const autoDesc = inf?.enabled
     ? `Quick questions run on ${inf.locality === 'local' ? `${m.name} on this Mac` : 'the configured model'}. Planning, reviews and memory run on ${m.name} through ${inf.label || 'the configured provider'}${inf.locality === 'cloud' ? ' (open model, leaves this Mac)' : ''}.`
@@ -629,8 +651,8 @@ function renderTop() {
       <span class="dot ${c.agent ? '' : 'missing'}"></span><span class="lbl">Claude Code</span>
     </button>
     <div class="mwrap">
-      <button class="tbtn model" data-act="model" aria-expanded="${openModels}" aria-haspopup="dialog" aria-label="Model answering: ${esc(m.chip)}">
-        <span>${esc(m.chip)}</span>
+      <button class="tbtn model" data-act="model" aria-expanded="${openModels}" aria-haspopup="dialog" aria-label="Model answering: ${esc(m.chip)}. Session cost $${spentText}">
+        <span>${esc(m.chip)}</span><span class="cost">$${spentText}</span>
       </button>
       ${openModels ? `<div class="pop" role="dialog" aria-label="Who answers">
         <span class="eyebrow">Who answers</span>
@@ -641,7 +663,7 @@ function renderTop() {
           const desc = `${inf?.label || 'Model'} · ${inf?.locality === 'cloud' ? 'cloud (leaves this Mac)' : 'on this Mac'} · ${inf?.tier === 'model-led' ? 'model-led' : 'routed'}`
           return `<button class="opt" role="radio" aria-checked="${checked}" data-act="pickModel" data-v="${esc(id)}"><span class="radio"></span><span><b>${esc(name)}</b><span class="d">${esc(desc)}</span></span></button>`
         }).join('')}
-        <div class="usage">This session: ${turns} repl${turns === 1 ? 'y' : 'ies'}${lastTurn?.model ? ` · last reply by ${esc(friendlyModel(lastTurn.model))}` : ''}. ${inf?.enabled ? 'Pick a model to change who answers.' : 'Open Settings to configure a model.'}</div>
+        <div class="usage">This session: ${turns} repl${turns === 1 ? 'y' : 'ies'} · $${spentText}${lastTurn?.model ? ` · last reply by ${esc(friendlyModel(lastTurn.model))}` : ''}. ${inf?.enabled ? 'Pick a model to change who answers.' : 'Open Settings to configure a model.'}</div>
       </div>` : ''}
     </div>
     <button class="tbtn" data-act="panel" data-v="offers" aria-label="Offers, ${nOff} open">${ICON.bell}<span class="lbl">Offers</span>${nOff ? `<span class="count">${nOff}</span>` : ''}</button>
@@ -668,8 +690,12 @@ function renderDesk() {
   const pend = S.state?.pendingConfirmation
   if (pend) w.push(`<button class="ditem ask" data-act="focusGate"><span class="k">Needs your yes</span><span class="t">${esc(pend.title || 'Confirm')}</span><span class="s">${esc(String(pend.decision || '').replace(/_/g, ' '))}</span></button>`)
   if (S.foreman?.offer) w.push(`<button class="ditem ask" data-act="panel" data-v="offers"><span class="k">Offer</span><span class="t">${esc(S.foreman.offer.title || 'Calvin')}</span><span class="s">${esc(S.foreman.offer.question || '')}</span></button>`)
+  // Same rule as the review card: never say "Needs your decision" for a row
+  // the user can only comment on.
   for (const row of queueRows().filter((r) => r.section === 'blocking')) {
-    w.push(`<button class="ditem ask" data-act="sugg" data-v="Start a review pass"><span class="k">Needs your decision</span><span class="t">${esc(row.title)}</span><span class="s">${esc(row.line || row.sectionLabel || '')}</span></button>`)
+    const canDecide = row.canDecide !== false
+    const label = row.sectionLabel || (canDecide ? 'Needs your decision' : 'Waiting on your comment')
+    w.push(`<button class="ditem ${canDecide ? 'ask' : ''}" data-act="sugg" data-v="Start a review pass"><span class="k">${esc(label)}</span><span class="t">${esc(row.title)}</span><span class="s">${esc(row.line || '')}</span></button>`)
   }
   const sessions = S.desk?.sessions || []
   const runningCount = sessions.filter((s) => s.status === 'running').length
@@ -688,10 +714,9 @@ function renderDesk() {
         return `<button class="ditem" data-act="sugg" data-v="${esc(click)}"><span class="k">${label}</span><span class="t">${esc(s.title)}</span><span class="s">${s.total > 0 ? `${s.done} of ${s.total} tasks` : esc(s.lastMessage || 'No tasks reported yet')}</span>${s.total > 0 ? `<span class="bar" aria-hidden="true"><i style="width:${pct}%"></i></span>` : ''}</button>`
       }).join('') : '<p class="empty">Nothing running.</p>'}</div>
     <div class="dsec"><div class="dsec-h"><span class="eyebrow">To review</span><span class="n">${openCount}</span></div>
-      ${SECTION_ORDER.map((sec) => {
-        const s = sections.find((x) => x.section === sec)
-        if (!s) return ''
-        return `<div class="qrow ${sec === 'blocking' ? 'blk' : ''}"><span>${esc(s.label || KIND_FALLBACK[sec] || sec)}</span><b>${Number(s.count) || 0}</b></div>`
+      ${pausedWalk() ? `<button class="ditem" data-act="sugg" data-v="Resume review pass"><span class="k">Review pass paused</span><span class="t">item ${Number(pausedWalk().cursor) + 1} of ${Number(pausedWalk().total) || 1}</span><span class="s">Resume</span></button>` : ''}
+      ${sections.filter((s) => SECTION_ORDER.includes(s.section)).map((s) => {
+        return `<div class="qrow ${s.section === 'blocking' && String(s.label || '').toLowerCase() === 'needs your decision' ? 'blk' : ''}"><span>${esc(s.label || KIND_FALLBACK[s.section] || s.section)}</span><b>${Number(s.count) || 0}</b></div>`
       }).join('')}
       ${openCount && !activeWalk ? '<button class="btn full" data-act="sugg" data-v="Start a review pass" style="margin-top:4px">Start a pass</button>' : ''}
       ${activeWalk ? '<p class="empty">Pass in progress</p>' : ''}${!openCount ? '<p class="empty">All clear.</p>' : ''}</div>
@@ -747,6 +772,12 @@ function renderStage() {
   }
   const ritual = S.state?.ritual
   const w = S.state?.walkthrough
+  const pw = pausedWalk()
+  if (pw && !(walkPresent() && w && w.phase !== 'closed')) {
+    h += `<div class="walk paused" aria-label="Review pass paused">
+      <div class="walk-h"><span class="eyebrow">Review pass paused</span><b>item ${Number(pw.cursor) + 1} of ${Number(pw.total) || 1}</b>${pw.item ? `<span class="muted">${esc(pw.item)}</span>` : ''}<button class="btn" data-act="sugg" data-v="Resume review pass">Resume</button></div>
+    </div>`
+  }
   if (walkPresent() && w) {
     const total = Number(w.total) || (w.agenda || []).length || 0
     const cursor = Number(w.cursor) || 0
@@ -776,6 +807,7 @@ function renderStage() {
           <div><span class="eyebrow">What changed</span><ul>${(changed.length ? changed : ['Nothing else changed']).slice(0, 8).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${card?.planSummary ? `<p class="muted">${esc(card.planSummary)}</p>` : ''}</div>
         </div>
         ${running ? '<p class="note">Claude Code is still working on this — finish or stop it first.</p>' : ''}
+        ${!canDecide && !gate ? `<p class="note">${esc(card?.notice || 'You can comment on this one but not approve it.')}</p>` : ''}
         ${gate ? `<div class="igate" role="group" aria-label="Draft, not saved anywhere yet"><span class="badge ask">Draft</span><p><span class="muted">Not saved anywhere yet:</span><br>${esc(gate.title || '')} · ${esc(String(gate.decision || '').replace(/_/g, ' '))}</p><button class="btn yes" data-act="sugg" data-v="Yes">Yes, record it<kbd>Y</kbd></button><button class="btn ghost" data-act="sugg" data-v="Cancel">Cancel<kbd>N</kbd></button></div>`
           : canDecide
             ? `<div class="decide" role="group" aria-label="Decide"><button class="btn solid" data-act="review" data-v="approve" ${running ? 'disabled' : ''}>Approve<kbd>A</kbd></button><button class="btn" data-act="review" data-v="changes">Request changes<kbd>R</kbd></button><button class="btn" data-act="review" data-v="comment">Comment<kbd>C</kbd></button><button class="btn" data-act="review" data-v="defer">Tomorrow<kbd>D</kbd></button><button class="btn ghost" data-act="review" data-v="skip">Skip<kbd>S</kbd></button></div>`
@@ -874,12 +906,20 @@ function cardHTML(card, turn = null) {
       const declined = turn ? turn.gateStatus === 'declined' : false
       const badge = pending ? 'Draft' : declined ? 'Not written' : 'Done'
       const badgeCls = pending ? 'ask' : declined ? 'err' : ''
+      const items = Array.isArray(card.items) ? card.items : []
+      const actions = Array.isArray(card.actions) && card.actions.length ? card.actions : ['Yes', 'Cancel']
+      const actionBtn = (label, i) => {
+        const cls = i === 0 ? 'btn yes' : label === 'Not now' || label === 'Cancel' ? 'btn ghost' : 'btn'
+        const kbd = i === 0 ? '<kbd>Y</kbd>' : label === 'Not now' || label === 'Cancel' ? '<kbd>N</kbd>' : ''
+        return `<button class="${cls}" data-act="sugg" data-v="${esc(label)}">${esc(label)}${kbd}</button>`
+      }
       html = `<section class="gate ${pending ? 'pending' : declined ? 'declined' : 'done'}" role="group" aria-label="${pending ? 'Draft, not saved anywhere yet' : declined ? 'Not written' : 'Done'}: ${esc(card.title || '')}">
         <div class="gate-h"><span class="badge ${badgeCls}">${badge}</span><span class="muted">${esc(card.title || '')}${pending ? ' · not saved anywhere yet' : ''}</span><span class="target">${ICON.arrow}CodePlans</span></div>
         <h3>${esc(card.title || '')}</h3>
         ${card.meta ? `<div class="meta muted">${esc(card.meta)}${card.version ? ` · v${esc(card.version)}` : ''}${decisionLabel && card.meta !== 'Proposal' ? ` · ${esc(decisionLabel)}` : ''}</div>` : ''}
+        ${items.length ? `<ul class="draft-items">${items.map((it) => `<li><span class="k">${esc(it.label || '')}</span><span>${esc(it.value || '')}</span></li>`).join('')}</ul>` : ''}
         <p class="readback-text">${esc(card.body || '')}</p>
-        ${pending ? `<div class="gate-actions"><button class="btn yes" data-act="sugg" data-v="Yes">Yes<kbd>Y</kbd></button><button class="btn ghost" data-act="sugg" data-v="Cancel">Cancel<kbd>N</kbd></button></div>` : ''}
+        ${pending ? `<div class="gate-actions">${actions.map(actionBtn).join('')}</div>` : ''}
       </section>`
       break
     }
@@ -926,7 +966,11 @@ function turnHTML(t) {
   const words = String(t.say || '').split(/\s+/).filter(Boolean)
   const live = S.speakingTurnId === t.id
   const shown = live ? Math.min(S.speakingWord, words.length) : words.length
-  const meta = t.model ? `${esc(friendlyModel(t.model))}${t.tier ? ` · ${esc(t.tier)}` : ''}${t.used === false ? ' · router' : ''}` : ''
+  // Per-reply label, as in the mockup: "DeepSeek V4.1 Flash · Fireworks · $0.004".
+  const infCfg = S.cfg?.inference || null
+  const where = t.model ? modelWhere({ provider: t.provider || infCfg?.provider, locality: infCfg?.locality, label: infCfg?.label }) : ''
+  const cost = t.costUsd != null ? `$${Number(t.costUsd).toFixed(3)}` : t.model ? 'free' : ''
+  const meta = t.model ? `${esc(friendlyModel(t.model))}${where ? ` · ${esc(where)}` : ''}${cost ? ` · ${esc(cost)}` : ''}` : ''
   const looked = t.toolCalls?.length
     ? `<details class="looked"><summary>Looked at ${t.toolCalls.length} step${t.toolCalls.length === 1 ? '' : 's'}</summary><div class="raw mono"><span class="eyebrow">Developer detail</span>${t.toolCalls.map((c) => `<div>${esc(c.name)} · ${c.ok ? 'ok' : 'failed'} · ${esc(c.durationMs ?? 0)} ms${c.summary ? ` · ${esc(String(c.summary).slice(0, 120))}` : ''}</div>`).join('')}</div></details>`
     : ''
@@ -954,9 +998,15 @@ function suggList() {
     if (s && !out.includes(s) && out.length < 4) out.push(s)
   }
   const running = focusRunning()
+  // A paused review pass: resuming is a chip only, never a spoken question.
+  if (pausedWalk() && !walkActive()) add('Resume review pass')
   // During a review pass the chips are short actions for the focused item.
   if (walkActive() && S.state?.walkthrough?.phase === 'item') {
-    if (!running) add('Approve it')
+    const cursor = Number(S.state.walkthrough.cursor) || 0
+    const item = (S.state.walkthrough.agenda || [])[cursor] || null
+    const canDecide = item ? item.canDecide !== false : true
+    // Never offer Approve (or Request changes) on an item the user cannot decide.
+    if (!running && canDecide) add('Approve it')
     add('What changed exactly?')
     add('Do it tomorrow')
     add('Next one')
@@ -1438,7 +1488,11 @@ document.addEventListener('keydown', (e) => {
     return
   }
   if (walkActive() && S.state?.walkthrough?.phase === 'item') {
-    const map = { a: 'approve', r: 'changes', c: 'comment', d: 'defer', s: 'skip' }
+    const cursor = Number(S.state.walkthrough.cursor) || 0
+    const item = (S.state.walkthrough.agenda || [])[cursor] || null
+    const canDecide = item ? item.canDecide !== false : true
+    // Approve (A) and Request changes (R) are only offered when the user can decide.
+    const map = canDecide ? { a: 'approve', r: 'changes', c: 'comment', d: 'defer', s: 'skip' } : { c: 'comment', d: 'defer', s: 'skip' }
     if (map[k]) {
       e.preventDefault()
       ACT.review(map[k])

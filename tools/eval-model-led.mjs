@@ -23,7 +23,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { runModelLedTurn } from '../libs/domain/src/model-led.mjs'
+import { findBannedWords, runModelLedTurn } from '../libs/domain/src/model-led.mjs'
 import { ConnectorRegistry, defineTool, defineConnector } from '../libs/infrastructure/connectors/contracts.mjs'
 import { createEvalProvider, evalProviderId, fixturesPathFor } from './eval-provider.mjs'
 
@@ -144,6 +144,10 @@ for (const c of CASES) {
   if ((c.expect.proposals || []).length === 0 && executed.some((e) => ['create_spec', 'update_spec', 'record_design_note'].includes(e.name))) {
     problems.push('a write tool executed in the loop')
   }
+  // Plain language: no banned word ("catch-up", "triage", "last required
+  // reviewer", "write-scoped key", "ratify") in any reply — live or fixture.
+  const banned = findBannedWords(out.reply || '')
+  if (banned.length) problems.push(`reply says banned word(s): ${banned.join(', ')}`)
   const ok = problems.length === 0
   if (ok) passed++
   results.push({ id: c.id, ok, problems, toolsRan, proposals, refused, iterations: out.iterations })
@@ -152,5 +156,15 @@ for (const c of CASES) {
 if (RECORD) fs.writeFileSync(FIXTURES_PATH, JSON.stringify(fixtures, null, 2) + '\n')
 const mode = LIVE ? (RECORD ? 'live (fixtures refreshed)' : 'live') : 'recorded fixtures'
 for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'} [${r.id}] tools=${(r.toolsRan || []).join(',') || '-'} proposals=${(r.proposals || []).join(',') || '-'}${r.ok ? '' : ` · ${r.problems.join('; ')}`}`)
-console.log(`\nModel-led eval (${mode}): ${passed}/${CASES.length} cases passed`)
-process.exit(passed === CASES.length ? 0 : 1)
+// Also sweep every recorded reply in the fixture file (not just the cases run):
+// no fixture reply may contain a banned word.
+const fixtureBanned = []
+for (const [id, rounds] of Object.entries(fixtures)) {
+  for (const round of Array.isArray(rounds) ? rounds : []) {
+    const hits = findBannedWords(round?.content || '')
+    if (hits.length) fixtureBanned.push(`${id}: ${hits.join(', ')}`)
+  }
+}
+if (fixtureBanned.length) console.log(`Banned words in recorded replies: ${fixtureBanned.join('; ')}`)
+console.log(`\nModel-led eval (${mode}): ${passed}/${CASES.length} cases passed${fixtureBanned.length ? ' · plain-language check FAILED' : ' · plain language clean'}`)
+process.exit(passed === CASES.length && !fixtureBanned.length ? 0 : 1)

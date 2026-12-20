@@ -25,6 +25,7 @@ import * as nav from './skills/navigation.mjs'
 import * as work from './skills/my-work.mjs'
 import * as review from './skills/review.mjs'
 import * as walkthrough from './walkthrough.mjs'
+import { draftPlan, draftSpec, parseFeatureRequest, reviseSpecDraft } from './feature-draft.mjs'
 
 function focusMatchesQuery(focus, query) {
   const q = String(query || '').trim().toLowerCase()
@@ -272,6 +273,17 @@ export class Orchestrator {
     const foremanBefore = ctx.foremanOffer ? { ...ctx.foremanOffer } : null
     ctx.history.push({ role: 'user', text: utterance, modality: turnModality, ...(turnActionId ? { actionId: turnActionId } : {}), at: new Date().toISOString() })
     const deterministic = parseIntent(utterance, ctx)
+    // Build a feature asked "what should people be able to do?": the next plain
+    // sentence is the feature idea and goes straight to the DRAFT spec card.
+    if (ctx.awaitingFeatureTopic && deterministic.intent === 'unknown') {
+      deterministic.intent = 'start_ritual'
+      deterministic.args = { query: 'plan a feature', start: true, topic: String(utterance || '').trim() }
+    }
+    // An open DRAFT card waiting for "Edit": the next plain sentence edits it.
+    if (ctx.awaitingDraftEdit && deterministic.intent === 'unknown') {
+      deterministic.intent = 'edit_draft'
+      deterministic.args = { instruction: String(utterance || '').trim() }
+    }
     let intent = deterministic
     // A "yes" answered a pending offer: the router already resolved it to the
     // offered intent + args, and the offer is consumed.
@@ -287,13 +299,13 @@ export class Orchestrator {
     // read-back can never be confirmed by an unrelated "yes" later. Done
     // before the model-led check so an unrelated sentence after a read-back
     // still reaches the model instead of falling through to "unknown".
-    if (ctx.pendingConfirmation && intent.intent !== 'confirm' && intent.intent !== 'cancel') {
+    if (ctx.pendingConfirmation && intent.intent !== 'confirm' && intent.intent !== 'cancel' && intent.intent !== 'edit_draft') {
       clearPending(ctx)
     }
     if (ctx.awaitingNote && intent.intent !== 'provide_note' && intent.intent !== 'cancel') {
       ctx.awaitingNote = null
     }
-    const MODEL_LED_DELEGATED = new Set(['confirm', 'cancel', 'affirm', 'decline', 'decline_offer', 'foreman_snooze', 'decide', 'propose_decision', 'defer_item', 'provide_note', 'reset', 'help', 'greeting', 'repeat', 'empty', 'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual', 'walkthrough_next', 'walkthrough_resume', 'walkthrough_skip', 'remember_fact', 'forget_fact', 'save_ritual', 'improve_ritual', 'search_past_sessions'])
+    const MODEL_LED_DELEGATED = new Set(['confirm', 'cancel', 'edit_draft', 'affirm', 'decline', 'decline_offer', 'foreman_snooze', 'decide', 'propose_decision', 'defer_item', 'provide_note', 'reset', 'help', 'greeting', 'repeat', 'empty', 'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual', 'walkthrough_next', 'walkthrough_resume', 'walkthrough_skip', 'remember_fact', 'forget_fact', 'save_ritual', 'improve_ritual', 'search_past_sessions'])
     const modelLedEligible =
       this.tier === 'model-led' &&
       Boolean(this.connectors) &&
@@ -385,12 +397,14 @@ export class Orchestrator {
       repeatKey = turnKey(intent)
       inferenceTrace = {
         model: modelLedTurn.model || this.inference?.model || null,
+        provider: modelLedTurn.provider || this.inference?.id || null,
         tier: 'model-led',
         route: false,
         respond: false,
         used: true,
         ...(modelLedTurn.ack ? { ack: modelLedTurn.ack } : {}),
         ...(modelLedTurn.error ? { error: modelLedTurn.error } : {}),
+        ...(modelLedTurn.usage ? { usage: modelLedTurn.usage, costUsd: modelLedTurn.usage.costUsd ?? null } : {}),
       }
     } else if (repeated) {
       out = { speech: "That's the same as what I just read out." }
@@ -522,6 +536,7 @@ export class Orchestrator {
     // ("Next: <headline>. Go on?") or closes the sitting.
     let walkOffer = null
     let walkClosed = false
+    let walkResumeChip = false
     {
       const walk = ctx.ritual?.walk
       if (walk && !repeated) {
@@ -541,23 +556,29 @@ export class Orchestrator {
           }
           if (res.offer) walkOffer = res.offer
         } else if (!ctx.pendingConfirmation && !out.pending && !ctx.awaitingNote) {
-          if (walk.phase === 'brief' && intent.intent !== 'walkthrough_next') {
-            const first = walk.agenda?.[0]
-            if (first) walkOffer = { intent: 'walkthrough_next', args: {}, say: 'start', question: `Start with "${first.title}"?` }
-          } else if (walk.phase === 'between' && intent.intent !== 'walkthrough_next') {
-            const next = walk.agenda?.[walk.cursor]
-            if (next) walkOffer = { intent: 'walkthrough_next', args: {}, say: 'go on', question: `Next: ${next.headline} Go on?` }
+          // The pass's own question ("Start with …?", "Next: … Go on?") is only
+          // appended to a reply about the pass itself. A reply about something
+          // else offers resuming as a chip only — never a spoken question.
+          const walkTurn = ['start_ritual', 'walkthrough_next', 'walkthrough_resume', 'walkthrough_skip', 'confirm', 'cancel', 'ritual_status'].includes(intent.intent) || Boolean(out.walkSkip)
+          if (walk.phase === 'brief') {
+            if (walkTurn) {
+              const first = walk.agenda?.[0]
+              if (first) walkOffer = { intent: 'walkthrough_next', args: {}, say: 'start', question: `Start with "${first.title}"?` }
+            } else if (walk.agenda?.length) walkResumeChip = true
+          } else if (walk.phase === 'between') {
+            if (walkTurn) {
+              const next = walk.agenda?.[walk.cursor]
+              if (next) walkOffer = { intent: 'walkthrough_next', args: {}, say: 'go on', question: `Next: ${next.headline} Go on?` }
+            } else walkResumeChip = true
           } else if (walk.phase === 'item' && intent.intent === 'model_led') {
-            // An off-agenda question mid-item: offer to return to the current item.
-            // Off-agenda tools (workload, queue, products, search, notifications) mean
-            // the question left the item, even if the model also peeked at its comments.
+            // An off-agenda question mid-item: offer to return to the current item
+            // as a chip only. Off-agenda tools (workload, queue, products, search,
+            // notifications) mean the question left the item, even if the model
+            // also peeked at its comments.
             const used = toolCalls.filter((t) => t.ok).map((t) => t.name)
             const offAgenda = used.some((n) => ['get_my_work', 'get_review_queue', 'list_products', 'get_product', 'get_asset', 'search', 'list_notifications'].includes(n))
             const onItem = used.some((n) => ['diff_spec', 'get_spec', 'get_spec_outline', 'get_spec_section', 'get_code_plan', 'list_comments', 'get_review'].includes(n))
-            if (offAgenda || !onItem) {
-              const item = walk.agenda?.[walk.cursor]
-              if (item) walkOffer = { intent: 'walkthrough_resume', args: {}, say: 'back to it', question: `Back to ${item.title}?` }
-            }
+            if (offAgenda || !onItem) walkResumeChip = true
           }
         }
       }
@@ -583,6 +604,11 @@ export class Orchestrator {
     // Two forms: user-voice suggestions for the panel, assistant-voice offers
     // for the closing question. Only the offer goes to the reply model.
     const suggestions = suggestionsFor(intent.intent, ctx, out)
+    // A reply about something else mid-pass offers "Back to it" as a chip only.
+    if (walkResumeChip && !suggestions.includes('Back to it')) {
+      suggestions.unshift('Back to it')
+      if (suggestions.length > 4) suggestions.length = 4
+    }
     const baseOffers = walkClosed || NO_OFFER_INTENTS.has(intent.intent) ? [] : offersFor(intent.intent, ctx, out)
     // --- Learning loop: offer to save a ritual after any factory loop that went
     // well — a completed built-in or learned ritual (plan a feature, hand off
@@ -698,6 +724,45 @@ export class Orchestrator {
   }
 
   /**
+   * The per-segment dynamic context handed to the model-led tier: the active
+   * ritual and item in focus (so "tell me more" after the opening brief knows
+   * what was just shown), what writes are available, and facts in force.
+   * Never the fixed stable block, so prompt caching still holds.
+   */
+  #modelDynamicContext({ walk = null, item = null, tools = [] } = {}) {
+    const ctx = this.ctx
+    const parts = []
+    if (item) parts.push(walkthrough.walkthroughModelContext(walk, ctx))
+    else if (walk) parts.push(walkthrough.walkthroughBriefModelContext(walk, ctx.ritual))
+    else if (ctx.ritual && !ctx.ritual.completed) {
+      const step = ctx.ritual.steps?.[ctx.ritual.stepIndex]
+      parts.push(`ACTIVE RITUAL — "${ctx.ritual.title}", step ${ctx.ritual.stepIndex + 1} of ${ctx.ritual.steps?.length || 1}: ${step?.title || ''}. ${step?.prompt || ''}`.trim())
+    }
+    const paused = ctx.pausedWalk?.walk
+    if (paused && paused.phase !== 'closed' && !ctx.pausedWalk.completed) {
+      const total = (paused.agenda || []).length
+      const cursor = Math.min(Number(paused.cursor) || 0, Math.max(total - 1, 0))
+      parts.push(`A review pass is paused at item ${cursor + 1} of ${Math.max(total, 1)} ("${paused.agenda?.[cursor]?.title || 'the current item'}"). If the user wants to go back, the application resumes it on "Resume review pass".`)
+    }
+    const focus = ctx.focusReview
+    if (focus && !item) {
+      parts.push(`Item in focus: "${focus.title}" — ${focus.subjectType === 'spec' ? 'spec' : 'code plan'}, version ${focus.version ?? '?'}${focus.productName ? `, ${focus.productName}` : ''}${focus.canDecide || focus.canRatify ? '' : ' (the user can comment on it but not approve it)'}.`)
+    }
+    // Writes: the model must never call a write-capable key read-only.
+    const writeTools = tools.filter((t) => t.mode === 'write')
+    const registryWrites = writeTools.some((t) => ['write-spec', 'write-plan', 'write-task', 'write-design-note', 'write-work-item'].includes(t.capability))
+    if (registryWrites) {
+      parts.push(
+        'WRITES — the user\'s CodePlans key can write. You may propose create_spec, update_spec, create_code_plan, create_task and record_design_note whenever the user asks. Every write goes through the confirmed-write path: you call the write tool, the application reads the proposal back and the user says an explicit yes before anything is written. Never tell the user their key is read-only or that you cannot save anything.',
+      )
+    } else if (writeTools.length) {
+      parts.push('WRITES — the user\'s key can record review decisions and comments after their explicit yes, through the confirmed-write path (you propose, the application reads it back and asks for a yes). Never tell the user their key is read-only.')
+    }
+    parts.push(this.#memoryContextText())
+    return parts.filter(Boolean).join('\n\n')
+  }
+
+  /**
    * Model-led tier turn: tool-calling loop over the curated connector toolsets.
    * Read tools run freely; write tools become proposals behind the same
    * read-back and explicit-yes gate as the routed tier. Returns the turn's
@@ -730,11 +795,11 @@ export class Orchestrator {
     const userTurnsInSegment = segment ? ctx.history.slice(segment.startIndex, currentUserIndex).filter((h) => h.role === 'user').length : Infinity
     if (!segment || segment.key !== segmentKey || (segmentKey === 'free' && userTurnsInSegment >= FREE_SEGMENT_TURNS)) {
       // A new conversation. The system prompt is fixed for the whole segment:
-      // the fixed prompt is cacheable (stable) and the walkthrough's per-item
-      // context (dynamic) is computed once, when the item opens.
+      // the fixed prompt is cacheable (stable) and the context (dynamic) is
+      // computed once, when the segment starts.
       // Facts in force are computed once here, at segment start, in the dynamic
       // part (never the fixed stable block) so prompt caching still holds.
-      const dynamic = [item ? walkthrough.walkthroughModelContext(walk, ctx) : '', this.#memoryContextText()].filter(Boolean).join('\n\n')
+      const dynamic = this.#modelDynamicContext({ walk, item, tools })
       segment = {
         key: segmentKey,
         startIndex: currentUserIndex,
@@ -818,6 +883,9 @@ export class Orchestrator {
             ack,
             error,
             exchange: result.exchange || [],
+            model: result.model || null,
+            provider: result.provider || this.inference?.id || null,
+            usage: result.usage || null,
           }
         }
         ctx.pendingConfirmation = staged.pending
@@ -836,6 +904,10 @@ export class Orchestrator {
           out: { speech: refused, detail: refused, card: null, pending: false, extraActions },
           ack,
           error,
+          exchange: result.exchange || [],
+          model: result.model || null,
+          provider: result.provider || this.inference?.id || null,
+          usage: result.usage || null,
         }
       }
       const shaped = prepared.proposal
@@ -860,7 +932,7 @@ export class Orchestrator {
       pending,
       extraActions,
     }
-    return { out, ack, error, exchange: result.exchange || [], model: result.model || null }
+    return { out, ack, error, exchange: result.exchange || [], model: result.model || null, provider: result.provider || this.inference?.id || null, usage: result.usage || null }
   }
 
   /** Confirm a model-led write proposal: execute it now (and only now). */
@@ -890,7 +962,12 @@ export class Orchestrator {
         /* noting a hand-off must never break the confirmed action */
       }
     }
-    const done = `Done. ${pending.readback}`
+    const doneReadback = String(pending.readback || '')
+      .replace(/^Confirm:\s*/i, '')
+      .replace(/\s*Say yes to confirm.*$/i, '')
+      .replace(/\.?$/, '.')
+      .replace(/^./, (c) => c.toUpperCase())
+    const done = `Done. ${doneReadback}`
     // Hand-offs and design notes get their own decision kinds so the record
     // (and past-session search) says what the builder actually decided.
     const decisionKind = proposal.tool === 'start_session' ? 'harness_handoff' : proposal.tool === 'record_design_note' ? 'design_note' : 'registry_write'
@@ -918,7 +995,7 @@ export class Orchestrator {
       case 'walkthrough_next':
         return this.#walkthroughNext(deps, args)
       case 'walkthrough_resume':
-        return this.#walkthroughResume()
+        return this.#walkthroughResume(deps)
       case 'walkthrough_skip':
         return this.#walkthroughSkip()
       case 'help':
@@ -941,10 +1018,14 @@ export class Orchestrator {
         return { speech: 'Started a fresh session. Nothing is active — say "what\'s on my plate" or "switch to" a product.' }
       case 'confirm':
         if (ctx.pendingConfirmation?.kind === 'write_proposal') return this.#confirmWriteProposal(deps)
+        if (ctx.pendingConfirmation?.kind === 'feature_spec') return this.#confirmFeatureSpec(deps)
+        if (ctx.pendingConfirmation?.kind === 'feature_plan') return this.#confirmFeaturePlan(deps)
         if (ctx.pendingConfirmation?.kind === 'memory_write') return this.#confirmMemoryWrite()
         if (ctx.pendingConfirmation?.kind === 'memory_forget') return this.#confirmMemoryForget()
         if (ctx.pendingConfirmation?.kind === 'ritual_write') return this.#confirmRitualWrite()
         return review.confirmPending(ctx, deps)
+      case 'edit_draft':
+        return this.#editDraft(args)
       case 'remember_fact':
         return this.#proposeMemory(args)
       case 'forget_fact':
@@ -955,8 +1036,16 @@ export class Orchestrator {
         return this.#proposeSaveRitual()
       case 'improve_ritual':
         return this.#proposeImproveRitual(args)
-      case 'cancel':
-        return review.cancelPending(ctx)
+      case 'cancel': {
+        const wasDraft = ctx.pendingConfirmation && ['feature_spec', 'feature_plan'].includes(ctx.pendingConfirmation.kind)
+        const out = review.cancelPending(ctx)
+        ctx.awaitingDraftEdit = null
+        if (wasDraft && ctx.ritual?.id === 'plan-a-feature') {
+          ctx.ritual = null
+          return { speech: 'Cancelled. Nothing was recorded. The draft is gone — say "plan a feature" to start again.' }
+        }
+        return out
+      }
       case 'decline_offer':
         return { speech: 'Okay, I will leave it.' }
       case 'foreman_snooze': {
@@ -968,7 +1057,9 @@ export class Orchestrator {
         return { speech: `Okay, I'll remind you about that in ${label}.` }
       }
       case 'affirm':
-        return { speech: "I don't have anything pending to say yes to." }
+        // A "yes" always answers the most recent proposal on screen; with none
+        // pending, ask what it refers to rather than guessing.
+        return { speech: "Yes to what? There's nothing waiting for your confirmation right now." }
       case 'decline':
         return { speech: "There's nothing pending to say no to." }
       case 'switch_lens': {
@@ -1095,6 +1186,17 @@ export class Orchestrator {
     if (!ritual) {
       return { speech: `I don't have a ritual matching that. Available rituals: ${this.rituals.map((r) => r.title).join(', ')}.` }
     }
+    // A new task (plan a feature, hand off, record a note, any ritual start)
+    // pauses a running review pass: keep its ritual, cursor and outcomes so
+    // "Resume review pass" returns to the same item.
+    const prior = ctx.ritual
+    if (prior?.walk && !prior.completed && prior.walk.phase !== 'closed' && ritual.id !== 'queue-walkthrough') {
+      ctx.pausedWalk = prior
+      ctx.focusReview = null
+      ctx.modelSegment = null
+    }
+    ctx.awaitingFeatureTopic = false
+    ctx.awaitingDraftEdit = null
     ctx.ritual = {
       id: ritual.id,
       title: ritual.title,
@@ -1109,6 +1211,12 @@ export class Orchestrator {
     if (ritual.id === 'queue-walkthrough') {
       // The engine owns the sitting: agenda, cursor, outcomes, checkedAt.
       ctx.ritual.walk = { phase: 'brief', agenda: [], cursor: 0, outcomes: [], checkedAt: null, lastCheckedAt: ctx.walkthroughCheckedAt || null, currentBrief: null }
+    }
+    // Build a feature: a plan request with the idea goes straight to the DRAFT
+    // spec card (goal, in scope, out of scope, done when), then the DRAFT plan,
+    // then the hand-off — never "permission to draft".
+    if (ritual.id === 'plan-a-feature') {
+      return this.#startFeature(deps, args)
     }
     // The first step executes straight away — a ritual opens with real work.
     let auto = await this.#runRitualActions(deps)
@@ -1306,9 +1414,296 @@ export class Orchestrator {
         return this.#walkthroughOpenItem(deps)
       case 'walkthrough_close':
         return this.#walkthroughCloseAction()
+      case 'feature_spec_draft':
+        return this.#stageFeatureSpecDraft()
+      case 'feature_plan_draft':
+        return this.#stageFeaturePlanDraft()
       default:
         return { speech: '', completeStep: false, card: null }
     }
+  }
+
+  // ---------- Build a feature: DRAFT spec → DRAFT plan → hand off ----------
+  // The draft is the read-back: nothing is written until the user says yes to
+  // the card on screen. Edit changes the draft; Not now writes nothing.
+
+  async #resolveFeatureProduct(deps, productName) {
+    const ctx = this.ctx
+    let products = []
+    try {
+      const res = await deps.callTool('list_products', {})
+      products = Array.isArray(res) ? res : res?.items || res?.products || []
+    } catch {
+      products = []
+    }
+    const wanted = String(productName || '').toLowerCase().trim()
+    let match = null
+    if (wanted) {
+      match =
+        products.find((p) => String(p.name || '').toLowerCase() === wanted || String(p.slug || '').toLowerCase() === wanted) ||
+        products.find((p) => {
+          const n = String(p.name || '').toLowerCase()
+          return n && (n.includes(wanted) || wanted.includes(n))
+        }) ||
+        null
+    }
+    if (!match && ctx.activeProduct?.id) match = products.find((p) => p.id === ctx.activeProduct.id) || ctx.activeProduct
+    if (!match) match = products[0] || null
+    return match ? { id: match.id, name: match.name, slug: match.slug || null } : null
+  }
+
+  async #startFeature(deps, args = {}) {
+    const ctx = this.ctx
+    const raw = String(args.topic || '').trim()
+    if (!raw) {
+      ctx.awaitingFeatureTopic = true
+      return {
+        speech: 'Build a feature. What should people be able to do? One sentence is enough — I will turn it into a spec and a plan for your yes.',
+        detail: `Ritual: ${ctx.ritual.title}`,
+        card: this.#ritualCard(ctx.ritual),
+      }
+    }
+    const parsed = parseFeatureRequest(raw)
+    const product = await this.#resolveFeatureProduct(deps, parsed.productName)
+    ctx.ritual.feature = { ...parsed, product }
+    ctx.ritual.steps[0].status = 'done'
+    ctx.ritual.stepIndex = 1
+    const auto = await this.#runRitualActions(deps)
+    const paused = ctx.pausedWalk?.walk && ctx.pausedWalk.walk.phase !== 'closed' && !ctx.pausedWalk.completed
+    let lead = ''
+    if (paused) {
+      const total = (ctx.pausedWalk.walk.agenda || []).length
+      const cursor = Math.min(Number(ctx.pausedWalk.walk.cursor) || 0, Math.max(total - 1, 0))
+      lead = `Review pass paused at item ${cursor + 1} of ${Math.max(total, 1)}. `
+    }
+    return {
+      speech: `${lead}${auto.speech}`.trim(),
+      detail: `${lead}Ritual: ${ctx.ritual.title}\n${auto.detail || ''}`.trim(),
+      card: auto.card || this.#ritualCard(ctx.ritual),
+      pending: Boolean(ctx.pendingConfirmation),
+    }
+  }
+
+  #stageFeatureSpecDraft() {
+    const ctx = this.ctx
+    const r = ctx.ritual
+    const f = r?.feature
+    if (!f) return { speech: 'Tell me what the feature should do first.', completeStep: false, card: this.#ritualCard(r) }
+    const draft = f.specDraft || (f.specDraft = draftSpec({ title: f.title, feature: f.feature, productName: f.product?.name || f.productName || null }))
+    const where = f.product ? ` in ${f.product.name}` : ''
+    const readback = `Confirm: create the spec "${draft.title}" (version 1, draft)${where}. Goal: ${draft.goal} In scope: ${draft.inScope.join('; ')}. Out of scope: ${draft.outOfScope.join('; ')}. Done when: ${draft.doneWhen.join('; ')}. This writes it through your API key and will be shown as agent-recorded. Say yes to confirm, edit to change it, or not now to cancel.`
+    ctx.pendingConfirmation = {
+      kind: 'feature_spec',
+      title: `Spec: ${draft.title}`,
+      readback,
+      draft,
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 120_000,
+    }
+    return {
+      speech: readback,
+      detail: readback,
+      pending: true,
+      completeStep: false,
+      card: {
+        type: 'confirm',
+        kindLabel: 'Draft · not saved anywhere yet',
+        title: `Spec: ${draft.title}`,
+        meta: `New spec · ${f.product?.name || 'no product'}`,
+        decision: 'write',
+        draft: 'spec',
+        version: 1,
+        items: [
+          { label: 'Goal', value: draft.goal },
+          { label: 'In scope', value: draft.inScope.join('; ') },
+          { label: 'Out of scope', value: draft.outOfScope.join('; ') },
+          { label: 'Done when', value: draft.doneWhen.join('; ') },
+        ],
+        actions: ['Yes', 'Edit', 'Not now'],
+        body: readback,
+      },
+    }
+  }
+
+  #stageFeaturePlanDraft() {
+    const ctx = this.ctx
+    const r = ctx.ritual ?? ctx.ritual
+    const f = r?.feature
+    if (!f) return { speech: 'There is no feature to plan yet.', completeStep: false, card: this.#ritualCard(r) }
+    const plan = f.planDraft || (f.planDraft = draftPlan({ title: f.title, feature: f.feature, productName: f.product?.name || null }))
+    const where = f.product ? ` in ${f.product.name}` : ''
+    const taskList = plan.tasks.map((t, i) => `${i + 1}. ${t.title}`).join('; ')
+    const readback = `Confirm: create the code plan "${plan.title}"${where} with ${plan.tasks.length} task${plan.tasks.length === 1 ? '' : 's'}: ${taskList}. It targets the spec "${f.spec?.title || plan.title}". This writes it through your API key and will be shown as agent-recorded. Say yes to confirm, edit to change it, or not now to cancel.`
+    ctx.pendingConfirmation = {
+      kind: 'feature_plan',
+      title: `Code plan: ${plan.title}`,
+      readback,
+      draft: plan,
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 120_000,
+    }
+    return {
+      speech: readback,
+      detail: readback,
+      pending: true,
+      completeStep: false,
+      card: {
+        type: 'confirm',
+        kindLabel: 'Draft · not saved anywhere yet',
+        title: `Code plan: ${plan.title}`,
+        meta: `New code plan · ${f.product?.name || 'no product'} · ${plan.tasks.length} task${plan.tasks.length === 1 ? '' : 's'}`,
+        decision: 'write',
+        draft: 'plan',
+        items: [
+          { label: 'Spec', value: f.spec ? `${f.spec.title} · v${f.spec.version}` : plan.title },
+          { label: 'What it does', value: plan.description },
+          ...plan.tasks.map((t, i) => ({ label: `Task ${i + 1}`, value: t.title })),
+        ],
+        actions: ['Yes', 'Edit', 'Not now'],
+        body: readback,
+      },
+    }
+  }
+
+  async #confirmFeatureSpec(deps) {
+    const ctx = this.ctx
+    const pending = ctx.pendingConfirmation
+    ctx.pendingConfirmation = null
+    if (!pending || pendingIsExpired(pending)) return { speech: 'That confirmation expired. Say "plan a feature" again and I will draft it.' }
+    const r = ctx.ritual
+    const f = r?.feature
+    const draft = pending.draft || f?.specDraft
+    const product = f?.product
+    if (!draft) return { speech: 'There is no draft to create.' }
+    if (!product?.id) return { speech: `I couldn't find a product to create "${draft.title}" in. Connect CodePlans or pick a product first.` }
+    let created
+    try {
+      created = await deps.callTool('create_spec', { productId: product.id, title: draft.title, body: draft.body, specType: draft.specType || 'feature' })
+    } catch (err) {
+      return { speech: `Sorry, I couldn't create the spec: ${err?.message || err}` }
+    }
+    f.spec = { id: created?.id || created?.spec?.id || null, title: draft.title, version: created?.version || created?.spec?.version || 1 }
+    if (r) {
+      r.steps[0].status = 'done'
+      r.steps[1].status = 'done'
+      r.stepIndex = 2
+      const step = r.steps[2]
+      if (step) step.autoRan = false
+    }
+    const next = await this.#runRitualActions(deps)
+    const done = `Done. Created the spec "${draft.title}" (version ${f.spec.version}, draft) in ${product.name}.`
+    return { speech: `${done} ${next.speech}`.trim(), detail: done, card: next.card || this.#ritualCard(r), pending: Boolean(ctx.pendingConfirmation) }
+  }
+
+  async #confirmFeaturePlan(deps) {
+    const ctx = this.ctx
+    const pending = ctx.pendingConfirmation
+    ctx.pendingConfirmation = null
+    if (!pending || pendingIsExpired(pending)) return { speech: 'That confirmation expired. Say "plan a feature" again and I will draft it.' }
+    const r = ctx.ritual
+    const f = r?.feature
+    const plan = pending.draft || f?.planDraft
+    const product = f?.product
+    if (!plan || !product?.id) return { speech: 'There is no plan draft to create.' }
+    let created
+    try {
+      created = await deps.callTool('create_code_plan', { productId: product.id, title: plan.title, type: plan.type || 'feature', description: plan.description })
+    } catch (err) {
+      return { speech: `Sorry, I couldn't create the code plan: ${err?.message || err}` }
+    }
+    const planId = created?.id || created?.codePlan?.id || created?.plan?.id || null
+    let made = 0
+    const failed = []
+    if (planId) {
+      for (const t of plan.tasks) {
+        try {
+          await deps.callTool('create_task', { codePlanId: planId, title: t.title, ...(t.priority ? { priority: t.priority } : {}) })
+          made++
+        } catch (err) {
+          failed.push(t.title)
+        }
+      }
+    }
+    f.plan = { id: planId, title: plan.title, tasks: made }
+    if (r) {
+      r.steps[0].status = 'done'
+      r.steps[1].status = 'done'
+      r.steps[2].status = 'done'
+      r.stepIndex = r.steps.length
+      r.completed = true
+    }
+    const harness = this.connectors?.resolve('harness', { projectId: ctx.projectId || null })
+    const canHandOff = Boolean(harness && typeof harness.hasCapability === 'function' && harness.hasCapability('hand-off'))
+    const done = `Done. Created the code plan "${plan.title}" in ${product.name}${made ? ` with ${made} task${made === 1 ? '' : 's'}` : ''}${failed.length ? ` (${failed.length} task${failed.length === 1 ? '' : 's'} failed to add)` : ''}.`
+    if (!canHandOff) return { speech: done, detail: done, card: null, pending: false }
+    // Then the hand-off draft, as in the feature loop: spec → plan → hand off.
+    const staged = this.#stageFeatureHandoff(f)
+    return { speech: `${done} ${staged.speech}`.trim(), detail: done, card: staged.card, pending: true }
+  }
+
+  #stageFeatureHandoff(f) {
+    const ctx = this.ctx
+    const plan = f.planDraft || { title: f.title, tasks: [] }
+    const taskCount = f.plan?.tasks ?? (plan.tasks || []).length
+    const specTitle = f.spec?.title || plan.title
+    const proposal = {
+      tool: 'start_session',
+      args: { prompt: `Work on: ${plan.title}. Read the spec "${specTitle}" and the plan, make the change, and tell me what you changed.`, allowedTools: ['Read', 'Edit'] },
+      title: `Hand off: ${plan.title}`,
+    }
+    const readback = `Confirm: hand off "${plan.title}" to Claude Code — start a coding session with the spec "${specTitle}" and the ${taskCount}-task plan as its brief. Say yes to confirm, or no to cancel.`
+    ctx.pendingConfirmation = {
+      kind: 'write_proposal',
+      proposal,
+      title: `Hand off: ${plan.title}`,
+      readback,
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 120_000,
+    }
+    return {
+      speech: readback,
+      card: {
+        type: 'confirm',
+        kindLabel: 'Draft · not saved anywhere yet',
+        title: `Hand off: ${plan.title}`,
+        meta: 'Hand-off · Claude Code',
+        decision: 'write',
+        draft: 'handoff',
+        items: [
+          { label: 'Spec', value: `${specTitle} · v${f.spec?.version || 1}` },
+          { label: 'Code plan', value: `${plan.title} · ${taskCount} task${taskCount === 1 ? '' : 's'}` },
+          { label: 'Coding session', value: 'Claude Code · starts on yes' },
+        ],
+        actions: ['Yes', 'Not now'],
+        body: readback,
+      },
+    }
+  }
+
+  #editDraft(args = {}) {
+    const ctx = this.ctx
+    const pending = ctx.pendingConfirmation
+    if (!pending || !['feature_spec', 'feature_plan'].includes(pending.kind)) {
+      ctx.awaitingDraftEdit = null
+      return { speech: "There's no draft open to edit right now." }
+    }
+    const instruction = String(args.instruction || '').trim()
+    if (!instruction) {
+      ctx.awaitingDraftEdit = pending.kind
+      return { speech: 'Tell me what to change — for example "add a date range filter".', card: null }
+    }
+    ctx.awaitingDraftEdit = null
+    ctx.pendingConfirmation = null
+    const f = ctx.ritual?.feature
+    if (!f) return { speech: 'The draft is no longer open.' }
+    if (pending.kind === 'feature_spec') {
+      f.specDraft = reviseSpecDraft(pending.draft || f.specDraft, instruction)
+      return this.#stageFeatureSpecDraft()
+    }
+    const plan = pending.draft || f.planDraft
+    const title = instruction.replace(/^add\s+(?:a\s+|an\s+)?/i, '').replace(/^./, (c) => c.toUpperCase())
+    f.planDraft = { ...plan, tasks: [...(plan.tasks || []), { title, priority: 'medium' }] }
+    return this.#stageFeaturePlanDraft()
   }
 
   // ---------- queue walkthrough ----------
@@ -1367,8 +1762,9 @@ export class Orchestrator {
         rank: i + 1,
         title: r.title,
         section: r.section,
-        sectionLabel: walkthrough.sectionLabel(r.section),
-        meta: `${r.productName || ''}${r.canDecide || r.canRatify ? '' : ' · no decision'}`,
+        sectionLabel: walkthrough.cardSectionLabelFor(r),
+        canDecide: Boolean(r.canDecide || r.canRatify),
+        meta: `${r.productName || ''}${r.canDecide || r.canRatify ? '' : ' · you can comment, not approve'}`,
         why: r.line || r.headline,
         line: r.line || r.headline,
       })),
@@ -1462,7 +1858,8 @@ export class Orchestrator {
     if (!r || !walk) return { speech: 'No queue walkthrough is running. Say "start the queue walkthrough" to begin one.' }
     if (walk.phase === 'item') {
       const item = walk.agenda?.[walk.cursor]
-      return { speech: item ? `You're on "${item.title}". Approve it, request changes, comment, defer, or skip.` : 'There are no items left.', card: this.#ritualCard(r) }
+      const actions = item && !walkthrough.itemCanDecide(item) ? 'You can comment on it, defer it, or skip it — you can comment but not approve it.' : 'Approve it, request changes, comment, defer, or skip.'
+      return { speech: item ? `You're on "${item.title}". ${actions}` : 'There are no items left.', card: this.#ritualCard(r) }
     }
     if (walk.phase === 'closed' || r.completed) {
       return { speech: 'The walkthrough is complete. Say "start the queue walkthrough" to begin another sitting.' }
@@ -1487,11 +1884,31 @@ export class Orchestrator {
     return { speech: auto.speech || `${itemStep?.title || 'Next item'}.`, detail: `${r.title} · item ${walk.cursor + 1}/${walk.agenda.length}`, card: auto.card || this.#ritualCard(r) }
   }
 
-  async #walkthroughResume() {
+  async #walkthroughResume(deps) {
     const ctx = this.ctx
     const r = ctx.ritual
     const walk = r?.walk
-    if (!r || !walk) return { speech: 'No queue walkthrough is running.' }
+    if (!r || !walk) {
+      // A review pass paused for another task: bring it back to the item it paused on.
+      const paused = ctx.pausedWalk
+      const pw = paused?.walk
+      if (!pw || pw.phase === 'closed' || paused.completed) return { speech: 'No review pass is paused.' }
+      ctx.ritual = paused
+      ctx.pausedWalk = null
+      ctx.modelSegment = null
+      ctx.awaitingFeatureTopic = false
+      ctx.awaitingDraftEdit = null
+      if (pw.phase === 'item') {
+        const res = await this.#walkthroughOpenItem(deps)
+        return { ...res, speech: `Review pass resumed. ${res.speech}` }
+      }
+      const next = pw.agenda?.[pw.cursor]
+      return {
+        speech: `Review pass resumed.${next ? ` Start with "${next.title}"?` : ''}`,
+        detail: `Review pass · item ${(Number(pw.cursor) || 0) + 1}/${(pw.agenda || []).length}`,
+        card: this.#ritualCard(paused),
+      }
+    }
     return { speech: walkthrough.composeResume(walk), card: this.#ritualCard(r) }
   }
 
@@ -1593,10 +2010,13 @@ export class Orchestrator {
 
   #stopRitual() {
     const ctx = this.ctx
+    ctx.awaitingFeatureTopic = false
+    ctx.awaitingDraftEdit = null
     if (!ctx.ritual) return { speech: 'No ritual is running.' }
     const title = ctx.ritual.title
     ctx.ritual = null
-    return { speech: `Stopped the ${title} ritual.` }
+    const paused = ctx.pausedWalk?.walk && ctx.pausedWalk.walk.phase !== 'closed' && !ctx.pausedWalk.completed
+    return { speech: `Stopped the ${title} ritual.${paused ? ' The review pass is still paused — say "Resume review pass" to go back.' : ''}` }
   }
 
   /**

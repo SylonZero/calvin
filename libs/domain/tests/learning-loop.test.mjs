@@ -490,38 +490,37 @@ test('save this as a ritual: offered when the Build a feature factory loop compl
   const learnedRituals = createLearnedRitualStore({ dir, now: clock() })
   const registry = fakeWriteRegistry()
   const connectors = new ConnectorRegistry({ connectors: [createCodePlansRegistryConnector({ client: registry, writeClient: registry })] })
-  const { o } = makeModelLed(
-    [
-      // Describe the feature: list products.
-      { content: '', toolCalls: [{ id: 't1', name: 'list_products', args: {} }], stopReason: 'tool_use' },
-      { content: 'Tally is the product we can plan in.', toolCalls: [], stopReason: 'end_turn' },
-      // Draft the spec: a write proposal, confirmed by the user below.
-      { content: '', toolCalls: [{ id: 't2', name: 'create_spec', args: { productId: 'prod-1', title: 'Dark mode', body: 'Add a dark mode toggle to settings.', specType: 'feature' } }], stopReason: 'tool_use' },
-      { content: 'I can draft that spec.', toolCalls: [], stopReason: 'end_turn' },
-      // Draft the code plan: a write proposal, confirmed by the user below.
-      { content: '', toolCalls: [{ id: 't3', name: 'create_code_plan', args: { productId: 'prod-1', title: 'Dark mode plan', type: 'feature' } }], stopReason: 'tool_use' },
-      { content: 'I can create that plan.', toolCalls: [], stopReason: 'end_turn' },
-    ],
-    { learnedRituals, connectors },
-  )
+  // The feature loop is deterministic now: the idea goes straight to a DRAFT
+  // spec card (goal, in scope, out of scope, done when), then the DRAFT code
+  // plan card; the draft itself is the read-back, and nothing is written before yes.
+  const { o } = makeModelLed([], { learnedRituals, connectors })
   const started = await o.handle('Start the Plan a feature ritual', { modality: 'text' })
   assert.equal(started.intent, 'start_ritual')
+  assert.match(started.spoken, /What should people be able to do\?/)
   assert.equal(started.offers.some((x) => x.intent === 'save_ritual'), false, 'the loop is not complete yet')
 
-  const describe = await o.handle('Add a dark mode toggle to the settings screen', { modality: 'text' })
-  assert.equal(o.ctx.ritual.steps[0].status, 'done')
-  assert.equal(describe.offers.some((x) => x.intent === 'save_ritual'), false)
-
-  const draft = await o.handle('Draft a spec for this feature', { modality: 'text' })
+  const draft = await o.handle('Add a dark mode toggle to the settings screen', { modality: 'text' })
+  assert.equal(draft.intent, 'start_ritual')
   assert.equal(draft.pending, true)
-  assert.equal(draft.card.title, 'draft a spec', 'the read-back card names the action, not the tool')
+  assert.equal(draft.card.draft, 'spec')
+  assert.match(draft.spoken, /^Confirm: create the spec "Add a dark mode toggle to the settings screen" \(version 1, draft\) in Tally\. Goal: Add a dark mode toggle to the settings screen\./)
+  assert.deepEqual(draft.card.items.map((i) => i.label), ['Goal', 'In scope', 'Out of scope', 'Done when'])
+  assert.deepEqual(draft.card.actions, ['Yes', 'Edit', 'Not now'])
+  assert.equal(registry.calls.some((c) => c.name === 'create_spec'), false, 'nothing written before yes')
+  assert.equal(o.ctx.ritual.steps[0].status, 'done')
+
   const confirmSpec = await o.handle('Yes', { modality: 'text' })
+  assert.equal(confirmSpec.intent, 'confirm')
   assert.equal(o.ctx.ritual.steps[1].status, 'done')
+  assert.equal(registry.calls.filter((c) => c.name === 'create_spec').length, 1, 'the spec is created with the write key on yes')
+  assert.equal(confirmSpec.pending, true)
+  assert.equal(confirmSpec.card.draft, 'plan')
+  assert.match(confirmSpec.spoken, /^Done\. Created the spec "Add a dark mode toggle to the settings screen" \(version 1, draft\) in Tally\. Confirm: create the code plan/)
   assert.equal(confirmSpec.offers.some((x) => x.intent === 'save_ritual'), false)
 
-  const plan = await o.handle('Create a code plan for this spec', { modality: 'text' })
-  assert.equal(plan.pending, true)
   const confirmPlan = await o.handle('Yes', { modality: 'text' })
+  assert.equal(registry.calls.filter((c) => c.name === 'create_code_plan').length, 1)
+  assert.equal(registry.calls.filter((c) => c.name === 'create_task').length, 4, 'the plan gets its four tasks')
   assert.equal(o.ctx.ritual.completed, true, 'the factory loop completed')
   assert.equal(confirmPlan.offers[0]?.intent, 'save_ritual')
   assert.equal(confirmPlan.offers[0]?.question, 'Save this as a ritual you can run again?')

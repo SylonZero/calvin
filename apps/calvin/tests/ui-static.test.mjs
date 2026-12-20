@@ -137,3 +137,42 @@ test('review item 9: first run keeps the in-conversation setup card (project ste
   assert.match(js, /data-act="setupConnect"/)
   assert.match(js, /data-act="setupProject"/)
 })
+
+test('round 2 fix 1: a paused review pass shows "Review pass paused · item N of M · Resume" in the header and left rail', () => {
+  const js = UI_FILES['libs/ui/public/factory.js']
+  assert.match(js, /const pausedWalk = \(\) => S\.state\?\.pausedWalkthrough \|\| null/)
+  // Header (stage): "Review pass paused · item 1 of 7 · Resume".
+  assert.match(js, /<span class="eyebrow">Review pass paused<\/span><b>item \$\{Number\(pw\.cursor\) \+ 1\} of \$\{Number\(pw\.total\) \|\| 1\}<\/b>/)
+  assert.match(js, /data-act="sugg" data-v="Resume review pass">Resume<\/button>/)
+  // Left rail (desk).
+  assert.match(js, /<span class="k">Review pass paused<\/span><span class="t">item \$\{Number\(pausedWalk\(\)\.cursor\) \+ 1\} of \$\{Number\(pausedWalk\(\)\.total\) \|\| 1\}<\/span><span class="s">Resume<\/span>/)
+  // Resuming is offered as a chip only.
+  assert.match(js, /if \(pausedWalk\(\) && !walkActive\(\)\) add\('Resume review pass'\)/)
+  // The DRAFT card renders its structured items (goal, in scope, out of scope, done when) and the card's own actions.
+  assert.match(js, /class="draft-items"/)
+  assert.match(js, /const actions = Array\.isArray\(card\.actions\) && card\.actions\.length \? card\.actions : \['Yes', 'Cancel'\]/)
+  assert.match(js, /actions\.map\(actionBtn\)\.join\(''\)/)
+})
+
+test('round 2 fix 2: Approve and Request changes are hidden when the user cannot decide the item', () => {
+  const js = UI_FILES['libs/ui/public/factory.js']
+  // Chips.
+  assert.match(js, /const canDecide = item \? item\.canDecide !== false : true/)
+  assert.match(js, /if \(!running && canDecide\) add\('Approve it'\)/)
+  // Keyboard: A and R only when the user can decide.
+  assert.match(js, /const map = canDecide \? \{ a: 'approve', r: 'changes', c: 'comment', d: 'defer', s: 'skip' \} : \{ c: 'comment', d: 'defer', s: 'skip' \}/)
+  // The card buttons and the notice.
+  assert.match(js, /You can comment on this one but not approve it\./)
+  assert.match(js, /const label = row\.sectionLabel \|\| \(canDecide \? 'Needs your decision' : 'Waiting on your comment'\)/)
+})
+
+test('round 2 fix 4: cost per reply names the model and the cost; the top chip shows the session total', () => {
+  const js = UI_FILES['libs/ui/public/factory.js']
+  assert.match(js, /costUsd: Number\.isFinite\(Number\(inf\?\.costUsd\)\) \? Number\(inf\.costUsd\) : null/)
+  assert.match(js, /const cost = t\.costUsd != null \? `\$\$\{Number\(t\.costUsd\)\.toFixed\(3\)\}` : t\.model \? 'free' : ''/)
+  assert.match(js, /const meta = t\.model \? `\$\{esc\(friendlyModel\(t\.model\)\)\}\$\{where \? ` · \$\{esc\(where\)\}` : ''\}\$\{cost \? ` · \$\{esc\(cost\)\}` : ''\}` : ''/)
+  assert.match(js, /const spent = sessionCost\(\)/)
+  assert.match(js, /const spentText = spent > 0 && spent < 0\.1 \? spent\.toFixed\(3\) : spent\.toFixed\(2\)/)
+  assert.match(js, /<span class="cost">\$\$\{spentText\}<\/span>/)
+  assert.match(js, /This session: \$\{turns\} repl\$\{turns === 1 \? 'y' : 'ies'\} · \$\$\{spentText\}/)
+})

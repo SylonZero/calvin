@@ -47,6 +47,9 @@ export function suggestionEntries(intent, ctx = {}, _out = {}) {
     return list
   }
 
+  // A paused review pass is offered as a chip only (never a spoken question).
+  const pausedWalk = Boolean(ctx.pausedWalk?.walk && ctx.pausedWalk.walk.phase !== 'closed' && !ctx.pausedWalk.completed)
+
   // A running ritual drives the suggestions: the current step's prompt first.
   // Its menu is already pending in ritual state (choices), so it carries no
   // yes/no offer — "the first one" is handled by the router directly.
@@ -60,9 +63,12 @@ export function suggestionEntries(intent, ctx = {}, _out = {}) {
     }
     if (step?.prompt || step?.say) add(step.prompt || step.say, null, null)
     add('next step', null, null)
-    add('stop the ritual', null, null)
+    if (pausedWalk) add('Resume review pass', null, null)
+    else add('stop the ritual', null, null)
     return list
   }
+
+  if (pausedWalk) add('Resume review pass', null, null)
 
   switch (intent) {
     case 'my_work':

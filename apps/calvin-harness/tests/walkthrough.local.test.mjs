@@ -16,7 +16,7 @@ import { createCodePlansRegistryConnector } from '../../../libs/infrastructure/c
 import { ConnectorRegistry } from '../../../libs/infrastructure/connectors/contracts.mjs'
 import { loadRitualsFromDir } from '../../../libs/infrastructure/rituals.mjs'
 import { Orchestrator } from '../../../libs/domain/src/orchestrator.mjs'
-import { AGENDA_SECTIONS, sectionCountLabel } from '../../../libs/domain/src/walkthrough.mjs'
+import { AGENDA_SECTIONS, sectionCountLabel, sectionLabelFor } from '../../../libs/domain/src/walkthrough.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const REPO = path.resolve(__dirname, '..', '..', '..')
@@ -84,13 +84,25 @@ test('walkthrough on the local instance: brief counts, blocker, deferred wording
   } else {
     assert.match(spoken, new RegExp(`What's waiting for review has ${summary.total} items`))
   }
-  // Counts per section for the sitting (from the agenda).
+  // Counts per label for the sitting (from the agenda): a blocking item the
+  // user cannot decide counts as "waiting on your comment", never "needs your decision".
   const agendaCounts = {}
-  for (const it of o.ctx.ritual.walk.agenda) agendaCounts[it.section] = (agendaCounts[it.section] || 0) + 1
-  const countParts = AGENDA_SECTIONS.filter((sec) => agendaCounts[sec]).map((sec) => `${agendaCounts[sec]} ${sectionCountLabel(sec, agendaCounts[sec])}`)
+  const labelKeys = []
+  for (const it of o.ctx.ritual.walk.agenda) {
+    const k = sectionLabelFor(it)
+    if (!(k in agendaCounts)) labelKeys.push(k)
+    agendaCounts[k] = (agendaCounts[k] || 0) + 1
+  }
+  const countParts = labelKeys.map((k) => `${agendaCounts[k]} ${k === 'needs your decision' && agendaCounts[k] > 1 ? 'need your decision' : k}`)
   assert.ok(spoken.includes(countParts.join(', ')), `brief lists the sitting counts: ${countParts.join(', ')}`)
-  // The blocker (P1) is named.
+  // The blocker (P1) is named; a blocking item Alex can only comment on is
+  // called out separately and said up front.
   assert.match(spoken, /Needs your decision: .*"Usage metering pipeline"/, 'names the plan that needs a decision')
+  const undecidable = o.ctx.ritual.walk.agenda.filter((it) => it.section === 'blocking' && !(it.canDecide || it.canRatify))
+  if (undecidable.length) {
+    assert.match(spoken, /Waiting on your comment \(you can comment on (?:this one|these) but not approve\): /, 'says up front which blockers Alex cannot approve')
+    assert.ok(undecidable.every((it) => !new RegExp(`Needs your decision: [^.]*"${it.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`).test(spoken)), 'a blocker Alex cannot decide is never listed under "Needs your decision"')
+  }
   // summary.deferred counts what is STILL deferred (S7), not what came back.
   assert.equal(summary.deferred.total, 1, 'seeded instance has one item still deferred (S7)')
   assert.match(spoken, /1 item is still deferred and hidden from this sitting( \(one needs your decision\))?\./, 'reports still-deferred, not "back"')
