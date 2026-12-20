@@ -15,6 +15,13 @@
       "when": 1797752500739,
       "tag": "0001_brainy_layla_miller",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797752600000,
+      "tag": "0002_chief_jetstream",
+      "breakpoints": true
     }
   ]
 }

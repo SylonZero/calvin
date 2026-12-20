@@ -61,6 +61,21 @@ export const ritualRuns = sqliteTable('ritual_runs', {
   modalityLast: text('modality_last'),
 })
 
+// Temporal facts Calvin remembers (Graphiti-style: never deleted, closed by
+// validTo + supersededBy). scope 'user' is global; 'project' is per projectId.
+export const memories = sqliteTable('memories', {
+  id: text('id').primaryKey(),
+  scope: text('scope').notNull(), // user | project
+  projectId: text('project_id'),
+  text: text('text').notNull(),
+  sourceKind: text('source_kind').notNull().default('turn'), // turn | ritual | decision
+  sourceRef: text('source_ref'),
+  validFrom: text('valid_from').notNull(),
+  validTo: text('valid_to'),
+  supersededBy: text('superseded_by'),
+  createdAt: text('created_at').notNull(),
+})
+
 /**
  * Foreman events: what the proactive foreman has noticed (handed-off harness
  * sessions to watch, finished harness sessions, blocking reviews, scheduled

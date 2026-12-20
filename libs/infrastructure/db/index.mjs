@@ -1,5 +1,7 @@
 export { openDatabase, MIGRATIONS_DIR, schema } from './driver.mjs'
 export * from './schema.mjs'
 export * from './repositories.mjs'
+export * from './memory-repo.mjs'
+export * from './session-search.mjs'
 export { createForemanStore, createMemoryForemanStore } from './foreman-store.mjs'
 export { importLegacyConfig, LEGACY_IMPORT_KEY, legacyConfigPath } from './legacy-import.mjs'

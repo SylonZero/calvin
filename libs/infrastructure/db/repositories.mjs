@@ -175,6 +175,10 @@ export function updateRitualRun(db, id, patch = {}) {
   return { ...existing, ...next }
 }
 
+export function getRitualRun(db, id) {
+  return db.select().from(ritualRuns).where(eq(ritualRuns.id, id)).get() || null
+}
+
 export function listRitualRuns(db, { projectId = null, limit = 50 } = {}) {
   const rows = projectId ? db.select().from(ritualRuns).where(eq(ritualRuns.projectId, projectId)).all() : db.select().from(ritualRuns).all()
   return rows.sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt))).slice(0, limit)
