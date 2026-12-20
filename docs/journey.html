@@ -321,7 +321,7 @@
       <div class="kpi" role="listitem"><span class="v">29,402</span><span class="l">lines of code (118 source files; + 9,481 test lines)</span></div>
       
       <div class="kpi" role="listitem"><span class="v">1,940</span><span class="l">tool calls</span></div>
-      <div class="kpi" role="listitem"><span class="v">1,177.3M</span><span class="l">tokens total (98.7% cache reads)</span></div>
+      <div class="kpi" role="listitem"><span class="v">1,501.8M</span><span class="l">tokens total (98.8% cache reads)</span></div>
       <div class="kpi" role="listitem"><span class="v">338</span><span class="l">tests passing at the end (+20 Python)</span></div>
       <div class="kpi" role="listitem"><span class="v">28</span><span class="l">releases shipped: v0.1.0 → v1.6.0</span></div>
     </div>
@@ -520,6 +520,46 @@
         </div>
         <div class="val">75.52M</div>
         <div class="bar-sub">fresh 1.72M · output 103.1K · cache read 73.70M</div>
+      </div>
+      <div class="bar-row">
+        <div class="name">17 · Queue walkthrough, v1.3.0<small>23:50–23:58 (19 Dec)</small></div>
+        <div class="bar-track" title="60.75M total">
+          <span class="seg fresh" style="width:0.14%"></span>
+          <span class="seg output" style="width:0.08%"></span>
+          <span class="seg cache" style="width:20.72%"></span>
+        </div>
+        <div class="val">60.75M</div>
+        <div class="bar-sub">fresh 410.1K · output 238.4K · cache read 60.10M</div>
+      </div>
+      <div class="bar-row">
+        <div class="name">18 · Caching &amp; provider fixes, v1.3.1 → v1.4.3<small>23:58 (19 Dec) – 00:59 (20 Dec)</small></div>
+        <div class="bar-track" title="149.83M total">
+          <span class="seg fresh" style="width:0.15%"></span>
+          <span class="seg output" style="width:0.09%"></span>
+          <span class="seg cache" style="width:51.41%"></span>
+        </div>
+        <div class="val">149.83M</div>
+        <div class="bar-sub">fresh 443.9K · output 268.1K · cache read 149.11M</div>
+      </div>
+      <div class="bar-row">
+        <div class="name">19 · Three parallel builds, v1.5.0<small>07:40–07:53 (20 Dec)</small></div>
+        <div class="bar-track" title="74.79M total (main session; + 0.78M sub-agents)">
+          <span class="seg fresh" style="width:0.53%"></span>
+          <span class="seg output" style="width:0.03%"></span>
+          <span class="seg cache" style="width:25.23%"></span>
+        </div>
+        <div class="val">74.79M</div>
+        <div class="bar-sub">fresh 1.53M · output 82.9K · cache read 73.18M</div>
+      </div>
+      <div class="bar-row">
+        <div class="name">20 · The v3 factory UI, v1.6.0<small>08:25–08:45 (20 Dec)</small></div>
+        <div class="bar-track" title="39.07M total (main session; + 0.38M sub-agent)">
+          <span class="seg fresh" style="width:0.04%"></span>
+          <span class="seg output" style="width:0.01%"></span>
+          <span class="seg cache" style="width:13.42%"></span>
+        </div>
+        <div class="val">39.07M</div>
+        <div class="bar-sub">fresh 123.5K · output 30.6K · cache read 38.91M</div>
       </div>
     </div>
     <p class="chart-note">Totals come from the assistant-message <code>usage</code> blocks in the Claude Code session transcript, grouped by each phase’s UTC window. Cache reads dominate the total (1,162.1M of 1,177.3M) and cost far less than fresh input; fresh input across all sixteen phases was 11.97M and output 3.28M.</p>
@@ -1101,76 +1141,6 @@
         </article>
       </li>
 
-      <!-- 20. THE V3 FACTORY UI -->
-      <li class="phase" id="factoryui">
-        <div class="marker" aria-hidden="true">20</div>
-        <article class="card">
-          <div class="phase-head">
-            <h3>The v3 factory UI: built to calvin-mockup-v3, wired to real state (v1.6.0)</h3>
-            <span class="when"><strong>08:25–08:45 UTC (20 Dec)</strong> · 20 min</span>
-          </div>
-          <p class="summary">The product UI was rebuilt to the v3 redesign mockup — top bar, desk, centre stage/thread/composer with the voice ring, and a side panel for Context, Offers, Memory and History — with every panel wired to real server state and the five story fixes applied. The demo-story bar and all mock data are mockup-only and do not ship.</p>
-          <ul class="bullets">
-            <li><strong>New UI files:</strong> <code>libs/ui/public/factory.js</code> + <code>factory.css</code> and a new <code>apps/calvin/public/index.html</code> (settings modal and voice client reused; the old <code>app.js</code> and the harness UI are untouched). Cards, the confirm gate, proactive engineering-assistant offers, model popover, keyboard shortcuts and the voice ring are ported from the mockup.</li>
-            <li><strong>Real state:</strong> new <code>GET /api/desk</code> (queue rows with plain labels and <code>running</code> flags, harness sessions, today's records from the decisions log, connections, projects) and <code>GET /api/history</code> (FTS past-session search); memory via <code>/api/memory</code> (closed facts as history), rituals incl. learned via <code>/api/config</code>, proactive offers via <code>/api/foreman/pending</code> + <code>claim</code>, model picker from config/settings.</li>
-            <li><strong>Five story fixes:</strong> (1) a walked-through finished session leaves Running and shows under Recorded today via its design note (titled after the reviewed session); (2) the review pass never approves a subject with a running harness session — <code>prepareDecision</code> refuses and the UI disables Approve; (3) chips follow the loop step ("Record the design note", "Start a review pass" after "Understand the change") and "Next:" names the next step; (4) memory consolidation stays on the configured open model (Fireworks GLM 5.3 via Nexus), never hardcoded Claude; (5) memory provenance reads "from a conversation about cost" (lowercase).</li>
-            <li><strong>Verification &amp; release:</strong> 338 JS tests across 6 projects + 20 Python, boundary lint clean (59 files, 144 imports), sitting eval 2/2 and model-led 5/5 (fixtures); the agent also drove the UI end to end in headless Chrome against a fake CodePlans and harness adapter with zero console errors. PR #48 merged (<code>e1da875</code>); release v1.6.0 shipped.</li>
-          </ul>
-          <div class="chips" aria-label="Key tools used in this phase">
-            <span class="chip">Agent ×1</span><span class="chip">Bash ×14</span><span class="chip">gh pr merge</span><span class="chip">create_release</span>
-          </div>
-          <div class="metrics">
-            <div class="metric"><span class="m-v">123.5K</span><span class="m-l">tokens (main session)</span><span class="m-s">+ 0.38M sub-agent · 141 tool uses</span></div>
-            <div class="metric"><span class="m-v">16 files</span><span class="m-l">changed</span><span class="m-s">+2,810 −113</span></div>
-            <div class="metric"><span class="m-v">1 PR</span><span class="m-l">merged</span><span class="m-s">PR #48 v3 factory UI</span></div>
-            <div class="metric"><span class="m-v">v1.6.0</span><span class="m-l">release shipped</span><span class="m-s">338 JS tests · evals 2/2 · 5/5</span></div>
-          </div>
-          <div class="links">
-            <a href="https://github.com/SylonZero/calvin/pull/48" target="_blank" rel="noopener">PR #48</a>
-            <a href="https://github.com/SylonZero/calvin/commit/e1da875" target="_blank" rel="noopener">merge e1da875</a>
-            <a href="https://github.com/SylonZero/calvin/commit/1707883" target="_blank" rel="noopener">feature 1707883</a>
-            <span style="color:var(--muted)">release v1.6.0 · work item 5559dd11</span>
-          </div>
-        </article>
-      </li>
-
-      <!-- 19. THREE PARALLEL BUILDS -->
-      <li class="phase" id="parallel">
-        <div class="marker" aria-hidden="true">19</div>
-        <article class="card">
-          <div class="phase-head">
-            <h3>Three parallel builds: Fireworks provider, proactive engineering assistant, learning loop (v1.5.0)</h3>
-            <span class="when"><strong>07:40–07:53 UTC (20 Dec)</strong> · 13 min wall-clock</span>
-          </div>
-          <p class="summary">Three sub-agents built in parallel in their own git worktrees (branches <code>feat/fireworks-provider</code>, <code>feat/foreman</code>, <code>feat/learning-loop</code>), each in a new module with a thin orchestrator hook and every write behind the read-back + explicit-yes gate. The lead reviewed each diff and merged in order 1 → 2 → 3, renumbering the migrations and resolving the orchestrator, http-server and Settings conflicts.</p>
-          <ul class="bullets">
-            <li><strong>Fireworks / Nexus provider (PR #40):</strong> <code>FireworksProvider</code> on the OpenAI-format path (<code>https://api.fireworks.ai/inference/v1</code>, <code>accounts/fireworks/models/…</code> ids) and <code>NexusProvider</code> on Fireworks' Anthropic-format endpoint, wired through factory, Settings/wizard and the keychain; Anthropic-only fields (<code>cache_control</code>, <code>output_config.effort</code>, <code>fallbacks</code> + beta header, <code>providerContent</code> replay) gated per provider capability — Claude gets all four, Nexus effort only, Fireworks/OpenAI none; OpenAI-format fixes: <code>finish_reason: length</code> → cut-off retry then fallback, <code>content_filter</code> → refusal, parallel tool calls as separate tool messages, errors flagged; eval support with per-provider fixtures, pricing and turn latency.</li>
-            <li><strong>Proactive engineering assistant (PR #39):</strong> <code>foreman.mjs</code> with three watchers — harness finished (handed-off Claude Code sessions), review became blocking (polls <code>get_review_queue</code>), scheduled morning triage — each turning an event into an existing pending offer (a yes runs the stored intent) with a card, spoken via preview TTS and an Electron <code>Notification</code> when unfocused; quiet rules (queue during a turn or confirmation, dedupe, snooze), one Settings switch, and a <code>foreman_events</code> table so restarts never re-fire.</li>
-            <li><strong>Learning loop (PR #38):</strong> temporal-fact memory (<code>memories</code> table, propose/forget/supersede through the gate, caps 30/50, Settings → Memory, facts in force in the segment-start dynamic context so caching holds), FTS5 past-session search with the read-only <code>search_past_sessions</code> tool, and learned rituals ("Save this as a ritual?" after a completed ritual or ≥3 tool steps, validated with <code>parseRitual</code>, allowedTools ⊆ curated toolset, read back + explicit yes, listed as learned; "Improve ritual X" keeps the previous version).</li>
-            <li><strong>Measured results:</strong> Claude Sonnet 5.5 live — model-led 5/5, sitting 2/2, <strong>$0.0179</strong> avg per sitting, 11 model rounds, model-led turn latency median 3.2 s / p90 3.5 s. Fireworks <code>auto</code> (nexus endpoint, key in the env; <code>auto</code> only) — sitting 2/2, <strong>$0.0042</strong> avg per sitting, 12 model rounds, model-led turn latency median 1.5 s / p90 1.9 s; model-led eval 2–3/5 live (the router over-explores on single-task prompts). Fixtures recorded in <code>tools/eval-sitting-fixtures.nexus.json</code>.</li>
-            <li><strong>Verification &amp; release:</strong> 315 JS tests across 6 projects + 20 Python, boundary lint clean (57 files, 138 imports), sitting eval 2/2 and model-led 5/5 in fixture mode and live; PRs #40, #39, #38 merged (migrations: 0001 foreman, 0002 learning-loop); release v1.5.0 shipped.</li>
-          </ul>
-          <div class="chips" aria-label="Key tools used in this phase">
-            <span class="chip">Agent ×3</span><span class="chip">Bash ×46</span><span class="chip">gh pr merge ×3</span><span class="chip">eval:sitting --live</span><span class="chip">eval:model-led --live</span>
-          </div>
-          <div class="metrics">
-            <div class="metric"><span class="m-v">74.79M</span><span class="m-l">tokens (main session)</span><span class="m-s">1.53M fresh · 82.9K out · + 0.78M sub-agents</span></div>
-            <div class="metric"><span class="m-v">468</span><span class="m-l">tool calls</span><span class="m-s">56 lead + 412 sub-agents</span></div>
-            <div class="metric"><span class="m-v">3 PRs</span><span class="m-l">merged in order</span><span class="m-s">#40 fireworks · #39 engineering assistant · #38 learning loop</span></div>
-            <div class="metric"><span class="m-v">v1.5.0</span><span class="m-l">release shipped</span><span class="m-s">315 JS tests · sitting 2/2 · model-led 5/5</span></div>
-          </div>
-          <div class="links">
-            <a href="https://github.com/SylonZero/calvin/pull/40" target="_blank" rel="noopener">PR #40 (fireworks)</a>
-            <a href="https://github.com/SylonZero/calvin/pull/39" target="_blank" rel="noopener">PR #39 (engineering assistant)</a>
-            <a href="https://github.com/SylonZero/calvin/pull/38" target="_blank" rel="noopener">PR #38 (learning loop)</a>
-            <a href="https://github.com/SylonZero/calvin/commit/e63ed5f" target="_blank" rel="noopener">merge e63ed5f</a>
-            <a href="https://github.com/SylonZero/calvin/commit/cf75f7d" target="_blank" rel="noopener">cf75f7d</a>
-            <a href="https://github.com/SylonZero/calvin/commit/b60f0da" target="_blank" rel="noopener">b60f0da</a>
-            <span style="color:var(--muted)">release v1.5.0 · work items 4f06cf00, 344545c3, a7c00a5d</span>
-          </div>
-        </article>
-      </li>
-
       <!-- 18. PROMPT CACHING AND CLAUDE PROVIDER FIXES -->
       <li class="phase" id="caching">
         <div class="marker" aria-hidden="true">18</div>
@@ -1209,6 +1179,76 @@
           </div>
         </article>
       </li>
+      <!-- 19. THREE PARALLEL BUILDS -->
+      <li class="phase" id="parallel">
+        <div class="marker" aria-hidden="true">19</div>
+        <article class="card">
+          <div class="phase-head">
+            <h3>Three parallel builds: Fireworks provider, proactive engineering assistant, learning loop (v1.5.0)</h3>
+            <span class="when"><strong>07:40–07:53 UTC (20 Dec)</strong> · 13 min wall-clock</span>
+          </div>
+          <p class="summary">Three sub-agents built in parallel in their own git worktrees (branches <code>feat/fireworks-provider</code>, <code>feat/foreman</code>, <code>feat/learning-loop</code>), each in a new module with a thin orchestrator hook and every write behind the read-back + explicit-yes gate. The lead reviewed each diff and merged in order 1 → 2 → 3, renumbering the migrations and resolving the orchestrator, http-server and Settings conflicts.</p>
+          <ul class="bullets">
+            <li><strong>Fireworks / Nexus provider (PR #40):</strong> <code>FireworksProvider</code> on the OpenAI-format path (<code>https://api.fireworks.ai/inference/v1</code>, <code>accounts/fireworks/models/…</code> ids) and <code>NexusProvider</code> on Fireworks' Anthropic-format endpoint, wired through factory, Settings/wizard and the keychain; Anthropic-only fields (<code>cache_control</code>, <code>output_config.effort</code>, <code>fallbacks</code> + beta header, <code>providerContent</code> replay) gated per provider capability — Claude gets all four, Nexus effort only, Fireworks/OpenAI none; OpenAI-format fixes: <code>finish_reason: length</code> → cut-off retry then fallback, <code>content_filter</code> → refusal, parallel tool calls as separate tool messages, errors flagged; eval support with per-provider fixtures, pricing and turn latency.</li>
+            <li><strong>Proactive engineering assistant (PR #39):</strong> <code>foreman.mjs</code> with three watchers — harness finished (handed-off Claude Code sessions), review became blocking (polls <code>get_review_queue</code>), scheduled morning triage — each turning an event into an existing pending offer (a yes runs the stored intent) with a card, spoken via preview TTS and an Electron <code>Notification</code> when unfocused; quiet rules (queue during a turn or confirmation, dedupe, snooze), one Settings switch, and a <code>foreman_events</code> table so restarts never re-fire.</li>
+            <li><strong>Learning loop (PR #38):</strong> temporal-fact memory (<code>memories</code> table, propose/forget/supersede through the gate, caps 30/50, Settings → Memory, facts in force in the segment-start dynamic context so caching holds), FTS5 past-session search with the read-only <code>search_past_sessions</code> tool, and learned rituals ("Save this as a ritual?" after a completed ritual or ≥3 tool steps, validated with <code>parseRitual</code>, allowedTools ⊆ curated toolset, read back + explicit yes, listed as learned; "Improve ritual X" keeps the previous version).</li>
+            <li><strong>Measured results:</strong> Claude Sonnet 5.5 live — model-led 5/5, sitting 2/2, <strong>$0.0179</strong> avg per sitting, 11 model rounds, model-led turn latency median 3.2 s / p90 3.5 s. Fireworks <code>auto</code> (nexus endpoint, key in the env; <code>auto</code> only) — sitting 2/2, <strong>$0.0042</strong> avg per sitting, 12 model rounds, model-led turn latency median 1.5 s / p90 1.9 s; model-led eval 2–3/5 live (the router over-explores on single-task prompts). Fixtures recorded in <code>tools/eval-sitting-fixtures.nexus.json</code>.</li>
+            <li><strong>Verification &amp; release:</strong> 315 JS tests across 6 projects + 20 Python, boundary lint clean (57 files, 138 imports), sitting eval 2/2 and model-led 5/5 in fixture mode and live; PRs #40, #39, #38 merged (migrations: 0001 foreman, 0002 learning-loop); release v1.5.0 shipped.</li>
+          </ul>
+          <div class="chips" aria-label="Key tools used in this phase">
+            <span class="chip">Agent ×3</span><span class="chip">Bash ×46</span><span class="chip">gh pr merge ×3</span><span class="chip">eval:sitting --live</span><span class="chip">eval:model-led --live</span>
+          </div>
+          <div class="metrics">
+            <div class="metric"><span class="m-v">74.79M</span><span class="m-l">tokens (main session)</span><span class="m-s">1.53M fresh · 82.9K out · + 0.78M sub-agents</span></div>
+            <div class="metric"><span class="m-v">468</span><span class="m-l">tool calls</span><span class="m-s">56 lead + 412 sub-agents</span></div>
+            <div class="metric"><span class="m-v">3 PRs</span><span class="m-l">merged in order</span><span class="m-s">#40 fireworks · #39 engineering assistant · #38 learning loop</span></div>
+            <div class="metric"><span class="m-v">v1.5.0</span><span class="m-l">release shipped</span><span class="m-s">315 JS tests · sitting 2/2 · model-led 5/5</span></div>
+          </div>
+          <div class="links">
+            <a href="https://github.com/SylonZero/calvin/pull/40" target="_blank" rel="noopener">PR #40 (fireworks)</a>
+            <a href="https://github.com/SylonZero/calvin/pull/39" target="_blank" rel="noopener">PR #39 (engineering assistant)</a>
+            <a href="https://github.com/SylonZero/calvin/pull/38" target="_blank" rel="noopener">PR #38 (learning loop)</a>
+            <a href="https://github.com/SylonZero/calvin/commit/e63ed5f" target="_blank" rel="noopener">merge e63ed5f</a>
+            <a href="https://github.com/SylonZero/calvin/commit/cf75f7d" target="_blank" rel="noopener">cf75f7d</a>
+            <a href="https://github.com/SylonZero/calvin/commit/b60f0da" target="_blank" rel="noopener">b60f0da</a>
+            <span style="color:var(--muted)">release v1.5.0 · work items 4f06cf00, 344545c3, a7c00a5d</span>
+          </div>
+        </article>
+      </li>
+
+      <!-- 20. THE V3 FACTORY UI -->
+      <li class="phase" id="factoryui">
+        <div class="marker" aria-hidden="true">20</div>
+        <article class="card">
+          <div class="phase-head">
+            <h3>The v3 factory UI: built to calvin-mockup-v3, wired to real state (v1.6.0)</h3>
+            <span class="when"><strong>08:25–08:45 UTC (20 Dec)</strong> · 20 min</span>
+          </div>
+          <p class="summary">The product UI was rebuilt to the v3 redesign mockup — top bar, desk, centre stage/thread/composer with the voice ring, and a side panel for Context, Offers, Memory and History — with every panel wired to real server state and the five story fixes applied. The demo-story bar and all mock data are mockup-only and do not ship.</p>
+          <ul class="bullets">
+            <li><strong>New UI files:</strong> <code>libs/ui/public/factory.js</code> + <code>factory.css</code> and a new <code>apps/calvin/public/index.html</code> (settings modal and voice client reused; the old <code>app.js</code> and the harness UI are untouched). Cards, the confirm gate, proactive engineering-assistant offers, model popover, keyboard shortcuts and the voice ring are ported from the mockup.</li>
+            <li><strong>Real state:</strong> new <code>GET /api/desk</code> (queue rows with plain labels and <code>running</code> flags, harness sessions, today's records from the decisions log, connections, projects) and <code>GET /api/history</code> (FTS past-session search); memory via <code>/api/memory</code> (closed facts as history), rituals incl. learned via <code>/api/config</code>, proactive offers via <code>/api/foreman/pending</code> + <code>claim</code>, model picker from config/settings.</li>
+            <li><strong>Five story fixes:</strong> (1) a walked-through finished session leaves Running and shows under Recorded today via its design note (titled after the reviewed session); (2) the review pass never approves a subject with a running harness session — <code>prepareDecision</code> refuses and the UI disables Approve; (3) chips follow the loop step ("Record the design note", "Start a review pass" after "Understand the change") and "Next:" names the next step; (4) memory consolidation stays on the configured open model (Fireworks GLM 5.3 via Nexus), never hardcoded Claude; (5) memory provenance reads "from a conversation about cost" (lowercase).</li>
+            <li><strong>Verification &amp; release:</strong> 338 JS tests across 6 projects + 20 Python, boundary lint clean (59 files, 144 imports), sitting eval 2/2 and model-led 5/5 (fixtures); the agent also drove the UI end to end in headless Chrome against a fake CodePlans and harness adapter with zero console errors. PR #48 merged (<code>e1da875</code>); release v1.6.0 shipped.</li>
+          </ul>
+          <div class="chips" aria-label="Key tools used in this phase">
+            <span class="chip">Agent ×1</span><span class="chip">Bash ×14</span><span class="chip">gh pr merge</span><span class="chip">create_release</span>
+          </div>
+          <div class="metrics">
+            <div class="metric"><span class="m-v">39.07M</span><span class="m-l">tokens (main session)</span><span class="m-s">123.5K fresh · 30.6K out · + 0.38M sub-agent</span></div>
+            <div class="metric"><span class="m-v">16 files</span><span class="m-l">changed</span><span class="m-s">+2,810 −113</span></div>
+            <div class="metric"><span class="m-v">1 PR</span><span class="m-l">merged</span><span class="m-s">PR #48 v3 factory UI</span></div>
+            <div class="metric"><span class="m-v">v1.6.0</span><span class="m-l">release shipped</span><span class="m-s">338 JS tests · evals 2/2 · 5/5</span></div>
+          </div>
+          <div class="links">
+            <a href="https://github.com/SylonZero/calvin/pull/48" target="_blank" rel="noopener">PR #48</a>
+            <a href="https://github.com/SylonZero/calvin/commit/e1da875" target="_blank" rel="noopener">merge e1da875</a>
+            <a href="https://github.com/SylonZero/calvin/commit/1707883" target="_blank" rel="noopener">feature 1707883</a>
+            <span style="color:var(--muted)">release v1.6.0 · work item 5559dd11</span>
+          </div>
+        </article>
+      </li>
+
     </ol>
   </section>
 
