@@ -7,7 +7,7 @@ import { createAppServer } from '../../../libs/infrastructure/server/http-server
 import { Orchestrator } from '../../../libs/domain/src/orchestrator.mjs'
 import { SettingsStore } from '../../../libs/infrastructure/config/settings-store.mjs'
 import { DEFAULT_REGISTRY, SPEC_REGISTRIES, normalizeRegistry, registryOptions } from '../../../libs/infrastructure/config/spec-registry.mjs'
-import { DEFAULT_REGISTRIES, REGISTRY_COPY, registryCardsHtml } from '../../../libs/ui/public/settings.js'
+import { DEFAULT_REGISTRIES, REGISTRY_COPY, registryBaseUrl, registryCardsHtml } from '../../../libs/ui/public/settings.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const RITUALS_DIR = path.join(ROOT, 'rituals')
@@ -92,7 +92,12 @@ test('registry cards: 4 cards, only CodePlans is enabled and selectable; coming-
   for (const id of ['github-folder', 'local-folder', 'notion']) assert.equal(html.includes(id), false, `no action wiring for ${id}`)
   assert.equal(/<input|<form|waitlist|notify me|join/i.test(html), false, 'no form, input or waitlist behind coming-soon cards')
   assert.equal((html.match(/Coming soon/g) || []).length, 3)
-  assert.match(html, /<b>CodePlans<\/b><span class="badge on">Active<\/span>/)
+  // The available registry reads "Available" before connecting and "Connected" after.
+  assert.match(html, /<b>CodePlans<\/b><span class="badge">Available<\/span>/)
+  assert.equal(html.includes('>Active<'), false, 'no ACTIVE badge before connecting')
+  const connectedHtml = registryCardsHtml(DEFAULT_REGISTRIES, { selected: 'codeplans', action: 'registry', connected: true })
+  assert.match(connectedHtml, /<b>CodePlans<\/b><span class="badge on">Connected<\/span>/)
+  assert.equal((connectedHtml.match(/Coming soon/g) || []).length, 3)
   assert.match(html, /Specs, plans, reviews and decisions, with history\./)
   assert.match(html, /Specs as Markdown in a repo folder\./)
   assert.match(html, /Specs as Markdown on this machine\./)
@@ -105,7 +110,7 @@ test('first-run setup: step 2 "Choose where your specs live" renders the registr
   const js = read('libs/ui/public/factory.js')
   const settings = read('libs/ui/public/settings.js')
   assert.match(js, /<b>Choose where your specs live<\/b><p>\$\{esc\(REGISTRY_COPY\)\}<\/p>/)
-  assert.match(js, /registryCardsHtml\(cfg\.registries \|\| DEFAULT_REGISTRIES, \{ selected: S\.registryPick \|\| cfg\.registry \|\| 'codeplans', action: 'registry' \}\)/)
+  assert.match(js, /registryCardsHtml\(cfg\.registries \|\| DEFAULT_REGISTRIES, \{ selected: S\.registryPick \|\| cfg\.registry \|\| 'codeplans', action: 'registry', connected: linked \}\)/)
   assert.equal(REGISTRY_COPY, 'Calvin keeps every spec, plan and decision in a spec registry. Pick one.')
   assert.equal(js.includes('Connect CodePlans'), false, 'step 2 no longer says "Connect CodePlans"')
   // Today's CodePlans form is unchanged (URL, read key, write key optional, Connect).
@@ -121,7 +126,7 @@ test('first-run setup: step 2 "Choose where your specs live" renders the registr
   // Settings: the CodePlans section is now "Spec registry" with the same cards and the details under CodePlans.
   assert.match(settings, /<h3>Spec registry<\/h3>/)
   assert.equal(settings.includes('<h3>CodePlans account</h3>'), false)
-  assert.match(settings, /\$\{registryCardsHtml\(registries, \{ selected: registryId \}\)\}/)
+  assert.match(settings, /\$\{registryCardsHtml\(registries, \{ selected: registryId, connected \}\)\}/)
   assert.match(settings, /<div class="registry-details" data-registry="codeplans">\s*\n\s*<h4>CodePlans<\/h4>/)
   assert.match(settings, /Connected to CodePlans/)
   assert.match(settings, /id="accLocalCodePlans">Set up a local CodePlans for me<\/button>/, 'the local CodePlans helper stays under CodePlans')
@@ -145,4 +150,30 @@ test('labels: the top pill says "Registry · CodePlans"; the card link stays; ge
   // README: one paragraph, no over-claiming.
   const readme = read('README.md')
   assert.match(readme, /Calvin keeps specs, plans and decisions in a spec registry\. CodePlans is the registry supported today; GitHub folder, local folder and Notion are planned\./)
+})
+
+test('follow-ups: left-rail copy, base-URL-only connected line, Available/Connected badge, "Use a model" without "deterministic router"', () => {
+  const js = read('libs/ui/public/factory.js')
+  const settings = read('libs/ui/public/settings.js')
+  // 1. Left rail empty state says "your spec registry".
+  assert.match(js, /Once your spec registry is connected, anything that needs your decision shows up here\./)
+  assert.equal(js.includes('Once CodePlans is connected'), false)
+  // 2. Settings shows the base URL only: "Connected to CodePlans at localhost:4123 as Alex Chen."
+  assert.equal(registryBaseUrl({ mcpUrl: 'http://localhost:4123/api/mcp/voice/mcp', name: 'Alex Chen' }), 'localhost:4123')
+  assert.equal(registryBaseUrl({ url: 'https://codeplans.example.com/api/mcp/voice/mcp' }), 'codeplans.example.com')
+  assert.equal(registryBaseUrl({ url: 'http://localhost:4123' }), 'localhost:4123')
+  assert.equal(registryBaseUrl({}), '')
+  assert.match(settings, /Connected to CodePlans\$\{baseUrl \? ` at \$\{esc\(baseUrl\)\}` : ''\}\$\{settings\?\.account\?\.name \? ` as \$\{esc\(settings\.account\.name\)\}` : ''\}\./)
+  assert.equal(settings.includes('Connected to CodePlans${where'), false, 'no raw endpoint in the connected line')
+  // 3. Badge is Available before connecting and Connected after (not ACTIVE).
+  const before = registryCardsHtml(DEFAULT_REGISTRIES, { selected: 'codeplans' })
+  assert.match(before, /<span class="badge">Available<\/span>/)
+  assert.equal(before.includes('Active'), false)
+  assert.match(registryCardsHtml(DEFAULT_REGISTRIES, { selected: 'codeplans', connected: true }), /<span class="badge on">Connected<\/span>/)
+  // 4. Settings → Inference: "Use a model" with the plain hint; no "deterministic router" anywhere in the UI.
+  assert.match(settings, /<strong>Use a model<\/strong><small>Off: Calvin answers from built-in replies only\.<\/small>/)
+  assert.equal(settings.includes('Use local inference'), false)
+  for (const file of ['libs/ui/public/factory.js', 'libs/ui/public/settings.js']) {
+    assert.equal(/deterministic router/i.test(read(file)), false, `${file} must not say "deterministic router"`)
+  }
 })

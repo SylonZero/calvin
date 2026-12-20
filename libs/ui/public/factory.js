@@ -673,7 +673,7 @@ function renderTop() {
   const models = S.models.length ? S.models : inf?.model ? [inf.model] : []
   const autoDesc = inf?.enabled
     ? `Quick questions run on ${inf.locality === 'local' ? `${m.name} on this Mac` : 'the configured model'}. Planning, reviews and memory run on ${m.name} through ${inf.label || 'the configured provider'}${inf.locality === 'cloud' ? ' (open model, leaves this Mac)' : ''}.`
-    : 'Model off — replies use keyword mode (the deterministic router and templates). Open Settings to turn on a model.'
+    : 'Model off — Calvin answers from built-in replies only. Open Settings to turn on a model.'
   el.innerHTML = `
     <div class="brand"><span class="bdot ${S.voice === 'waiting' ? 'ask' : S.voice !== 'idle' ? 'live' : ''}" aria-hidden="true"></span>Calvin</div>
     <nav class="crumbs" aria-label="Where you are">
@@ -715,7 +715,7 @@ function renderDesk() {
   if (!el) return
   if (S.setupNeeded || !S.sessionId) {
     el.innerHTML = `
-      <div class="dsec"><div class="dsec-h"><span class="eyebrow">Waiting on you</span></div><p class="empty">Nothing yet. Once CodePlans is connected, anything that needs your decision shows up here.</p></div>
+      <div class="dsec"><div class="dsec-h"><span class="eyebrow">Waiting on you</span></div><p class="empty">Nothing yet. Once your spec registry is connected, anything that needs your decision shows up here.</p></div>
       <div class="dsec"><div class="dsec-h"><span class="eyebrow">Running</span></div><p class="empty">No coding sessions. When Calvin hands work to Claude Code, you can follow it here.</p></div>
       <div class="dsec"><div class="dsec-h"><span class="eyebrow">To review</span></div><p class="empty">Nothing yet.</p></div>
       <div class="dsec"><div class="dsec-h"><span class="eyebrow">Recorded today</span></div><p class="empty">Nothing recorded.</p></div>
@@ -992,13 +992,13 @@ function setupCardHTML() {
   const proj = S.setupProject || { name: '', repoPath: '', saved: false }
   const modelLine = inf?.enabled
     ? `Model is on: ${esc(friendlyModel(inf.model))} · ${esc(modelWhere(inf))}. You can change this any time from the model button.`
-    : 'Model off · keyword mode. Open Settings to choose a model; Calvin works without it using the deterministic router.'
+    : 'Model off · keyword mode. Open Settings to choose a model; Calvin answers from built-in replies only.'
   return `<div class="card"><div class="card-h"><span class="eyebrow">Set up · about a minute</span></div><ol class="setup">
     <li><span class="num ${proj.saved ? 'ok' : ''}">${proj.saved ? ICON.check : '1'}</span><div class="c"><b>Name your project</b><p>What are you building, and where does the code live?</p>
       <div class="keys setup-form"><input id="setupProjectName" type="text" autocomplete="off" placeholder="Project name" aria-label="Project name" value="${esc(proj.name)}" /><input id="setupRepoPath" type="text" autocomplete="off" placeholder="Repository folder" aria-label="Repository folder" value="${esc(proj.repoPath)}" /><button class="btn" data-act="setupProject">${proj.saved ? 'Save project' : 'Save project'}</button></div>
       ${proj.saved ? `<p>Project “${esc(proj.name)}” is saved.</p>` : ''}</div></li>
     <li><span class="num ${linked ? 'ok' : ''}">${linked ? ICON.check : '2'}</span><div class="c"><b>Choose where your specs live</b><p>${esc(REGISTRY_COPY)}</p>
-      ${registryCardsHtml(cfg.registries || DEFAULT_REGISTRIES, { selected: S.registryPick || cfg.registry || 'codeplans', action: 'registry' })}
+      ${registryCardsHtml(cfg.registries || DEFAULT_REGISTRIES, { selected: S.registryPick || cfg.registry || 'codeplans', action: 'registry', connected: linked })}
       ${linked && !S.setupChangeOpen ? `<p class="registry-connected">Connected to CodePlans. <button class="btn ghost" data-act="setupChange">Change</button></p>` : `<div class="keys setup-form"><input id="setupUrl" type="text" autocomplete="off" placeholder="CodePlans URL (e.g. http://localhost:4123)" aria-label="CodePlans URL" value="${esc(cfg.mcpUrl ? String(cfg.mcpUrl).replace(/\/api\/mcp.*$/, '') : 'http://localhost:4123')}" /><input id="setupKey" type="password" autocomplete="off" placeholder="Read key (cpk_…)" aria-label="Read key" /><input id="setupWriteKey" type="password" autocomplete="off" placeholder="Write key (optional, cpk_…)" aria-label="Write key" /><button class="btn solid" data-act="setupConnect">Connect</button></div><p class="hint">Calvin needs a read key to see your work and a write key to record decisions, which it only uses after your yes. You can also <button class="btn ghost" data-act="settings">open Settings</button> to set up a local CodePlans.</p>`}</div></li>
     <li><span class="num ${inf?.enabled ? 'ok' : ''}">${inf?.enabled ? ICON.check : '3'}</span><div class="c"><b>Choose who answers</b><p>${modelLine}</p></div></li>
     <li><span class="num ${c.voice ? 'ok' : ''}">${c.voice ? ICON.check : '4'}</span><div class="c"><b>Voice (optional)</b><p>Everything works by typing and clicking. Voice is an extra — ${c.voice ? 'the local speech service is running.' : 'the local speech service is not running right now.'}</p></div></li>
