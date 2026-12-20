@@ -82,7 +82,11 @@ test('walkthrough helpers: channel, agenda from suggestedPass, brief, close', ()
 
   const noDecide = composeItemBrief({ item: agenda[2], index: 2, total: 3, diff: { fromVersion: 1, toVersion: 2, sections: [{ heading: 'Data sent', change: 'changed' }] }, comments: [] })
   assert.match(noDecide.speech, /changed: Data sent/)
-  assert.match(noDecide.speech, /You can't record a decision on this one/)
+  assert.match(noDecide.speech, /You can comment on this one but not approve it\./)
+  assert.match(noDecide.speech, /You can comment, defer, or skip it\./)
+  assert.equal(noDecide.card.sectionLabel, 'Asked by someone')
+  assert.equal(noDecide.card.canDecide, false)
+  assert.equal(noDecide.card.notice, 'You can comment on this one but not approve it.')
 
   const close = composeClose({ agenda, outcomes: [{ index: 0, title: 'Plan One', outcome: 'decided', detail: 'approved' }, { index: 1, title: 'Spec One', outcome: 'deferred', detail: 'until it changes' }], checkedAt: '2026-12-19T12:40:00Z' })
   assert.match(close, /Decided: "Plan One" \(approved\)/)
@@ -272,15 +276,22 @@ test('queue walkthrough end to end on the model-led tier: brief, momentum, diff,
   assert.match(res.spoken, /Next: Background sync battery budget spec, version 2 changed since you decided; look again\. Go on\?$/)
   assert.equal(res.state.walkthrough.outcomes, 3)
 
-  // 8. Yes opens item 4 (F2); an off-agenda model-led question is answered, then the engine offers to return.
+  // 8. Yes opens item 4 (F2); an off-agenda model-led question is answered,
+  // and returning is offered as a chip only — the paused item's question is
+  // never appended to a reply about something else.
   res = await o.handle('Yes', { modality: 'text' })
   assert.match(res.spoken, /^Item 4 of 12\. Background sync battery budget/)
   res = await o.handle('Give me a quick read on my workload today', { modality: 'text' })
   assert.equal(res.intent, 'model_led')
   assert.match(res.spoken, /twelve items in your queue/)
-  assert.equal(res.offers[0].intent, 'walkthrough_resume')
-  assert.match(res.spoken, /Back to Background sync battery budget\?$/)
-  res = await o.handle('Yes', { modality: 'text' })
+  assert.equal(res.offers.length, 0, 'no question is appended to a reply about something else')
+  assert.equal(/Back to .*\?$/.test(res.spoken), false)
+  assert.ok(res.suggestions.includes('Back to it'), 'resuming is offered as a chip')
+  // A "yes" with nothing pending asks what it refers to.
+  const stray = await o.handle('Yes', { modality: 'text' })
+  assert.equal(stray.intent, 'affirm')
+  assert.match(stray.spoken, /^Yes to what\? There's nothing waiting for your confirmation right now\./)
+  res = await o.handle('Back to it', { modality: 'text' })
   assert.equal(res.intent, 'walkthrough_resume')
   assert.match(res.spoken, /^Back on "Background sync battery budget" — 8 more after this one\./)
 
@@ -334,7 +345,8 @@ test('queue walkthrough end to end on the model-led tier: brief, momentum, diff,
   }
   res = await o.handle('Yes', { modality: 'text' })
   assert.match(res.spoken, /^Item 12 of 12\. Engineering metrics dashboard spec is yours/)
-  assert.match(res.spoken, /You can't record a decision on this one — you can comment, defer, or skip\./)
+  assert.match(res.spoken, /You can comment on this one but not approve it\./)
+  assert.match(res.spoken, /You can comment, defer, or skip it\./)
 
   // A deterministic decision on an item Alex cannot decide is refused, not staged.
   const writesBefore = fake.state.writes.length

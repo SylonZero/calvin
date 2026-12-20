@@ -42,6 +42,7 @@ svg.i{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .conn .lbl{color:var(--muted)}
 .model{color:var(--text)}
 .model .tier{color:var(--muted)}
+.model .cost{color:var(--muted);border-left:1px solid var(--line2);padding-left:8px}
 .mwrap{position:relative}
 .pop{position:absolute;right:0;top:36px;width:340px;max-height:min(520px,calc(100vh - 70px));overflow-y:auto;background:var(--raised);border:1px solid var(--line2);border-radius:12px;padding:12px;z-index:40;box-shadow:0 20px 50px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:6px}
 .opt{display:flex;gap:10px;text-align:left;padding:9px 10px;border-radius:8px;border:1px solid transparent}
@@ -229,6 +230,11 @@ button.ditem:hover{border-color:var(--line2);background:var(--hover)}
 .gate .foot{font-size:12.5px;color:var(--muted)}
 .gate-actions{display:flex;gap:8px;flex-wrap:wrap}
 .gate .readback-text{font-size:13.5px;line-height:1.55}
+.draft-items{display:flex;flex-direction:column;gap:6px;list-style:none;padding:0;margin:0}
+.draft-items li{display:grid;grid-template-columns:96px 1fr;gap:10px;font-size:13.5px;line-height:1.45}
+.draft-items .k{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding-top:2px}
+.walk.paused{border-bottom:1px solid var(--ask);background:rgba(240,180,76,.04)}
+.walk.paused .walk-h .btn{margin-left:auto}
 .results{display:flex;flex-direction:column;gap:4px}
 .results li{display:flex;gap:10px;align-items:center;font-size:13.5px}
 .results li svg{color:var(--live)}

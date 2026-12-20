@@ -133,6 +133,10 @@ export function parseIntent(text, ctx = {}) {
   if (pendingLive) {
     if (AFFIRMATIVE.test(norm)) return { intent: 'confirm', args: {} }
     if (NEGATIVE.test(norm)) return { intent: 'cancel', args: {} }
+    // A DRAFT spec/plan card has an Edit button: "Edit" asks what to change.
+    if (['feature_spec', 'feature_plan'].includes(pending.kind) && /^(edit|edit it|edit the draft|change it|change something|change the draft)$/.test(norm)) {
+      return { intent: 'edit_draft', args: {} }
+    }
   }
 
   // --- Pending offer: yes runs the offered intent + args, no clears it ---
@@ -265,6 +269,22 @@ export function parseIntent(text, ctx = {}) {
         return { intent: 'diff_spec', args: { query: null } }
       }
     }
+  }
+
+  // --- A paused review pass: "Resume review pass" returns to the item it paused on ---
+  if (ctx.pausedWalk && /^(?:(?:resume|continue|back to|return to|go back to)\s+(?:the\s+)?)?(?:review pass|walkthrough)$/.test(norm)) {
+    return { intent: 'walkthrough_resume', args: {} }
+  }
+  if (ctx.pausedWalk && /^(?:resume|continue|back to it|where were we)$/.test(norm)) {
+    return { intent: 'walkthrough_resume', args: {} }
+  }
+
+  // --- Build a feature: a plan request with the idea goes straight to a DRAFT spec ---
+  // "plan a feature for Codeplans Platform: let customers export their invoices as CSV"
+  const featureStart = raw.match(/^(?:please\s+|can you\s+|could you\s+|let'?s\s+|i(?:'d| would)? like to\s+|i want to\s+|help me\s+)?(?:plan|build|draft|design|create|start)\s+(?:a\s+|an\s+|the\s+)?(?:new\s+)?feature\b(.*)$/i)
+  if (featureStart) {
+    const topic = featureStart[1].trim().replace(/^[:,\-–—]\s*/, '').trim()
+    return { intent: 'start_ritual', args: { query: 'plan a feature', start: true, ...(topic ? { topic } : {}) } }
   }
 
   // --- Rituals ---

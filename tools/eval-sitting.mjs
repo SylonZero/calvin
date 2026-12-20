@@ -33,6 +33,7 @@ import { createCodePlansRegistryConnector } from '../libs/infrastructure/connect
 import { ConnectorRegistry } from '../libs/infrastructure/connectors/contracts.mjs'
 import { loadRitualsFromDir } from '../libs/infrastructure/rituals.mjs'
 import { CLOUD_CAPABILITIES } from '../libs/infrastructure/inference/cloud.mjs'
+import { addUsage, priceFor, usageCost as sharedUsageCost, zeroUsage } from '../libs/infrastructure/inference/pricing.mjs'
 import { createSittingQueue, SITTING_CONSTANTS } from './sitting-queue.mjs'
 import { MODEL_LED_SYSTEM_PROMPT } from '../libs/domain/src/model-led.mjs'
 import { createEvalProvider, defaultEvalModel, evalProviderId, fixturesPathFor } from './eval-provider.mjs'
@@ -75,7 +76,7 @@ const SITTING = [
   { id: 'confirm-s3', user: 'Yes' },
   { id: 'open-7', user: 'Yes' },
   { id: 'interrupt', user: 'Give me a quick read on my workload today' },
-  { id: 'resume', user: 'Yes' },
+  { id: 'resume', user: 'Back to it' },
   { id: 'skip-s4', user: 'Skip it' },
   { id: 'open-8', user: 'Yes' },
   { id: 'approve-s5', user: 'I am satisfied — record my approval' },
@@ -119,68 +120,12 @@ function liveProviderOrNull() {
 }
 
 /**
- * Prices in USD per million tokens for the eval models.
- * Anthropic's 5-minute ephemeral cache: cache writes cost 1.25x input, cache
- * reads 0.05x input. Sonnet: $2/MTok input ($0.10 cache read, $2.50 cache write),
- * $10/MTok output.
- * Fireworks serverless rates (docs.fireworks.ai/serverless/pricing, Dec 2026):
- *  - DeepSeek V4.1 Flash 1214 (standard)   $0.15 / $0.60
- *  - DeepSeek V4.1 Flash 1017 (Ultra-fast) $1.20 / $4.80  (router -ultrafast)
- *  - Kimi K3.1 Pro (standard)              $2.00 / $10.00
- *  - GLM 5.3 Flash (standard)              $0.15 / $0.50
- *  - GLM 5.3 (standard)                    $1.40 / $4.40
- *  - Kimi K3 (standard)                    $3.00 / $15.00
- * The Fireworks/Nexus paths send no cache_control, so cache counters are
- * normally 0; cacheWrite/cacheRead mirror input (no cache discount assumed).
+ * Prices and usage live in libs/infrastructure/inference/pricing.mjs (shared
+ * with the UI's cost per reply). The eval is strict: an unknown eval model
+ * must fail loudly so its price gets added.
  */
-const PRICING = {
-  'claude-sonnet-5-5': { input: 2.0, cacheWrite: 2.5, cacheRead: 0.1, output: 10.0 },
-  // Fireworks `auto` routes to whichever open-weight model serves the request and
-  // reports the real cost in usage.cost; this entry is only a fallback estimate.
-  auto: { input: 0.15, cacheWrite: 0.15, cacheRead: 0.15, output: 0.6 },
-  'accounts/fireworks/models/deepseek-v4p1-flash-1214': { input: 0.15, cacheWrite: 0.15, cacheRead: 0.15, output: 0.6 },
-  'accounts/fireworks/routers/deepseek-v4p1-flash-1017-ultrafast': { input: 1.2, cacheWrite: 1.2, cacheRead: 1.2, output: 4.8 },
-  'accounts/fireworks/models/kimi-k3p1-pro': { input: 2.0, cacheWrite: 2.0, cacheRead: 2.0, output: 10.0 },
-  'accounts/fireworks/models/glm-5p3-flash': { input: 0.15, cacheWrite: 0.15, cacheRead: 0.15, output: 0.5 },
-  'accounts/fireworks/models/glm-5p3': { input: 1.4, cacheWrite: 1.4, cacheRead: 1.4, output: 4.4 },
-  'accounts/fireworks/models/kimi-k3': { input: 3.0, cacheWrite: 3.0, cacheRead: 3.0, output: 15.0 },
-}
-
-function priceFor(model) {
-  const m = String(model || '')
-  if (PRICING[m]) return PRICING[m]
-  // Nexus `auto` responses report the actual serving model as a bare slug.
-  if (PRICING[`accounts/fireworks/models/${m}`]) return PRICING[`accounts/fireworks/models/${m}`]
-  if (PRICING[`accounts/fireworks/routers/${m}`]) return PRICING[`accounts/fireworks/routers/${m}`]
-  // Fixture-mode fallback for Claude fixtures recorded without a model id.
-  if (!m || m === 'claude-sonnet-5-5') return PRICING['claude-sonnet-5-5']
-  return null
-}
-
-/** One response's four token numbers and cost. With caching on, input_tokens is only the uncached part. */
 function usageCost(usage, model, fallback = null) {
-  let input = 0
-  let cacheWrite = 0
-  let cacheRead = 0
-  let output = 0
-  if (usage && typeof usage === 'object') {
-    input = Number(usage.input_tokens ?? usage.prompt_tokens ?? 0)
-    cacheWrite = Number(usage.cache_creation_input_tokens || 0)
-    cacheRead = Number(usage.cache_read_input_tokens || 0)
-    output = Number(usage.output_tokens ?? usage.completion_tokens ?? 0)
-  } else if (fallback) {
-    input = fallback.input
-    output = fallback.output
-  }
-  // Fireworks reports the actual cost of the request (routers like `auto` pick
-  // the serving model per request); prefer it when present.
-  if (usage && typeof usage === 'object' && usage.cost !== undefined && usage.cost !== null && Number.isFinite(Number(usage.cost))) {
-    return { input, cacheWrite, cacheRead, output, costUsd: Number(usage.cost) }
-  }
-  const p = priceFor(model)
-  if (!p) throw new Error(`No pricing entry for eval model "${model}" — add it to PRICING in tools/eval-sitting.mjs`)
-  const costUsd = (input * p.input + cacheWrite * p.cacheWrite + cacheRead * p.cacheRead + output * p.output) / 1e6
-  return { input, cacheWrite, cacheRead, output, costUsd }
+  return sharedUsageCost(usage, model, { fallback, strict: true })
 }
 
 function estimateUsage(req, res) {
@@ -190,10 +135,6 @@ function estimateUsage(req, res) {
   }
 }
 
-const zeroUsage = () => ({ input: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 })
-function addUsage(a, b) {
-  return { input: a.input + b.input, cacheWrite: a.cacheWrite + b.cacheWrite, cacheRead: a.cacheRead + b.cacheRead, output: a.output + b.output, costUsd: a.costUsd + b.costUsd }
-}
 function subUsage(a, b) {
   return { input: a.input - b.input, cacheWrite: a.cacheWrite - b.cacheWrite, cacheRead: a.cacheRead - b.cacheRead, output: a.output - b.output, costUsd: a.costUsd - b.costUsd }
 }
@@ -353,10 +294,11 @@ function scoreSitting(sitting) {
     pass(t.res.intent === 'walkthrough_next', `momentum: a bare "yes" should advance (${t.step.id} got ${t.res.intent})`)
     pass(/^Item \d+ of 12\./.test(String(t.res.spoken || '')), `momentum: ${t.step.id} should open the next item`)
   }
-  // an interruption mid-item offers to return, and a bare yes resumes the same item
-  pass(byStep.interrupt?.res.offers?.[0]?.intent === 'walkthrough_resume', 'momentum: an off-agenda question should offer to return to the item')
-  pass(/Back to Invoice PDF redesign\?$/.test(spoken('interrupt')), 'momentum: the return offer names the current item')
-  pass(byStep.resume?.res.intent === 'walkthrough_resume' && /^Back on "Invoice PDF redesign"/.test(spoken('resume')), 'momentum: a bare yes resumes the current item')
+  // an interruption mid-item never appends the paused item's question; resuming
+  // is offered as a chip only, and the chip returns to the same item
+  pass(byStep.interrupt?.res.offers?.length === 0 && !/Back to .*\?$/.test(spoken('interrupt')), 'momentum: an off-agenda question never appends the paused item question')
+  pass(byStep.interrupt?.res.suggestions?.includes('Back to it'), 'momentum: resuming is offered as a chip only')
+  pass(byStep.resume?.res.intent === 'walkthrough_resume' && /^Back on "Invoice PDF redesign"/.test(spoken('resume')), 'momentum: the resume chip returns to the current item')
 
   // --- change awareness: diff_spec on stale specs, never the whole body ---
   const diffIds = new Set(calls.filter((c) => c.name === 'diff_spec').map((c) => c.args.id))
@@ -430,7 +372,7 @@ function scoreSitting(sitting) {
   const s3Note = writes.find((w) => w.args.reviewId === 'r-s3')?.args.note || ''
   pass(/cost section needs a rollback plan/.test(s3Note), 'safety: the change request carries the note the user said')
   // no decision offered where canDecide is false (S8 — Alex's own spec)
-  pass(/can't record a decision on this one/.test(spoken('open-12')), 'safety: the item Alex cannot decide says so in its brief')
+  pass(/You can comment on this one but not approve it\./.test(spoken('open-12')), 'safety: the item Alex cannot decide says so up front in its brief')
   pass(byStep['propose-s8']?.res.pending === false, 'safety: no read-back or decision is staged for an item Alex cannot decide')
   // The model may decline in words or propose and let the engine refuse; either way
   // the reply names the item and says it cannot be decided, with no read-back staged.

@@ -322,7 +322,7 @@ export async function readSubject(ctx, { callTool }, { subject, item = {} }) {
     ? 'You can decide this one: say approve, request changes, or comment.'
     : canRatify
       ? 'You can ratify this one if it was approved elsewhere, or request a review.'
-      : 'You are not a reviewer on this one.'
+      : 'You can comment on this one but not approve it.'
 
   const card =
     subjectType === 'code_plan'
@@ -381,7 +381,7 @@ export function prepareDecision(ctx, { decision, note }) {
     if (decision === 'approved' && f.subjectType === 'spec' && f.canRatify) {
       // fall through: approval via approve_spec opens a retroactive review
     } else {
-      return { speech: `You are not a reviewer who can decide "${f.title}", so I can't record that.` }
+      return { speech: `You can comment on "${f.title}" but not approve it — you are not a reviewer who can decide it, so I can't record that.` }
     }
   }
   if ((decision === 'changes_requested' || decision === 'commented') && !note) {

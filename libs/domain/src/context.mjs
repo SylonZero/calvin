@@ -5,7 +5,7 @@
  */
 
 import { remainingMinutes } from './walkthrough.mjs'
-import { plainSectionLabel } from '../../infrastructure/plain.mjs'
+import { plainSectionLabelFor } from '../../infrastructure/plain.mjs'
 
 const DEFAULT_CONFIRMATION_TTL_MS = 120_000
 const DEFAULT_OFFER_TTL_MS = 120_000
@@ -31,6 +31,8 @@ export function createContext({ user = null } = {}) {
     lastIntent: null, // { intent, args } of the previous turn
     lastSection: null, // { specId, slug, heading, title } of the section last read
     ritual: null, // active ritual: { id, title, role, allowedTools, steps, stepIndex, completed, startedAt }
+    pausedWalk: null, // the paused review pass (a whole queue-walkthrough ritual with its walk) while another task runs
+    awaitingFeatureTopic: false, // Build a feature asked "what should people be able to do?" and waits for the idea
     lastCheckedAt: null, // checkedAt from the last get_my_work / list_notifications (for `since`)
     walkthroughCheckedAt: null, // checkedAt saved by the last queue walkthrough sitting (for `since`)
     modelSegment: null, // { key, startIndex, system } — the append-only model-led conversation: one per walkthrough item, or one free conversation
@@ -156,11 +158,12 @@ export function contextSummary(ctx) {
             key: a.key,
             title: a.title,
             section: a.section,
-            sectionLabel: plainSectionLabel(a.section),
+            sectionLabel: plainSectionLabelFor({ section: a.section, canDecide: Boolean(a.canDecide || a.canRatify), canRatify: Boolean(a.canRatify) }),
             subjectType: a.subjectType,
             subjectId: a.subjectId,
             version: a.version ?? null,
             canDecide: Boolean(a.canDecide || a.canRatify),
+            canRatify: Boolean(a.canRatify),
             running: Boolean(a.running),
             line: a.line || null,
             effort: a.effort ?? null,
@@ -169,6 +172,22 @@ export function contextSummary(ctx) {
           results: (ctx.ritual.walk.outcomes || []).map((o) => ({ index: o.index, key: o.key, title: o.title, outcome: o.outcome, detail: o.detail || null })),
         }
       : null,
+    // A review pass paused for another task (plan a feature, hand off, …):
+    // the header and left rail show "Review pass paused · item N of M · Resume".
+    pausedWalkthrough: (() => {
+      const pw = ctx.pausedWalk
+      const w = pw?.walk
+      if (!w || w.phase === 'closed' || pw.completed) return null
+      const total = (w.agenda || []).length
+      const cursor = Math.min(Number(w.cursor) || 0, Math.max(total - 1, 0))
+      return {
+        cursor,
+        total,
+        item: w.agenda?.[cursor]?.title || null,
+        handled: (w.outcomes || []).length,
+        label: `Review pass paused · item ${cursor + 1} of ${Math.max(total, 1)}`,
+      }
+    })(),
     pendingOffer: ctx.pendingOffer
       ? {
           intent: ctx.pendingOffer.intent,

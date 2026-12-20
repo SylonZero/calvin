@@ -23,6 +23,21 @@ export function plainSectionLabel(section) {
   return key.replace(/_/g, ' ')
 }
 
+/** True when the user is on the review but cannot record a decision on it. */
+export function cannotDecide(row = {}) {
+  return row.canDecide === false && row.canRatify !== true
+}
+
+/**
+ * Section label for a specific row/item: a blocking item the user cannot
+ * decide is "Waiting on your comment", never "Needs your decision".
+ */
+export function plainSectionLabelFor(row = {}) {
+  const sec = String(row.section || '')
+  if (sec === 'blocking' && cannotDecide(row)) return 'Waiting on your comment'
+  return plainSectionLabel(sec)
+}
+
 export function subjectLabel(subjectType) {
   return subjectType === 'code_plan' ? 'Code plan' : subjectType === 'spec' ? 'Spec' : 'Item'
 }
@@ -30,11 +45,18 @@ export function subjectLabel(subjectType) {
 const WHY_PLAIN = {
   gated: 'This product is gated',
   required: 'Your review is required',
+  optional: 'This review is optional',
   'last required reviewer': 'Your decision is the last one it needs',
   mentioned: 'You were mentioned in a comment',
   'content changed': 'The content changed',
   'deferred until changed': 'It came back after you deferred it',
   'no decision': "You can't record a decision on this one",
+  overdue: "It's past its review date",
+  'due within 3 days': "It's due within 3 days",
+  'work in flight': 'Code is already being built against it',
+  'already delivered': 'The work is already delivered',
+  'not started': 'No work has started on it yet',
+  'in progress': 'Work is already in progress',
 }
 
 /** One plain sentence describing a queue row (never the raw CodePlans headline). */
@@ -47,6 +69,7 @@ export function plainRowLine(row = {}) {
   const built = running ? 'being built' : /deliver|built|complete|shipped/.test(delivery) ? 'built' : 'in flight'
   switch (sec) {
     case 'blocking':
+      if (cannotDecide(row)) return 'Waiting on your comment'
       return row.required === false ? 'Needs your decision' : "Can't go live until you decide"
     case 'look_again':
       return row.versionsBehind
@@ -67,26 +90,37 @@ export function plainRowLine(row = {}) {
   }
 }
 
+/** One raw CodePlans reason tag → a plain phrase (null when it has no plain form). */
+export function plainWhyTag(tag) {
+  const s = String(tag || '').trim()
+  if (!s) return null
+  const lower = s.toLowerCase()
+  if (WHY_PLAIN[lower]) return WHY_PLAIN[lower]
+  const changed = s.match(/^(\d+)\s+versions?\s+changed$/i)
+  if (changed) return `${changed[1]} version${changed[1] === '1' ? '' : 's'} changed since you approved`
+  const blocks = s.match(/^blocks\s+(\d+)\s+(.+)$/i)
+  if (blocks) return `It blocks ${blocks[1]} ${blocks[2]}`
+  const waiting = s.match(/^waiting\s+(\d+)\s+days?$/i)
+  if (waiting) return `It's been waiting ${waiting[1]} day${waiting[1] === '1' ? '' : 's'}`
+  if (/deferr/i.test(s)) return 'It came back after you deferred it'
+  if (/mention/i.test(s)) return 'You were mentioned in a comment'
+  if (/critical work item linked/i.test(s)) return 'A critical work item is linked'
+  if (/high work item linked/i.test(s)) return 'A high-priority work item is linked'
+  if (/changed/i.test(s)) return 'The content changed'
+  // A tag that is already a plain sentence ("Claude Code is already working
+  // on it") can be shown as-is; a raw tag ("some_future_tag", "overdue")
+  // never reaches the card.
+  if (/^[A-Z][a-z]+(?:\s+[A-Za-z0-9']+)+\.?$/.test(s)) return s
+  return null
+}
+
 /** Plain "why it matters" lines from the row's data (no raw reason tags). */
 export function plainWhy(row = {}) {
   const why = Array.isArray(row.why) ? row.why : []
   const out = []
   for (const w of why) {
-    const s = String(w || '').trim()
-    if (!s) continue
-    let plain = WHY_PLAIN[s.toLowerCase()]
-    if (!plain) {
-      const changed = s.match(/^(\d+)\s+versions?\s+changed$/i)
-      if (changed) plain = `${changed[1]} version${changed[1] === '1' ? '' : 's'} changed since you approved`
-    }
-    if (!plain && /deferr/i.test(s)) plain = 'It came back after you deferred it'
-    if (!plain && /mention/i.test(s)) plain = 'You were mentioned in a comment'
-    if (!plain && /^blocks\s+(\d+)\s+(.+)$/i.test(s)) plain = `It blocks ${s.match(/^blocks\s+(\d+)\s+(.+)$/i)[1]} ${s.match(/^blocks\s+(\d+)\s+(.+)$/i)[2]}`
-    if (!plain && /critical work item linked/i.test(s)) plain = 'A critical work item is linked'
-    if (!plain && /high work item linked/i.test(s)) plain = 'A high-priority work item is linked'
-    if (!plain && /changed/i.test(s)) plain = 'The content changed'
-    if (!plain && /^(not started|in progress|draft|open)$/i.test(s)) continue
-    out.push(plain || s.replace(/_/g, ' '))
+    const plain = plainWhyTag(w)
+    if (plain) out.push(plain)
   }
   if (!out.length) out.push(plainRowLine(row))
   return [...new Set(out)]

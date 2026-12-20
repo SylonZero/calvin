@@ -155,7 +155,8 @@ test('foreman offer: "no" declines the event and runs nothing', async () => {
 })
 
 test('foreman offer: snooze re-queues the event and honors "snooze for N minutes"', async () => {
-  const clock = { t: new Date(2026, 11, 20, 7, 0).getTime() }
+  // Start from the real clock: the offer TTL is checked against Date.now().
+  const clock = { t: Date.now() }
   const { o, foreman, store, harness } = wire({ now: () => clock.t })
   await finishedLoginEvent(harness, foreman, clock.t)
   const event = foreman.claim(clock.t)

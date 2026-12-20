@@ -20,7 +20,7 @@
  */
 
 import { getActiveProject, listDecisions, listForemanEvents, listProjects } from '../db/repositories.mjs'
-import { plainRowLine, plainSectionLabel, plainWhy } from '../plain.mjs'
+import { plainRowLine, plainSectionLabel, plainSectionLabelFor, plainWhy } from '../plain.mjs'
 
 const FALLBACK_SECTION_LABELS = Object.freeze({
   blocking: 'Needs your decision',
@@ -50,6 +50,8 @@ export const DECISION_KIND_LABELS = Object.freeze({
   harness_handoff: 'Hand-off',
   review_decision: 'Decision',
   registry_write: 'Recorded',
+  feature_spec: 'Spec',
+  feature_plan: 'Code plan',
   memory_write: 'Memory',
   memory_forget: 'Memory',
   ritual_write: 'Ritual',
@@ -163,6 +165,9 @@ function mapQueueRow(row, section, label) {
     product: row.product || row.productName || null,
     running: false,
   }
+  // A blocking row the user cannot decide is "Waiting on your comment", never
+  // "Needs your decision" (the left rail and chips follow the same rule).
+  base.sectionLabel = plainSectionLabelFor(base)
   base.line = plainRowLine(base)
   return base
 }

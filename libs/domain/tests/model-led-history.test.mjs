@@ -134,7 +134,10 @@ test('model-led history is append-only within a walkthrough item segment and sta
   const free = groups.find((g) => g.key === 'free')
   assert.ok(free, 'ending the walkthrough starts a new free conversation')
   assert.equal(free.calls[0].req.messages.length, 1)
-  assert.equal(free.calls[0].req.system, MODEL_LED_SYSTEM_PROMPT)
+  // No walkthrough or focus context in a free segment; the stable prompt is
+  // fixed and the dynamic block still states what the key can write.
+  assert.equal(free.calls[0].req.system.stable, MODEL_LED_SYSTEM_PROMPT)
+  assert.match(free.calls[0].req.system.dynamic, /WRITES — the user's key can record review decisions/)
 })
 
 test('the free model conversation starts fresh after 12 user turns (and stays append-only before that)', async () => {
@@ -148,6 +151,7 @@ test('the free model conversation starts fresh after 12 user turns (and stays ap
   assert.equal(groups[0].calls[0].req.messages.length, 1)
   assert.equal(groups[1].calls[0].req.messages.length, 1, 'the 13th turn starts a new conversation with only the current user turn')
   assert.equal(groups[1].calls[0].req.messages[0].content, 'Consider this thought number 13')
-  assert.equal(groups[0].calls[0].req.system, MODEL_LED_SYSTEM_PROMPT)
-  assert.equal(groups[1].calls[0].req.system, MODEL_LED_SYSTEM_PROMPT)
+  assert.equal(groups[0].calls[0].req.system.stable, MODEL_LED_SYSTEM_PROMPT)
+  assert.equal(groups[1].calls[0].req.system.stable, MODEL_LED_SYSTEM_PROMPT)
+  assert.equal(groups[0].calls[0].req.system.dynamic, groups[1].calls[0].req.system.dynamic, 'the free dynamic context is the same on both segments')
 })

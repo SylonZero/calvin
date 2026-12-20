@@ -8,7 +8,7 @@
  * proposals are shaped here so the gate stays deterministic.
  */
 
-import { effortMinutes, plainRowLine, plainSectionLabel, plainWhy } from '../../infrastructure/plain.mjs'
+import { effortMinutes, plainRowLine, plainSectionLabel, plainSectionLabelFor, plainWhy } from '../../infrastructure/plain.mjs'
 
 export const SECTION_LABELS = {
   blocking: 'needs your decision',
@@ -23,6 +23,33 @@ export const SECTION_LABELS = {
 export function sectionCountLabel(section, count) {
   if (section === 'blocking') return count === 1 ? 'needs your decision' : 'need your decision'
   return sectionLabel(section)
+}
+
+/** Can the user record a decision on this item (approve / request changes)? */
+export function itemCanDecide(item) {
+  return Boolean(item && (item.canDecide || item.canRatify))
+}
+
+/**
+ * Section label for one item: a blocking item the user cannot decide is
+ * "waiting on your comment", never "needs your decision".
+ */
+export function sectionLabelFor(item) {
+  const sec = String(item?.section || '')
+  if (sec === 'blocking' && !itemCanDecide(item)) return 'waiting on your comment'
+  return sectionLabel(sec)
+}
+
+/** Count form of sectionLabelFor ("1 needs your decision", "2 waiting on your comment"). */
+export function sectionCountLabelFor(item) {
+  const sec = String(item?.section || '')
+  if (sec === 'blocking' && itemCanDecide(item)) return 'needs your decision'
+  return sectionLabelFor(item)
+}
+
+/** Plain card form of sectionLabelFor ("Needs your decision" / "Waiting on your comment"). */
+export function cardSectionLabelFor(item) {
+  return plainSectionLabelFor(item)
 }
 
 export const AGENDA_SECTIONS = ['blocking', 'look_again', 'catch_up', 'requested', 'unrequested', 'optional']
@@ -133,9 +160,13 @@ export function composeBrief({ agenda, summary, myWork, lastCheckedAt = null, qu
   const total = agenda.length
   const queueTotal = Number(summary?.total ?? Math.max(total, queueRows.length))
   const counts = {}
-  for (const it of agenda) counts[it.section] = (counts[it.section] || 0) + 1
-
-  const countParts = AGENDA_SECTIONS.filter((s) => counts[s]).map((s) => `${counts[s]} ${sectionCountLabel(s, counts[s])}`)
+  for (const it of agenda) {
+    const key = sectionLabelFor(it)
+    counts[key] = (counts[key] || 0) + 1
+  }
+  // Keep the section order: each agenda item's label is already in plain words.
+  const countKeys = [...new Set(agenda.map((it) => sectionLabelFor(it)))]
+  const countParts = countKeys.map((k) => `${counts[k]} ${k === 'needs your decision' && counts[k] > 1 ? 'need your decision' : k}`)
   const lines = []
   if (queueTotal > total) {
     lines.push(`What's waiting for review has ${queueTotal} item${queueTotal === 1 ? '' : 's'}; this sitting covers the top ${total}${countParts.length ? `: ${countParts.join(', ')}` : ''}.`)
@@ -143,9 +174,13 @@ export function composeBrief({ agenda, summary, myWork, lastCheckedAt = null, qu
     lines.push(`What's waiting for review has ${total} item${total === 1 ? '' : 's'}${countParts.length ? `: ${countParts.join(', ')}` : ''}.`)
   }
 
-  const blockers = agenda.filter((it) => it.section === 'blocking')
+  const blockers = agenda.filter((it) => it.section === 'blocking' && itemCanDecide(it))
+  const waitingComment = agenda.filter((it) => it.section === 'blocking' && !itemCanDecide(it))
   if (blockers.length) lines.push(`Needs your decision: ${listTitles(blockers.map((b) => b.title))}.`)
   else lines.push('Nothing needs your decision right now.')
+  if (waitingComment.length) {
+    lines.push(`Waiting on your comment (you can comment on ${waitingComment.length === 1 ? 'this one' : 'these'} but not approve): ${listTitles(waitingComment.map((b) => b.title))}.`)
+  }
 
   const needs = Array.isArray(myWork?.needsYou) ? myWork.needsYou : []
   const changed = needs.filter((n) => n.isNew || n.isChanged)
@@ -175,12 +210,12 @@ export function composeBrief({ agenda, summary, myWork, lastCheckedAt = null, qu
   const inAgenda = new Set(agenda.map((it) => it.key))
   const leftOut = (Array.isArray(queueRows) ? queueRows : []).filter((r) => r?.subjectId && !inAgenda.has(r.key || `${r.subjectType === 'code_plan' ? 'code_plan' : 'spec'}:${r.subjectId}`))
   if (leftOut.length) {
-    const names = leftOut.slice(0, 4).map((r) => `"${r.title}" (${sectionLabel(r.section)}${r.canDecide || r.canRatify ? '' : ', no decision'})`)
+    const names = leftOut.slice(0, 4).map((r) => `"${r.title}" (${sectionLabelFor(r)}${r.canDecide || r.canRatify ? '' : ', no decision'})`)
     lines.push(`${leftOut.length} more waiting after this sitting: ${names.join(', ')}${leftOut.length > 4 ? ` and ${leftOut.length - 4} more` : ''}.`)
   }
 
   if (total) {
-    const order = agenda.slice(0, 5).map((it, i) => `${i + 1}. ${it.headline} (${sectionLabel(it.section)})`)
+    const order = agenda.slice(0, 5).map((it, i) => `${i + 1}. ${it.headline} (${sectionLabelFor(it)})`)
     lines.push(`Suggested order: ${order.join(' ')}${total > 5 ? ` And ${total - 5} more after those.` : ''}`)
   }
 
@@ -188,8 +223,8 @@ export function composeBrief({ agenda, summary, myWork, lastCheckedAt = null, qu
   const question = first ? `Start with "${first.title}"?` : null
   const speech = lines.join(' ')
   const detail = [
-    ...agenda.map((it, i) => `${i + 1}. [${sectionLabel(it.section)}] ${it.title}${it.productName ? ` · ${it.productName}` : ''}${it.canDecide ? '' : ' · no decision'}`),
-    ...(leftOut.length ? ['', 'After this sitting:', ...leftOut.map((r) => `  [${sectionLabel(r.section)}] ${r.title}${r.canDecide || r.canRatify ? '' : ' · no decision'}`)] : []),
+    ...agenda.map((it, i) => `${i + 1}. [${sectionLabelFor(it)}] ${it.title}${it.productName ? ` · ${it.productName}` : ''}${itemCanDecide(it) ? '' : ' · no decision'}`),
+    ...(leftOut.length ? ['', 'After this sitting:', ...leftOut.map((r) => `  [${sectionLabelFor(r)}] ${r.title}${r.canDecide || r.canRatify ? '' : ' · no decision'}`)] : []),
     '',
     `checkedAt: ${myWork?.checkedAt || '—'}`,
   ].join('\n')
@@ -198,7 +233,11 @@ export function composeBrief({ agenda, summary, myWork, lastCheckedAt = null, qu
 
 /** Deterministic brief for the current item: headline, what changed, comments, decision prompt. */
 export function composeItemBrief({ item, index, total, diff = null, diffError = null, outline = null, plan = null, comments = [], remainingMin = null }) {
+  const canDecide = itemCanDecide(item)
   const lines = [`Item ${index + 1} of ${total}. ${item.headline}`]
+  // Say this up front: never let the user think they can approve something
+  // their role cannot decide.
+  if (!canDecide) lines.push('You can comment on this one but not approve it.')
 
   if (item.subjectType === 'spec') {
     if (diff && Array.isArray(diff.sections)) {
@@ -241,16 +280,15 @@ export function composeItemBrief({ item, index, total, diff = null, diffError = 
     lines.push(`${threads.length} open comment thread${threads.length === 1 ? '' : 's'}; latest from ${latest.authorName || 'someone'}: "${body.slice(0, 90)}${body.length > 90 ? '…' : ''}".`)
   }
 
-  const canDecide = item.canDecide || item.canRatify
   lines.push(
     canDecide
       ? 'You can decide this one: approve it, request changes, comment, defer, or skip.'
-      : "You can't record a decision on this one — you can comment, defer, or skip.",
+      : 'You can comment, defer, or skip it.',
   )
 
   const speech = lines.join(' ')
   const detail = [
-    `${item.title} · ${item.subjectType === 'spec' ? 'spec' : 'code plan'} · ${sectionLabel(item.section)}${item.productName ? ` · ${item.productName}` : ''} · version ${item.version ?? '?'}`,
+    `${item.title} · ${item.subjectType === 'spec' ? 'spec' : 'code plan'} · ${sectionLabelFor(item)}${item.productName ? ` · ${item.productName}` : ''} · version ${item.version ?? '?'}`,
     `reviewId: ${item.reviewId || '—'} · canDecide: ${item.canDecide}${item.canRatify ? ' · canRatify: true' : ''}`,
     ...(diff?.sections || []).map((s) => `  [${s.change}] ${s.heading}`),
     ...(plan ? (plan.tasks || []).map((t) => `  [${t.status}] ${t.title}`) : []),
@@ -267,15 +305,16 @@ export function composeItemBrief({ item, index, total, diff = null, diffError = 
     kindLabel: `Review pass · Item ${index + 1} of ${total}`,
     title: item.title,
     subjectLabel: item.subjectType === 'spec' ? 'Spec' : 'Code plan',
-    sectionLabel: plainSectionLabel(item.section),
+    sectionLabel: cardSectionLabelFor(item),
     section: item.section,
-    meta: `${item.productName ? `${item.productName} · ` : ''}version ${item.version ?? '—'}${item.canDecide || item.canRatify ? '' : ' · no decision'}`,
+    meta: `${item.productName ? `${item.productName} · ` : ''}version ${item.version ?? '—'}${canDecide ? '' : ' · you can comment, not approve'}`,
     version: item.version ?? null,
     reviewId: item.reviewId || null,
     index,
     total,
-    canDecide: Boolean(item.canDecide || item.canRatify),
+    canDecide,
     canRatify: Boolean(item.canRatify),
+    notice: canDecide ? null : 'You can comment on this one but not approve it.',
     running: Boolean(item.running),
     why: plainWhy(item),
     changed: changed.slice(0, 8),
@@ -307,7 +346,7 @@ export function walkthroughModelContext(walk, ctx = {}) {
     `- Use the right id: diff_spec, get_spec_outline, get_spec_section and list_comments (subjectType "${item.subjectType}") take the item id ${item.subjectId} — not the reviewId. decide_review (reviewId ${item.reviewId || '—'}, expectedVersion ${item.version ?? '?'}), add_comment and defer_review_item use the reviewId. approve_spec is for specs only.`,
     '- To record anything, call the write tool: decide_review (reviewId, expectedVersion, decision), approve_spec, add_comment, or defer_review_item (untilChanged: true for "not now"). The application reads it back and asks for an explicit yes; never claim it is recorded.',
     '- Never record or propose anything the user did not state. Never offer a decision when the user cannot decide the item.',
-    `- If the user asks something off-agenda, answer briefly from the tools, then bring them back to "${item.title}".`,
+    `- If the user asks something off-agenda, answer briefly from the tools. Do not end with a question about returning to "${item.title}" — the application offers "Back to it" as a chip.`,
     '- Reply in 2 to 4 short spoken sentences. The application adds the closing question and the next-item offer itself.',
   ]
     .filter((l) => l !== undefined)
@@ -467,5 +506,30 @@ export function composeResume(walk) {
   const item = walk?.agenda?.[walk.cursor]
   if (!item) return 'There is no item open.'
   const left = walk.agenda.length - walk.cursor - 1
-  return `Back on "${item.title}"${left ? ` — ${left} more after this one` : ' — the last item'}. Approve it, request changes, comment, defer, or skip.`
+  const actions = itemCanDecide(item)
+    ? 'Approve it, request changes, comment, defer, or skip.'
+    : 'You can comment on it, defer it, or skip it — you can comment but not approve it.'
+  return `Back on "${item.title}"${left ? ` — ${left} more after this one` : ' — the last item'}. ${actions}`
+}
+
+/**
+ * Model-led context while the review pass is between items (e.g. right after
+ * the opening brief, when the user says "tell me more"): the active ritual,
+ * what was just shown and the item in focus.
+ */
+export function walkthroughBriefModelContext(walk, ritual = null) {
+  if (!walk) return ''
+  const agenda = walk.agenda || []
+  const focus = agenda[Math.min(Number(walk.cursor) || 0, Math.max(agenda.length - 1, 0))] || null
+  const brief = walk.brief?.speech || walk.currentBrief?.speech || ''
+  const lines = [
+    `ACTIVE RITUAL — "${ritual?.title || 'Review pass'}" (${ritual ? `step ${Math.min((ritual.stepIndex || 0) + 1, ritual.steps?.length || 1)} of ${ritual.steps?.length || 1}` : 'review pass'}), phase ${walk.phase}.`,
+    brief ? `What the user was just shown: ${String(brief).slice(0, 1400)}` : '',
+    agenda.length ? `The queue in order: ${agenda.slice(0, 12).map((it, i) => `${i + 1}. ${it.title} (${sectionLabelFor(it)})`).join('; ')}.` : '',
+    focus
+      ? `The item in focus: "${focus.title}" — ${focus.subjectType === 'spec' ? 'spec' : 'code plan'} (id ${focus.subjectId})${focus.productName ? `, ${focus.productName}` : ''}, version ${focus.version ?? '?'}, ${sectionLabelFor(focus)}, reviewId ${focus.reviewId || 'none'}. ${itemCanDecide(focus) ? 'The user can decide it.' : 'The user can comment on it but not approve it.'}`
+      : '',
+    focus ? `"tell me more" right after the opening brief refers to the item in focus ("${focus.title}") or the queue just shown. Use diff_spec, get_spec_outline or get_code_plan with the item id ${focus.subjectId}; never read a whole spec body.` : '',
+  ]
+  return lines.filter(Boolean).join('\n')
 }

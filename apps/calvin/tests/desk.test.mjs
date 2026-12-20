@@ -4,6 +4,7 @@ import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createAppServer } from '../../../libs/infrastructure/server/http-server.mjs'
+import { buildDesk } from '../../../libs/infrastructure/server/desk.mjs'
 import { Orchestrator } from '../../../libs/domain/src/orchestrator.mjs'
 import { lensLabel } from '../../../libs/domain/src/skills/my-work.mjs'
 import { openDatabase, recordDecision, upsertForemanEvent, upsertProject } from '../../../libs/infrastructure/db/index.mjs'
@@ -267,4 +268,55 @@ test('/api/memory returns closed facts as history for "What we believed before"'
   assert.equal(list.data.history[0].text, 'I use pnpm workspaces')
   assert.ok(list.data.history[0].validTo)
   assert.equal(list.data.history[0].supersededBy, list.data.facts[0].id)
+})
+
+test('desk rows: a blocking item the user cannot decide reads "Waiting on your comment" with plain why lines', async () => {
+  const row = {
+    key: 'spec:s1', subjectType: 'spec', subjectId: 's1', title: 'API Gateway v2 contract', section: 'blocking',
+    version: 2, canDecide: false, canRatify: false, why: ['last required reviewer', 'overdue', 'work in flight'],
+    effort: 'small', verb: 'Review', headline: 'API Gateway v2 contract needs your review; it is blocking.',
+  }
+  const summary = { total: 1, sections: [{ section: 'blocking', count: 1 }], suggestedPass: [{ section: 'blocking', count: 1 }], next: [row] }
+  const client = {
+    async callTool(name, args = {}) {
+      if (name === 'get_review_queue') return args.section ? { items: [row], total: 1 } : summary
+      return {}
+    },
+  }
+  const desk = await buildDesk({ session: { orchestrator: { client } }, configured: true, fetchImpl: async () => ({ ok: false }) })
+  const r = desk.queue.rows[0]
+  assert.equal(r.sectionLabel, 'Waiting on your comment', 'never "Needs your decision" for a row the user can only comment on')
+  assert.equal(r.line, 'Waiting on your comment')
+  assert.equal(r.canDecide, false)
+  assert.deepEqual(r.whyPlain, ['Your decision is the last one it needs', "It's past its review date", 'Code is already being built against it'])
+  for (const raw of ['last required reviewer', 'overdue', 'work in flight']) {
+    assert.equal(r.whyPlain.includes(raw), false, `no raw tag "${raw}" in the why lines`)
+  }
+})
+
+test('review pass pauses for a plan request: /api/turn returns pausedWalkthrough and a DRAFT spec card', async (t) => {
+  const { base } = await startApp(t)
+  const sessionId = await startSession(base)
+  const turn = (text) => jsonReq(`${base}/api/turn`, 'POST', { sessionId, modality: 'text', text })
+  let res = await turn('Start a review pass')
+  assert.equal(res.data.state.walkthrough.phase, 'item')
+  assert.equal(res.data.state.pausedWalkthrough, null)
+  res = await turn('plan a feature for Tally: let customers export their invoices as CSV')
+  assert.equal(res.data.intent, 'start_ritual')
+  assert.equal(res.data.pending, true)
+  assert.equal(res.data.card.draft, 'spec')
+  assert.equal(res.data.card.actions.includes('Edit'), true)
+  assert.equal(res.data.state.ritual.id, 'plan-a-feature')
+  assert.equal(res.data.state.pausedWalkthrough.label, 'Review pass paused · item 1 of 3')
+  assert.equal(res.data.offers.length, 0, 'the paused pass never appends its question to a reply about something else')
+  assert.ok(res.data.suggestions.includes('Resume review pass'))
+  // Nothing is pending after Not now, and the pass is still paused.
+  res = await turn('Not now')
+  assert.equal(res.data.pending, false)
+  assert.equal(res.data.state.pausedWalkthrough.label, 'Review pass paused · item 1 of 3')
+  res = await turn('Resume review pass')
+  assert.equal(res.data.intent, 'walkthrough_resume')
+  assert.equal(res.data.state.walkthrough.phase, 'item')
+  assert.equal(res.data.state.walkthrough.cursor, 0)
+  assert.equal(res.data.state.pausedWalkthrough, null)
 })
