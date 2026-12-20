@@ -26,17 +26,30 @@ export const REGISTRY_COPY = 'Calvin keeps every spec, plan and decision in a sp
  * disabled buttons with no action, no form and no waitlist (keyboard focus
  * skips them).
  */
-export function registryCardsHtml(registries, { selected = 'codeplans', action = null } = {}) {
+export function registryCardsHtml(registries, { selected = 'codeplans', action = null, connected = false } = {}) {
   const list = Array.isArray(registries) && registries.length ? registries : DEFAULT_REGISTRIES
   const cards = list.map((r) => {
     const available = r.status === 'available'
     const on = available && r.id === selected
-    const inner = `<span class="reg-top"><b>${esc(r.name || r.id)}</b>${available ? (on ? '<span class="badge on">Active</span>' : '') : '<span class="badge soon">Coming soon</span>'}</span><span class="reg-d">${esc(r.description || '')}</span>`
+    // An available registry reads "Available" until it is connected, then "Connected".
+    const badge = available ? (connected ? '<span class="badge on">Connected</span>' : '<span class="badge">Available</span>') : '<span class="badge soon">Coming soon</span>'
+    const inner = `<span class="reg-top"><b>${esc(r.name || r.id)}</b>${badge}</span><span class="reg-d">${esc(r.description || '')}</span>`
     if (!available) return `<button type="button" class="registry-card soon" disabled aria-disabled="true" tabindex="-1">${inner}</button>`
     if (action) return `<button type="button" class="registry-card${on ? ' active' : ''}" role="radio" aria-checked="${on}" data-act="${esc(action)}" data-v="${esc(r.id)}">${inner}</button>`
     return `<div class="registry-card${on ? ' active' : ''}" role="radio" aria-checked="${on}" tabindex="${on ? '0' : '-1'}">${inner}</div>`
   })
   return `<div class="registry-cards" role="radiogroup" aria-label="Spec registry">${cards.join('')}</div>`
+}
+
+/** The registry's base URL for display: host[:port] only, never the MCP endpoint path. */
+export function registryBaseUrl(account) {
+  const raw = String(account?.url || account?.mcpUrl || '').trim()
+  if (!raw) return ''
+  try {
+    return new URL(raw).host
+  } catch {
+    return raw.replace(/^https?:\/\//i, '').replace(/\/api\/mcp.*$/i, '').replace(/\/+$/, '')
+  }
 }
 
 export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = () => {} }) {
@@ -226,14 +239,14 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     const registryId = settings?.registry || 'codeplans'
     const connected = Boolean(settings?.account?.hasApiKey && (settings?.account?.mcpUrl || settings?.account?.url))
     const showForm = !connected || accEditing
-    const where = settings?.account?.url || settings?.account?.mcpUrl || ''
+    const baseUrl = registryBaseUrl(settings?.account)
     account.innerHTML = `
       <h3>Spec registry</h3>
       <p class="summary">${esc(REGISTRY_COPY)}</p>
-      ${registryCardsHtml(registries, { selected: registryId })}
+      ${registryCardsHtml(registries, { selected: registryId, connected })}
       <div class="registry-details" data-registry="codeplans">
         <h4>CodePlans</h4>
-        ${connected && !accEditing ? `<p class="registry-connected">Connected to CodePlans${where ? ` · <span class="muted">${esc(where)}</span>` : ''}${settings?.account?.name ? ` — ${esc(settings.account.name)}` : ''}. <button type="button" class="btn ghost" id="accChange">Change</button></p>` : ''}
+        ${connected && !accEditing ? `<p class="registry-connected">Connected to CodePlans${baseUrl ? ` at ${esc(baseUrl)}` : ''}${settings?.account?.name ? ` as ${esc(settings.account.name)}` : ''}. <button type="button" class="btn ghost" id="accChange">Change</button></p>` : ''}
         ${showForm ? accountFormHtml('acc') : ''}
         <div class="account-actions">
           <button type="button" class="btn" id="accLocalCodePlans">Set up a local CodePlans for me</button>
@@ -389,7 +402,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     } else if (step.id === 'welcome') {
       body.innerHTML = `
         <p class="summary">${esc(REGISTRY_COPY)}</p>
-        ${registryCardsHtml(settings?.registries || DEFAULT_REGISTRIES, { selected: settings?.registry || 'codeplans' })}
+        ${registryCardsHtml(settings?.registries || DEFAULT_REGISTRIES, { selected: settings?.registry || 'codeplans', connected: Boolean(settings?.account?.hasApiKey && (settings?.account?.mcpUrl || settings?.account?.url)) })}
         <p class="summary">Connect Calvin to a CodePlans you already have, or let Calvin set up a local CodePlans for you (no terminal). Calvin uses your own API key — every action runs with your permissions and audit identity.</p>
         <div class="account-actions" style="margin-bottom:12px">
           <button type="button" class="btn" id="wizLocalCodePlans">Set up a local CodePlans for me</button>
@@ -496,7 +509,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
         <ul class="summary-list">
           <li><strong>Project:</strong> ${esc(wizardProject.name || 'not set')}${wizardProject.repoPath ? ` — ${esc(wizardProject.repoPath)}` : ''}</li>
           <li><strong>Spec registry:</strong> CodePlans${s.account?.url || s.account?.mcpUrl ? ` — ${esc(s.account.url || s.account.mcpUrl)}` : ' — not connected'}${s.account?.name ? ` (${esc(s.account.name)})` : ''}</li>
-          <li><strong>Inference:</strong> ${s.inference?.enabled ? `${esc(s.inference.provider)} · ${esc(s.inference.model)}` : 'off (deterministic router)'}</li>
+          <li><strong>Inference:</strong> ${s.inference?.enabled ? `${esc(s.inference.provider)} · ${esc(s.inference.model)}` : 'off (built-in replies only)'}</li>
           <li><strong>Voice:</strong> ${esc(s.voice?.voice || 'af_heart')} · speed ${esc(s.voice?.speed ?? 1)} · ${esc(s.voice?.language || 'en')}</li>
         </ul>`
       foot.innerHTML = `<button class="btn" id="wizBack">Back</button><button class="btn primary" id="wizFinish">Start using Calvin</button>`
@@ -591,8 +604,8 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     const initialChoice = choiceFromSettings(inf)
     el.innerHTML = `
       <h3>Inference</h3>
-      <p class="hint">Optional model inference for free-form routing and natural spoken replies. Local providers run on your machine; cloud providers send project content to the provider. When off or unreachable, Calvin falls back to its deterministic router and template replies.</p>
-      <label class="radio-card"><input type="checkbox" id="infEnabled" ${inf.enabled ? 'checked' : ''} /><span><strong>Use local inference</strong><small>Leave off to always use the deterministic router.</small></span></label>
+      <p class="hint">Optional model inference for free-form routing and natural spoken replies. Local providers run on your machine; cloud providers send project content to the provider. When off or unreachable, Calvin falls back to built-in replies.</p>
+      <label class="radio-card"><input type="checkbox" id="infEnabled" ${inf.enabled ? 'checked' : ''} /><span><strong>Use a model</strong><small>Off: Calvin answers from built-in replies only.</small></span></label>
       <div class="radio-list" id="infProviders" role="radiogroup" aria-label="Inference provider">
         ${INFERENCE_CHOICES.map((c) => `<label class="radio-card"><input type="radio" name="infProvider" value="${c.value}" ${c.value === initialChoice ? 'checked' : ''} /><span><strong>${esc(c.label)}</strong><small>${esc(c.desc)}</small></span></label>`).join('')}
       </div>
@@ -607,7 +620,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
         <label for="infTier">How much the model leads
           <select id="infTier">
             <option value="">Default for this provider/model</option>
-            <option value="routed" ${inf.tier === 'routed' ? 'selected' : ''}>Routed — the deterministic router leads</option>
+            <option value="routed" ${inf.tier === 'routed' ? 'selected' : ''}>Routed — quick replies without the model</option>
             <option value="model-led" ${inf.tier === 'model-led' ? 'selected' : ''}>Model-led — the model calls curated tools</option>
           </select>
         </label>
