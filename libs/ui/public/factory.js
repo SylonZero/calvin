@@ -316,7 +316,7 @@ async function startSession() {
   }
 }
 
-async function sendTurn(text, { modality = 'text', via = 'typed' } = {}) {
+async function sendTurn(text, { modality = 'text', via = 'typed', direct = null } = {}) {
   const utterance = String(text ?? '').trim()
   if (!utterance) return
   if (!S.sessionId) {
@@ -336,7 +336,8 @@ async function sendTurn(text, { modality = 'text', via = 'typed' } = {}) {
     const res = await fetch('/api/turn', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId: S.sessionId, modality, text: utterance, stream: true }),
+      // A direct action (Run a ritual, Exit, Resume, home) bypasses the router and the model.
+      body: JSON.stringify({ sessionId: S.sessionId, modality, text: utterance, stream: true, ...(direct ? { direct } : {}) }),
     })
     let result = null
     if (res.ok && res.body) {
@@ -551,6 +552,7 @@ const queueSections = () => {
   return Object.entries(counts).map(([section, count]) => ({ section, label: KIND_FALLBACK[section] || section, count }))
 }
 const pausedWalk = () => S.state?.pausedWalkthrough || null
+const pausedRitual = () => S.state?.pausedRitual || null
 const sessionCost = () => S.thread.reduce((sum, t) => sum + (Number(t.costUsd) || 0), 0)
 const focusRow = () => {
   const f = S.state?.focus
@@ -675,11 +677,11 @@ function renderTop() {
     ? `Quick questions run on ${inf.locality === 'local' ? `${m.name} on this Mac` : 'the configured model'}. Planning, reviews and memory run on ${m.name} through ${inf.label || 'the configured provider'}${inf.locality === 'cloud' ? ' (open model, leaves this Mac)' : ''}.`
     : 'Model off — Calvin answers from built-in replies only. Open Settings to turn on a model.'
   el.innerHTML = `
-    <div class="brand"><span class="bdot ${S.voice === 'waiting' ? 'ask' : S.voice !== 'idle' ? 'live' : ''}" aria-hidden="true"></span>Calvin</div>
+    <button class="brand" data-act="home" aria-label="Calvin — home"><span class="bdot ${S.voice === 'waiting' ? 'ask' : S.voice !== 'idle' ? 'live' : ''}" aria-hidden="true"></span>Calvin</button>
     <nav class="crumbs" aria-label="Where you are">
       <button data-act="panel" data-v="context" aria-label="Switch project">${esc(project || 'No project open')}</button>
-      ${showProduct ? `<span class="prod">/</span><button class="prod" data-act="panel" data-v="context">${esc(product)}</button>` : ''}
-      ${focus ? `<span>/</span><b>${esc(focus)}</b>` : ''}
+      ${showProduct ? `<span class="prod">/</span><button class="prod" data-act="sugg" data-v="Switch to ${esc(product)}" aria-label="Open the ${esc(product)} view">${esc(product)}</button>` : ''}
+      ${focus ? `<span>/</span><button class="crumb-item" data-act="sugg" data-v="Tell me about ${esc(focus)}" aria-label="Open ${esc(focus)}">${esc(focus)}</button>` : ''}
     </nav>
     <div class="spacer"></div>
     <button class="tbtn conn" data-act="panel" data-v="context" aria-label="Connections: Registry · CodePlans ${esc(c.codeplans)}, Claude Code ${c.agent ? 'ready' : 'not found'}, voice ${c.voice ? 'ready' : 'not running'}">
@@ -732,7 +734,7 @@ function renderDesk() {
   for (const row of queueRows().filter((r) => r.section === 'blocking')) {
     const canDecide = row.canDecide !== false
     const label = row.sectionLabel || (canDecide ? 'Needs your decision' : 'Waiting on your comment')
-    w.push(`<button class="ditem ${canDecide ? 'ask' : ''}" data-act="sugg" data-v="Start a review pass"><span class="k">${esc(label)}</span><span class="t">${esc(row.title)}</span><span class="s">${esc(row.line || '')}</span></button>`)
+    w.push(`<button class="ditem ${canDecide ? 'ask' : ''}" data-act="ritual" data-v="queue-walkthrough"><span class="k">${esc(label)}</span><span class="t">${esc(row.title)}</span><span class="s">${esc(row.line || '')}</span></button>`)
   }
   const sessions = S.desk?.sessions || []
   const runningCount = sessions.filter((s) => s.status === 'running').length
@@ -746,16 +748,18 @@ function renderDesk() {
     <div class="dsec"><div class="dsec-h"><span class="eyebrow">Running</span><span class="n">${runningCount}</span></div>
       ${sessions.length ? sessions.map((s) => {
         const label = s.status === 'running' ? 'Claude Code · running' : s.status === 'finished' ? 'Claude Code · finished, needs a look' : s.status === 'error' ? 'Claude Code · error' : 'Claude Code · idle'
-        const click = s.status === 'finished' ? 'Start the what-claude-code-built ritual' : "What's Claude Code doing?"
+        const finished = s.status === 'finished'
+        const click = finished ? 'Start the what-claude-code-built ritual' : "What's Claude Code doing?"
         const pct = s.total > 0 ? Math.min(100, Math.round((s.done / s.total) * 100)) : 0
-        return `<button class="ditem" data-act="sugg" data-v="${esc(click)}"><span class="k">${label}</span><span class="t">${esc(s.title)}</span><span class="s">${s.total > 0 ? `${s.done} of ${s.total} tasks` : esc(s.lastMessage || 'No tasks reported yet')}</span>${s.total > 0 ? `<span class="bar" aria-hidden="true"><i style="width:${pct}%"></i></span>` : ''}</button>`
+        return `<button class="ditem" ${finished ? 'data-act="ritual" data-v="review-what-the-harness-did"' : `data-act="sugg" data-v="${esc(click)}"`}><span class="k">${label}</span><span class="t">${esc(s.title)}</span><span class="s">${s.total > 0 ? `${s.done} of ${s.total} tasks` : esc(s.lastMessage || 'No tasks reported yet')}</span>${s.total > 0 ? `<span class="bar" aria-hidden="true"><i style="width:${pct}%"></i></span>` : ''}</button>`
       }).join('') : '<p class="empty">Nothing running.</p>'}</div>
     <div class="dsec"><div class="dsec-h"><span class="eyebrow">To review</span><span class="n">${openCount}</span></div>
-      ${pausedWalk() ? `<button class="ditem" data-act="sugg" data-v="Resume review pass"><span class="k">Review pass paused</span><span class="t">item ${Number(pausedWalk().cursor) + 1} of ${Number(pausedWalk().total) || 1}</span><span class="s">Resume</span></button>` : ''}
+      ${pausedWalk() ? `<button class="ditem" data-act="sugg" data-v="Resume review pass"><span class="k">Review pass paused</span><span class="t">Resume review pass · item ${Number(pausedWalk().cursor) + 1} of ${Number(pausedWalk().total) || 1}</span><span class="s">Pick up where you left off</span></button>` : ''}
+      ${pausedRitual() ? `<button class="ditem" data-act="sugg" data-v="Resume ${esc(pausedRitual().title)}"><span class="k">${esc(pausedRitual().title)} paused</span><span class="t">Resume ${esc(pausedRitual().title)} · step ${Number(pausedRitual().step) || 1} of ${Number(pausedRitual().total) || 1}</span><span class="s">Pick up where you left off</span></button>` : ''}
       ${sections.filter((s) => SECTION_ORDER.includes(s.section)).map((s) => {
         return `<div class="qrow ${s.section === 'blocking' && String(s.label || '').toLowerCase() === 'needs your decision' ? 'blk' : ''}"><span>${esc(s.label || KIND_FALLBACK[s.section] || s.section)}</span><b>${Number(s.count) || 0}</b></div>`
       }).join('')}
-      ${openCount && !activeWalk ? '<button class="btn full" data-act="sugg" data-v="Start a review pass" style="margin-top:4px">Start a pass</button>' : ''}
+      ${openCount && !activeWalk ? '<button class="btn full" data-act="ritual" data-v="queue-walkthrough" style="margin-top:4px">Start a pass</button>' : ''}
       ${activeWalk ? '<p class="empty">Pass in progress</p>' : ''}${!openCount ? '<p class="empty">All clear.</p>' : ''}</div>
     <div class="dsec"><div class="dsec-h"><span class="eyebrow">Recorded today</span><span class="n">${records.length}</span></div>
       ${records.length ? records.map((r) => `<div class="rec">${ICON.check}<span><span class="rk">${esc(r.kind)} · </span>${esc(r.title)}</span></div>`).join('') : '<p class="empty">Nothing recorded yet today.</p>'}</div>
@@ -816,9 +820,15 @@ function renderStage() {
   const ritual = S.state?.ritual
   const w = S.state?.walkthrough
   const pw = pausedWalk()
+  const pr = pausedRitual()
   if (pw && !(walkPresent() && w && w.phase !== 'closed')) {
     h += `<div class="walk paused" aria-label="Review pass paused">
       <div class="walk-h"><span class="eyebrow">Review pass paused</span><b>item ${Number(pw.cursor) + 1} of ${Number(pw.total) || 1}</b>${pw.item ? `<span class="muted">${esc(pw.item)}</span>` : ''}<button class="btn" data-act="sugg" data-v="Resume review pass">Resume</button></div>
+    </div>`
+  }
+  if (pr && !(ritual && !ritual.completed && ritual.id === pr.id)) {
+    h += `<div class="walk paused" aria-label="${esc(pr.title)} paused">
+      <div class="walk-h"><span class="eyebrow">${esc(pr.title)} paused</span><b>step ${Number(pr.step) || 1} of ${Number(pr.total) || 1}</b><button class="btn" data-act="sugg" data-v="Resume ${esc(pr.title)}">Resume</button></div>
     </div>`
   }
   if (walkPresent() && w) {
@@ -826,7 +836,7 @@ function renderStage() {
     const cursor = Number(w.cursor) || 0
     const completed = w.phase === 'closed' || ritual?.completed
     h += `<div class="walk" aria-label="Review pass">
-      <div class="walk-h"><span class="eyebrow">Review pass</span><b>${esc(passHeader({ ...w, completed }))}</b></div>
+      <div class="walk-h"><span class="eyebrow">Review pass</span><b>${esc(passHeader({ ...w, completed }))}</b><button class="btn ghost exit" data-act="exitRitual" aria-label="Exit the review pass">Exit</button></div>
       ${passSegments({ ...w, completed })}`
     if (!completed && w.phase === 'item') {
       const f = S.state.focus
@@ -864,12 +874,12 @@ function renderStage() {
     const steps = ritual.steps || []
     const next = steps[ritual.stepIndex + 1]?.title || null
     h += `<div class="loop" aria-label="Ritual progress">
-      <div class="loop-h"><span class="eyebrow">${esc(roleLabel(ritual.role) || 'Ritual')}</span><b>${esc(ritual.title)}</b>${next ? `<span class="next">Next: ${esc(next)}</span>` : ''}</div>
+      <div class="loop-h"><span class="eyebrow">${esc(roleLabel(ritual.role) || 'Ritual')}</span><b>${esc(ritual.title)}</b>${next ? `<span class="next">Next: ${esc(next)}</span>` : ''}<button class="btn ghost exit" data-act="exitRitual" aria-label="Exit ${esc(ritual.title)}">Exit</button></div>
       <ol class="stages">${steps.map((s, i) => `<li class="${s.status === 'done' ? 'done' : s.status === 'now' ? 'now' : ''}"><span class="seg"></span><span class="l">${s.status === 'done' ? ICON.check : ''}${esc(s.title)}</span></li>`).join('')}</ol>
     </div>`
   } else if (ritual?.completed) {
     h += `<div class="loop" aria-label="Ritual complete">
-      <div class="loop-h"><span class="eyebrow">${esc(roleLabel(ritual.role) || 'Ritual')}</span><b>${esc(ritual.title)}</b><span class="next">Complete</span></div>
+      <div class="loop-h"><span class="eyebrow">${esc(roleLabel(ritual.role) || 'Ritual')}</span><b>${esc(ritual.title)}</b><span class="next">Complete</span><button class="btn ghost exit" data-act="exitRitual" aria-label="Exit ${esc(ritual.title)}">Exit</button></div>
     </div>`
   }
   el.innerHTML = h
@@ -1047,8 +1057,9 @@ function suggList() {
     if (s && !out.includes(s) && out.length < 4) out.push(s)
   }
   const running = focusRunning()
-  // A paused review pass: resuming is a chip only, never a spoken question.
+  // A paused review pass (or any paused ritual): resuming is a chip only, never a spoken question.
   if (pausedWalk() && !walkActive()) add('Resume review pass')
+  else if (pausedRitual() && !S.state?.ritual) add(`Resume ${pausedRitual().title}`)
   // During a review pass the chips are short actions for the focused item.
   if (walkActive() && S.state?.walkthrough?.phase === 'item') {
     const cursor = Number(S.state.walkthrough.cursor) || 0
@@ -1125,7 +1136,7 @@ function renderPanel() {
     b += `<div class="psec"><span class="eyebrow">Look at this as</span><div class="chips">${lenses.map((l) => `<button class="chip" data-act="lens" data-v="${esc(l.value)}">${esc(l.label)}</button>`).join('')}</div></div>`
     const rituals = S.cfg?.rituals || []
     if (rituals.length) {
-      b += `<div class="psec"><span class="eyebrow">Start a ritual</span><ul class="plist">${rituals.map((r) => `<li><div class="row"><span class="t">${esc(r.title)}${r.learned ? ' <span class="newtag">by Calvin</span>' : ''}</span><button class="btn" data-act="sugg" data-v="Start the ${esc(r.title)} ritual">Run</button></div><span class="s">${esc(r.description || '')}${r.steps ? ` · ${r.steps} step${r.steps === 1 ? '' : 's'}` : ''}</span></li>`).join('')}</ul></div>`
+      b += `<div class="psec"><span class="eyebrow">Start a ritual</span><ul class="plist">${rituals.map((r) => `<li><div class="row"><span class="t">${esc(r.title)}${r.learned ? ' <span class="newtag">by Calvin</span>' : ''}</span><button class="btn" data-act="ritual" data-v="${esc(r.id)}" aria-label="Run ${esc(r.title)}">Run</button></div><span class="s">${esc(r.description || '')}${r.steps ? ` · ${r.steps} step${r.steps === 1 ? '' : 's'}` : ''}</span></li>`).join('')}</ul></div>`
     }
     const projects = S.desk?.projects?.list || []
     if (projects.length) {
@@ -1172,7 +1183,7 @@ function renderPanel() {
       b += `<div class="psec"><span class="eyebrow">About ${esc(projectName)}</span><ul class="plist">${projectFacts.length ? projectFacts.map(factHTML).join('') : '<li><span class="s">Nothing yet.</span></li>'}</ul></div>`
       b += `<div class="psec"><span class="eyebrow">Add a fact</span>${S.memAdding ? `<div class="search mem-add"><input id="memText" placeholder="e.g. We use pnpm workspaces" aria-label="Fact to remember" /><select id="memScope" aria-label="Scope"><option value="user">About you</option><option value="project">About ${esc(projectName)}</option></select><button class="btn" data-act="memAdd">Save</button><button class="btn ghost" data-act="memAddCancel">Cancel</button></div>` : '<div><button class="btn" data-act="memAddOpen">Add fact</button></div>'}</div>`
       const learned = (S.cfg?.rituals || []).filter((r) => r.learned)
-      b += `<div class="psec"><span class="eyebrow">Rituals Calvin wrote</span>${learned.length ? `<ul class="plist">${learned.map((r) => `<li><div class="row"><span class="t">${esc(r.title)}</span><button class="btn" data-act="sugg" data-v="Start the ${esc(r.title)} ritual">Run</button></div><span class="s">${esc(r.description || '')}${r.steps ? ` · ${r.steps} step${r.steps === 1 ? '' : 's'}` : ''}</span></li>`).join('')}</ul>` : '<p class="empty">None yet. Calvin may suggest one after a session goes well.</p>'}</div>`
+      b += `<div class="psec"><span class="eyebrow">Rituals Calvin wrote</span>${learned.length ? `<ul class="plist">${learned.map((r) => `<li><div class="row"><span class="t">${esc(r.title)}</span><button class="btn" data-act="ritual" data-v="${esc(r.id)}" aria-label="Run ${esc(r.title)}">Run</button></div><span class="s">${esc(r.description || '')}${r.steps ? ` · ${r.steps} step${r.steps === 1 ? '' : 's'}` : ''}</span></li>`).join('')}</ul>` : '<p class="empty">None yet. Calvin may suggest one after a session goes well.</p>'}</div>`
     }
   } else if (p === 'history') {
     const chips = (S.desk?.projects?.list || []).map((pr) => pr.name).slice(0, 4)
@@ -1225,8 +1236,52 @@ function renderAll() {
 }
 
 // ---------- actions ----------
+/** Ritual id a chip starts (chips that start a ritual call the ritual path directly). */
+function ritualStartForChip(text) {
+  const t = String(text || '').trim()
+  if (!t) return null
+  const m = t.match(/^Start the (.+) ritual$/i)
+  if (m) {
+    const r = (S.cfg?.rituals || []).find((x) => x.title.toLowerCase() === m[1].toLowerCase() || x.id === m[1])
+    return r ? r.id : null
+  }
+  if (/^(?:start (?:a |the )?)?review pass$/i.test(t)) return 'queue-walkthrough'
+  if (/^(?:plan|build) a feature$/i.test(t)) return 'plan-a-feature'
+  if (/^record (?:the )?design note$/i.test(t)) return 'record-a-design-note'
+  if (/^start a project$/i.test(t)) return 'start-a-project'
+  if (/^morning check-?in$/i.test(t)) return 'morning-triage'
+  if (/^(?:what claude code built|review what claude code (?:built|changed|did))$/i.test(t)) return 'review-what-the-harness-did'
+  if (/^hand off to claude code$/i.test(t)) return 'hand-off-to-harness'
+  return null
+}
+
 const ACT = {
-  sugg: (v) => sendTurn(v, { modality: 'card', via: 'click' }),
+  // Chat text goes through the router/model.
+  sugg: (v) => {
+    const rid = ritualStartForChip(v)
+    if (rid) return ACT.ritual(rid)
+    return sendTurn(v, { modality: 'card', via: 'click' })
+  },
+  // Run on a ritual: a direct action — never chat text through the router or the model.
+  ritual: (id) => {
+    const r = (S.cfg?.rituals || []).find((x) => x.id === id)
+    const title = r?.title || id
+    return sendTurn(`Started: ${title}`, {
+      modality: 'card',
+      via: 'click',
+      direct: { type: 'start_ritual', ritualId: id, ...(id === 'queue-walkthrough' ? { start: true } : {}) },
+    })
+  },
+  // Exit pauses the active ritual and returns home.
+  exitRitual: () => {
+    const title = S.state?.ritual?.title || (pausedWalk() ? 'Review pass' : null)
+    return sendTurn(title ? `Exit: ${title}` : 'Exit', { modality: 'card', via: 'click', direct: { type: 'exit_ritual' } })
+  },
+  // The Calvin breadcrumb: home (pauses an active ritual, same as Exit).
+  home: () => {
+    if (S.state?.ritual) return ACT.exitRitual()
+    renderAll()
+  },
   review: (v) => {
     const map = { approve: 'Approve it', changes: 'Request changes', comment: 'Comment on it', defer: 'Do it tomorrow', skip: 'Skip it' }
     if (v === 'approve' && focusRunning()) return toast('Claude Code is still working on this — finish or stop it first')
@@ -1522,6 +1577,11 @@ document.addEventListener('keydown', (e) => {
     if (S.drawer && window.innerWidth <= 1180) {
       S.drawer = false
       renderPanel()
+    }
+    // Esc with nothing pending exits the active ritual (pauses it, back home).
+    if (!S.state?.pendingConfirmation && S.state?.ritual) {
+      e.preventDefault()
+      ACT.exitRitual()
     }
     return
   }

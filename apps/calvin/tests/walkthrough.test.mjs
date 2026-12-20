@@ -56,7 +56,7 @@ async function runWalkthrough(modality) {
   assert.equal(res.intent, 'start_ritual')
   assert.match(res.spoken, /Project setup/)
   res = await say('Stop the ritual')
-  assert.equal(res.intent, 'stop_ritual')
+  assert.equal(res.intent, 'exit_ritual')
 
   // 2. Plan a feature: draft a spec, read back, confirm
   res = await say('Draft a spec for Auth v2')

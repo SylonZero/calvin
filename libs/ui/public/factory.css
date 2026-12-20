@@ -27,12 +27,13 @@ svg.i{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-widt
 
 /* top bar */
 .top{height:48px;display:flex;align-items:center;gap:10px;padding:0 12px 0 14px;border-bottom:1px solid var(--line);background:var(--panel);flex:none;min-width:0}
-.brand{display:flex;align-items:center;gap:8px;font-weight:600;letter-spacing:-.01em}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600;letter-spacing:-.01em;background:none;border:0;padding:2px 4px;margin-left:-4px;border-radius:6px;color:inherit;font:inherit;font-weight:600;cursor:pointer}
+.brand:hover{background:var(--hover)}
 .bdot{width:8px;height:8px;border-radius:50%;background:var(--dim);transition:background .2s}
 .bdot.live{background:var(--live)} .bdot.ask{background:var(--ask)}
 .crumbs{display:flex;align-items:center;gap:6px;color:var(--muted);min-width:0;overflow:hidden;white-space:nowrap}
 .crumbs button{padding:2px 4px;border-radius:5px}.crumbs button:hover{color:var(--text);background:var(--hover)}
-.crumbs b{color:var(--text);font-weight:500;overflow:hidden;text-overflow:ellipsis}
+.crumbs b,.crumbs .crumb-item{color:var(--text);font-weight:500;overflow:hidden;text-overflow:ellipsis}
 .spacer{flex:1}
 .tbtn{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:1px solid var(--line2);border-radius:8px;color:var(--muted);white-space:nowrap;font-size:13px}
 .tbtn:hover{color:var(--text);background:var(--hover)}
@@ -112,6 +113,7 @@ button.ditem:hover{border-color:var(--line2);background:var(--hover)}
 .walk{padding:12px 20px 14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:10px;background:linear-gradient(var(--panel),var(--bg))}
 .walk-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
 .walk-h b{font-weight:600}
+.walk-h .exit,.loop-h .exit{margin-left:auto}
 .segs{display:flex;gap:4px}
 .segs li{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:var(--dim)}
 .segs li .seg{height:3px;border-radius:2px;background:var(--line2)}

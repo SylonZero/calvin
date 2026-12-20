@@ -144,8 +144,8 @@ test('round 2 fix 1: a paused review pass shows "Review pass paused · item N of
   // Header (stage): "Review pass paused · item 1 of 7 · Resume".
   assert.match(js, /<span class="eyebrow">Review pass paused<\/span><b>item \$\{Number\(pw\.cursor\) \+ 1\} of \$\{Number\(pw\.total\) \|\| 1\}<\/b>/)
   assert.match(js, /data-act="sugg" data-v="Resume review pass">Resume<\/button>/)
-  // Left rail (desk).
-  assert.match(js, /<span class="k">Review pass paused<\/span><span class="t">item \$\{Number\(pausedWalk\(\)\.cursor\) \+ 1\} of \$\{Number\(pausedWalk\(\)\.total\) \|\| 1\}<\/span><span class="s">Resume<\/span>/)
+  // Left rail (desk): the home Resume row.
+  assert.match(js, /<span class="k">Review pass paused<\/span><span class="t">Resume review pass · item \$\{Number\(pausedWalk\(\)\.cursor\) \+ 1\} of \$\{Number\(pausedWalk\(\)\.total\) \|\| 1\}<\/span>/)
   // Resuming is offered as a chip only.
   assert.match(js, /if \(pausedWalk\(\) && !walkActive\(\)\) add\('Resume review pass'\)/)
   // The DRAFT card renders its structured items (goal, in scope, out of scope, done when) and the card's own actions.
@@ -200,4 +200,30 @@ test('round 3: one confirmation said once, finished cards, kind in the segment s
   // Breadcrumb: the project/product name shows once when they share a name.
   assert.match(js, /const showProduct = Boolean\(product && project && String\(product\)\.toLowerCase\(\) !== String\(project\)\.toLowerCase\(\)\)/)
   assert.match(js, /\$\{showProduct \? `<span class="prod">\/<\/span>/)
+})
+
+test('round 4: Run buttons are direct actions, every ritual header has Exit, breadcrumbs are clickable buttons', () => {
+  const js = UI_FILES['libs/ui/public/factory.js']
+  // Run buttons call the ritual path directly (data-act="ritual"), never chat text.
+  assert.equal((js.match(/data-act="ritual" data-v="\$\{esc\(r\.id\)\}" aria-label="Run \$\{esc\(r\.title\)\}">Run<\/button>/g) || []).length, 2, 'Run buttons in the ritual list and the learned-rituals list')
+  assert.equal(js.includes('Start the ${esc(r.title)} ritual'), false, 'no "Start the X ritual" chat text from Run buttons')
+  assert.match(js, /data-act="ritual" data-v="queue-walkthrough" style="margin-top:4px">Start a pass<\/button>/)
+  // Direct actions: ACT.ritual / ACT.exitRitual / ACT.home, sent with a `direct` body field.
+  assert.match(js, /ritual: \(id\) => \{\n    const r = \(S\.cfg\?\.rituals \|\| \[\]\)\.find\(\(x\) => x\.id === id\)\n    const title = r\?\.title \|\| id\n    return sendTurn\(`Started: \$\{title\}`, \{\n      modality: 'card',\n      via: 'click',\n      direct: \{ type: 'start_ritual', ritualId: id, \.\.\.\(id === 'queue-walkthrough' \? \{ start: true \} : \{\}\) \},\n    \}\)/)
+  assert.match(js, /exitRitual: \(\) => \{\n    const title = S\.state\?\.ritual\?\.title \|\| \(pausedWalk\(\) \? 'Review pass' : null\)\n    return sendTurn\(title \? `Exit: \$\{title\}` : 'Exit', \{ modality: 'card', via: 'click', direct: \{ type: 'exit_ritual' \} \}\)/)
+  assert.match(js, /home: \(\) => \{\n    if \(S\.state\?\.ritual\) return ACT\.exitRitual\(\)/)
+  assert.match(js, /const rid = ritualStartForChip\(v\)\n    if \(rid\) return ACT\.ritual\(rid\)/, 'a ritual chip starts the ritual directly')
+  assert.match(js, /stream: true, \.\.\.\(direct \? \{ direct \} : \{\}\) \}\)/, 'the turn request carries the direct action')
+  // Exit button on every ritual header (review pass, running ritual, completed ritual).
+  assert.match(js, /<b>\$\{esc\(passHeader\(\{ \.\.\.w, completed \}\)\)\}<\/b><button class="btn ghost exit" data-act="exitRitual" aria-label="Exit the review pass">Exit<\/button>/)
+  assert.equal((js.match(/<button class="btn ghost exit" data-act="exitRitual" aria-label="Exit \$\{esc\(ritual\.title\)\}">Exit<\/button>/g) || []).length, 2, 'Exit on the running and completed ritual headers')
+  // Esc with nothing pending exits the active ritual.
+  assert.match(js, /if \(!S\.state\?\.pendingConfirmation && S\.state\?\.ritual\) \{\n      e\.preventDefault\(\)\n      ACT\.exitRitual\(\)/)
+  // Home shows the Resume row.
+  assert.match(js, /<span class="k">Review pass paused<\/span><span class="t">Resume review pass · item \$\{Number\(pausedWalk\(\)\.cursor\) \+ 1\} of \$\{Number\(pausedWalk\(\)\.total\) \|\| 1\}<\/span>/)
+  assert.match(js, /Resume \$\{esc\(pausedRitual\(\)\.title\)\} · step \$\{Number\(pausedRitual\(\)\.step\) \|\| 1\} of \$\{Number\(pausedRitual\(\)\.total\) \|\| 1\}/)
+  // Clickable breadcrumbs: Calvin → home, product → product view, item → the item; all buttons.
+  assert.match(js, /<button class="brand" data-act="home" aria-label="Calvin — home"><span class="bdot/)
+  assert.match(js, /<button class="prod" data-act="sugg" data-v="Switch to \$\{esc\(product\)\}" aria-label="Open the \$\{esc\(product\)\} view">/)
+  assert.match(js, /<button class="crumb-item" data-act="sugg" data-v="Tell me about \$\{esc\(focus\)\}" aria-label="Open \$\{esc\(focus\)\}">/)
 })
