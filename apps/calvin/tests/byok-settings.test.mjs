@@ -217,3 +217,76 @@ test('fireworks and nexus providers: key goes to the keychain, defaults are clou
   assert.equal(attachedNexus?.id, 'nexus')
   assert.equal(attachedNexus.baseUrl, 'https://api.fireworks.ai/inference')
 })
+
+test('a key saved in the wizard/Settings wins over the stale launch-time env key (keychain ref is not shadowed)', async (t) => {
+  // Reproduces the desktop wizard bug: the shell passes the key it read from the
+  // keychain at launch as CODEPLANS_API_KEY; saving a new key stores only a
+  // keychain reference (apiKey: '') — the env key must not shadow it.
+  const keychain = await startFakeKeychain()
+  t.after(() => keychain.server.close())
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-stale-env-'))
+  const settingsFile = path.join(dir, 'config.json')
+  const seen = []
+  const mcp = http.createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => (body += c))
+    req.on('end', () => {
+      const msg = JSON.parse(body || '{}')
+      const auth = String(req.headers.authorization || '')
+      seen.push(auth)
+      if (auth === 'Bearer cpk_old_launch_key') {
+        // The stale key from the previous instance: refused with 401.
+        res.writeHead(401, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'API key refused' }))
+        return
+      }
+      if (auth !== 'Bearer cpk_new_review_key' && auth !== 'Bearer cpk_new_author_key') {
+        res.writeHead(401, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'unknown key' }))
+        return
+      }
+      const result = msg.method === 'tools/list' ? { tools: [] } : { content: [{ type: 'text', text: JSON.stringify({ user: { name: 'Alex', email: 'alex@example.com' }, lenses: ['developer'], defaultLens: 'developer', needsYou: [], inFlight: { taskGroups: [], plans: [], specs: [] }, watching: [], total: 0, sections: [], suggestedPass: [], next: [] }) }] }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result })}\n\n`)
+    })
+  })
+  await new Promise((r) => mcp.listen(0, '127.0.0.1', r))
+  t.after(() => mcp.close())
+  const mcpUrl = `http://127.0.0.1:${mcp.address().port}/api/mcp/voice/mcp`
+  const { base, app } = await startApp(
+    t,
+    {
+      CALVIN_SECRETS_URL: keychain.url,
+      CALVIN_SECRETS_TOKEN: 'tok',
+      CODEPLANS_MCP_URL: mcpUrl,
+      CODEPLANS_API_KEY: 'cpk_old_launch_key',
+      CODEPLANS_WRITE_API_KEY: 'cpk_old_write_key',
+    },
+    settingsFile,
+  )
+  // The desktop shell starts with the old key in the env; a session would fail with 401.
+  const before = await jsonReq(`${base}/api/session`, 'POST', { userId: 'api-key' })
+  assert.equal(before.status, 502)
+  assert.match(before.data.error, /401|refused/i)
+
+  // The wizard/Settings saves the new review + author keys: both go to the keychain, config.json keeps refs.
+  const put = await jsonReq(`${base}/api/settings/account`, 'PUT', { url: `http://127.0.0.1:${mcp.address().port}`, apiKey: 'cpk_new_review_key', writeApiKey: 'cpk_new_author_key', name: 'Alex' })
+  assert.equal(put.status, 200, JSON.stringify(put.data))
+  assert.equal(put.data.reachable, true)
+  const onDisk = JSON.parse(fs.readFileSync(settingsFile, 'utf8'))
+  assert.equal(onDisk.account.apiKey, '')
+  assert.equal(onDisk.account.apiKeyRef, 'secret:codeplans.apiKey')
+  assert.equal(onDisk.account.writeApiKey, '')
+  assert.equal(onDisk.account.writeApiKeyRef, 'secret:codeplans.writeApiKey')
+
+  // The very next session (same sidecar, stale env still set) uses the keychain keys, not the env key.
+  seen.length = 0
+  const session = await jsonReq(`${base}/api/session`, 'POST', { userId: 'api-key' })
+  assert.equal(session.status, 200, JSON.stringify(session.data))
+  assert.equal(seen.includes('Bearer cpk_old_launch_key'), false, 'the stale launch-time env key is not used')
+  assert.ok(seen.includes('Bearer cpk_new_review_key'), 'the session uses the saved review key from the keychain')
+  const entry = app.sessions.get(session.data.sessionId)
+  assert.equal(entry.apiKey, 'cpk_new_review_key')
+  const registry = entry.orchestrator.connectors.resolve('registry')
+  assert.equal(registry.writeClient?.apiKey, 'cpk_new_author_key', 'writes use the saved author key, not the stale env write key')
+})
