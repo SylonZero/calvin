@@ -10,11 +10,42 @@
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 
+/** Fallback registry list when the server config does not carry one. */
+export const DEFAULT_REGISTRIES = [
+  { id: 'codeplans', name: 'CodePlans', status: 'available', description: 'Specs, plans, reviews and decisions, with history.' },
+  { id: 'github-folder', name: 'GitHub folder', status: 'soon', description: 'Specs as Markdown in a repo folder.' },
+  { id: 'local-folder', name: 'Local folder', status: 'soon', description: 'Specs as Markdown on this machine.' },
+  { id: 'notion', name: 'Notion', status: 'soon', description: 'Specs as Notion pages.' },
+]
+
+export const REGISTRY_COPY = 'Calvin keeps every spec, plan and decision in a spec registry. Pick one.'
+
+/**
+ * The registry picker: one card per spec registry from the server config.
+ * Only an available registry is a selectable button; coming-soon cards are
+ * disabled buttons with no action, no form and no waitlist (keyboard focus
+ * skips them).
+ */
+export function registryCardsHtml(registries, { selected = 'codeplans', action = null } = {}) {
+  const list = Array.isArray(registries) && registries.length ? registries : DEFAULT_REGISTRIES
+  const cards = list.map((r) => {
+    const available = r.status === 'available'
+    const on = available && r.id === selected
+    const inner = `<span class="reg-top"><b>${esc(r.name || r.id)}</b>${available ? (on ? '<span class="badge on">Active</span>' : '') : '<span class="badge soon">Coming soon</span>'}</span><span class="reg-d">${esc(r.description || '')}</span>`
+    if (!available) return `<button type="button" class="registry-card soon" disabled aria-disabled="true" tabindex="-1">${inner}</button>`
+    if (action) return `<button type="button" class="registry-card${on ? ' active' : ''}" role="radio" aria-checked="${on}" data-act="${esc(action)}" data-v="${esc(r.id)}">${inner}</button>`
+    return `<div class="registry-card${on ? ' active' : ''}" role="radio" aria-checked="${on}" tabindex="${on ? '0' : '-1'}">${inner}</div>`
+  })
+  return `<div class="registry-cards" role="radiogroup" aria-label="Spec registry">${cards.join('')}</div>`
+}
+
 export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = () => {} }) {
   /** @type {{ id: string, title: string, render: (el: HTMLElement, ctx: object) => void }[]} */
   const sections = []
   let settings = null
   let testState = { status: 'idle', identity: null, error: null }
+  // Settings: the CodePlans details show a "Connected" summary until Change is clicked.
+  let accEditing = false
 
   const root = document.createElement('div')
   root.className = 'modal-overlay'
@@ -188,28 +219,71 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     const body = root.querySelector('#settingsBody')
     body.innerHTML = ''
 
-    // Account
+    // Spec registry: CodePlans works today; the rest are coming soon.
     const account = document.createElement('section')
     account.className = 'settings-section'
+    const registries = settings?.registries || DEFAULT_REGISTRIES
+    const registryId = settings?.registry || 'codeplans'
+    const connected = Boolean(settings?.account?.hasApiKey && (settings?.account?.mcpUrl || settings?.account?.url))
+    const showForm = !connected || accEditing
+    const where = settings?.account?.url || settings?.account?.mcpUrl || ''
     account.innerHTML = `
-      <h3>CodePlans account</h3>
-      ${accountFormHtml('acc')}
-      <div class="section-actions">
-        <button type="button" class="btn primary" id="accSave">Save account</button>
-        <button type="button" class="btn" id="accSignout">Sign out</button>
+      <h3>Spec registry</h3>
+      <p class="summary">${esc(REGISTRY_COPY)}</p>
+      ${registryCardsHtml(registries, { selected: registryId })}
+      <div class="registry-details" data-registry="codeplans">
+        <h4>CodePlans</h4>
+        ${connected && !accEditing ? `<p class="registry-connected">Connected to CodePlans${where ? ` · <span class="muted">${esc(where)}</span>` : ''}${settings?.account?.name ? ` — ${esc(settings.account.name)}` : ''}. <button type="button" class="btn ghost" id="accChange">Change</button></p>` : ''}
+        ${showForm ? accountFormHtml('acc') : ''}
+        <div class="account-actions">
+          <button type="button" class="btn" id="accLocalCodePlans">Set up a local CodePlans for me</button>
+          <span class="test-result" id="accLocalResult" aria-live="polite"></span>
+        </div>
+        <div class="section-actions">
+          ${showForm ? '<button type="button" class="btn primary" id="accSave">Save account</button>' : ''}
+          <button type="button" class="btn" id="accSignout">Sign out</button>
+        </div>
       </div>`
     body.appendChild(account)
-    const form = wireAccountForm(account, 'acc')
-    account.querySelector('#accSave').addEventListener('click', async () => {
+    const form = showForm ? wireAccountForm(account, 'acc') : null
+    account.querySelector('#accChange')?.addEventListener('click', () => {
+      accEditing = true
+      renderSettings()
+    })
+    account.querySelector('#accSave')?.addEventListener('click', async () => {
       const res = await saveAccount(form.values(), { requireKey: true })
-      if (res.ok) form.setResult(res.reachable ? { status: 'ok', identity: res.identity } : { status: 'error', error: res.warning?.message || 'Not reachable' })
+      if (res.ok) {
+        accEditing = false
+        form.setResult(res.reachable ? { status: 'ok', identity: res.identity } : { status: 'error', error: res.warning?.message || 'Not reachable' })
+        renderSettings()
+      }
+    })
+    account.querySelector('#accLocalCodePlans').addEventListener('click', async () => {
+      const resultEl = account.querySelector('#accLocalResult')
+      resultEl.className = 'test-result'
+      resultEl.textContent = 'Downloading and starting local CodePlans…'
+      try {
+        const res = await api('/api/local-codeplans/setup', { projectName: 'My first project' }, 'POST')
+        if (!res.ok) throw new Error(res.error || 'Local CodePlans setup failed')
+        await saveAccount(
+          { url: res.baseUrl, apiKey: res.reviewApiKey || res.apiKey, writeApiKey: res.authorApiKey || res.writeApiKey || '', name: settings?.account?.name || '', email: settings?.account?.email || '' },
+          { requireKey: true },
+        )
+        accEditing = false
+        toast('Local CodePlans is running and connected')
+        renderSettings()
+      } catch (err) {
+        resultEl.className = 'test-result error'
+        resultEl.textContent = `✗ ${err.message}`
+      }
     })
     account.querySelector('#accSignout').addEventListener('click', async () => {
       try {
         await api('/api/settings/account/signout', {}, 'POST')
         await refresh()
         await onSettingsChanged(settings)
-        form.setResult({ status: 'idle' })
+        accEditing = false
+        form?.setResult({ status: 'idle' })
         toast('Signed out — the API key was cleared')
         renderSettings()
       } catch (err) {
@@ -259,7 +333,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
   // ---------- First-run wizard ----------
   const WIZARD_STEPS = [
     { id: 'project', title: 'What are you building?' },
-    { id: 'welcome', title: 'Code spec registry' },
+    { id: 'welcome', title: 'Spec registry' },
     { id: 'inference', title: 'Model' },
     { id: 'harness', title: 'Claude Code' },
     { id: 'voice', title: 'Voice (optional)' },
@@ -314,6 +388,8 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
       })
     } else if (step.id === 'welcome') {
       body.innerHTML = `
+        <p class="summary">${esc(REGISTRY_COPY)}</p>
+        ${registryCardsHtml(settings?.registries || DEFAULT_REGISTRIES, { selected: settings?.registry || 'codeplans' })}
         <p class="summary">Connect Calvin to a CodePlans you already have, or let Calvin set up a local CodePlans for you (no terminal). Calvin uses your own API key — every action runs with your permissions and audit identity.</p>
         <div class="account-actions" style="margin-bottom:12px">
           <button type="button" class="btn" id="wizLocalCodePlans">Set up a local CodePlans for me</button>
@@ -419,7 +495,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
         <p class="summary">Calvin is ready.</p>
         <ul class="summary-list">
           <li><strong>Project:</strong> ${esc(wizardProject.name || 'not set')}${wizardProject.repoPath ? ` — ${esc(wizardProject.repoPath)}` : ''}</li>
-          <li><strong>CodePlans:</strong> ${esc(s.account?.url || s.account?.mcpUrl || 'not connected')}${s.account?.name ? ` — ${esc(s.account.name)}` : ''}</li>
+          <li><strong>Spec registry:</strong> CodePlans${s.account?.url || s.account?.mcpUrl ? ` — ${esc(s.account.url || s.account.mcpUrl)}` : ' — not connected'}${s.account?.name ? ` (${esc(s.account.name)})` : ''}</li>
           <li><strong>Inference:</strong> ${s.inference?.enabled ? `${esc(s.inference.provider)} · ${esc(s.inference.model)}` : 'off (deterministic router)'}</li>
           <li><strong>Voice:</strong> ${esc(s.voice?.voice || 'af_heart')} · speed ${esc(s.voice?.speed ?? 1)} · ${esc(s.voice?.language || 'en')}</li>
         </ul>`

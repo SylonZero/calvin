@@ -1,5 +1,7 @@
 # Calvin — CodePlans voice assistant (fireworks buildathon)
 
+Calvin keeps specs, plans and decisions in a spec registry. CodePlans is the registry supported today; GitHub folder, local folder and Notion are planned.
+
 An assistant that works with a CodePlans instance (via its MCP server), with three ways in — voice, typed text (paste errors and paths freely) and card/suggestion clicks — all producing the same turn from one conversation engine: switch between products and assets, and work through the My Work queue — including architect and engineering-manager lenses — with a confirmation gate before any mutation. Every reply has a short spoken form and a richer card, each switchable.
 
 Calvin connects to CodePlans' **voice toolset endpoint** (`/api/mcp/voice/mcp`) for reads and review decisions, and writes (create/update spec, plan, task, design note) go to `/api/mcp/mcp` with an author-scoped key in `CODEPLANS_WRITE_API_KEY` (or the Write key field in Settings; the voice key in `CODEPLANS_API_KEY` / the Review key field should be review scope) — a smaller MCP surface with voice instructions plus `get_spec_outline`, `get_spec_section`, `diff_spec`, `defer_review_item` and channel/lens-aware decisions — and its UI follows `docs/calvin-mockup-1.html` (reactive state ring, conversation card, captions, up-next panel).

@@ -813,10 +813,10 @@ export class Orchestrator {
     const registryWrites = writeTools.some((t) => ['write-spec', 'write-plan', 'write-task', 'write-design-note', 'write-work-item'].includes(t.capability))
     if (registryWrites) {
       parts.push(
-        'WRITES — the user\'s CodePlans key can write. You may propose create_spec, update_spec, create_code_plan, create_task and record_design_note whenever the user asks. Every write goes through the confirmed-write path: you call the write tool, the application reads the proposal back and the user says an explicit yes before anything is written. Never tell the user their key is read-only or that you cannot save anything.',
+        'WRITES — the user\'s spec registry (CodePlans) key can write. You may propose create_spec, update_spec, create_code_plan, create_task and record_design_note whenever the user asks. Every write goes through the confirmed-write path: you call the write tool, the application reads the proposal back and the user says an explicit yes before anything is written. Never tell the user their key is read-only or that you cannot save anything.',
       )
     } else if (writeTools.length) {
-      parts.push('WRITES — the user\'s key can record review decisions and comments after their explicit yes, through the confirmed-write path (you propose, the application reads it back and asks for a yes). Never tell the user their key is read-only.')
+      parts.push('WRITES — the user\'s spec registry (CodePlans) key can record review decisions and comments after their explicit yes, through the confirmed-write path (you propose, the application reads it back and asks for a yes). Never tell the user their key is read-only.')
     }
     parts.push(this.#memoryContextText())
     return parts.filter(Boolean).join('\n\n')
@@ -1078,7 +1078,7 @@ export class Orchestrator {
         return this.#walkthroughSkip()
       case 'help':
         return {
-          speech: 'I can plan with you, hand work to Claude Code, explain what changed, help you review and decide, and remember how you and your project work. Try: "what\'s in flight", "plan a feature", "hand it to Claude Code", "what did we decide about auth?", "what\'s waiting for review", "tell me about the first one", "approve it".',
+          speech: 'I can plan with you, hand work to Claude Code, explain what changed, help you review and decide, keep your spec registry current, and remember how you and your project work. Try: "what\'s in flight", "plan a feature", "hand it to Claude Code", "what did we decide about auth?", "what\'s waiting for review", "tell me about the first one", "approve it".',
           detail: [
             'Examples:',
             '  • what\'s in flight · what needs a decision · what am I watching',

@@ -13,7 +13,7 @@
  */
 
 import { VoiceClient } from '/voice-client.js'
-import { createSettingsUi } from '/settings.js'
+import { createSettingsUi, DEFAULT_REGISTRIES, REGISTRY_COPY, registryCardsHtml } from '/settings.js'
 
 const $ = (id) => document.getElementById(id)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
@@ -96,6 +96,8 @@ const S = {
   micBusy: false,
   setupNeeded: false,
   setupProject: { name: '', repoPath: '', saved: false },
+  registryPick: 'codeplans',
+  setupChangeOpen: false,
   memEditing: null,
   memAdding: false,
   openHist: {},
@@ -680,9 +682,9 @@ function renderTop() {
       ${focus ? `<span>/</span><b>${esc(focus)}</b>` : ''}
     </nav>
     <div class="spacer"></div>
-    <button class="tbtn conn" data-act="panel" data-v="context" aria-label="Connections: CodePlans ${esc(c.codeplans)}, Claude Code ${c.agent ? 'ready' : 'not found'}, voice ${c.voice ? 'ready' : 'not running'}">
+    <button class="tbtn conn" data-act="panel" data-v="context" aria-label="Connections: Registry · CodePlans ${esc(c.codeplans)}, Claude Code ${c.agent ? 'ready' : 'not found'}, voice ${c.voice ? 'ready' : 'not running'}">
       <span class="dot ${c.codeplans === 'down' ? 'down' : c.codeplans === 'missing' ? 'missing' : ''}"></span>
-      <span class="lbl">${c.codeplans === 'down' ? 'CodePlans down' : c.codeplans === 'missing' ? 'CodePlans not connected' : 'CodePlans'}</span>
+      <span class="lbl">${c.codeplans === 'down' ? 'Registry · CodePlans down' : c.codeplans === 'missing' ? 'Registry · CodePlans not connected' : 'Registry · CodePlans'}</span>
       <span class="dot ${c.agent ? '' : 'missing'}"></span><span class="lbl">Claude Code</span>
     </button>
     <div class="mwrap">
@@ -995,7 +997,9 @@ function setupCardHTML() {
     <li><span class="num ${proj.saved ? 'ok' : ''}">${proj.saved ? ICON.check : '1'}</span><div class="c"><b>Name your project</b><p>What are you building, and where does the code live?</p>
       <div class="keys setup-form"><input id="setupProjectName" type="text" autocomplete="off" placeholder="Project name" aria-label="Project name" value="${esc(proj.name)}" /><input id="setupRepoPath" type="text" autocomplete="off" placeholder="Repository folder" aria-label="Repository folder" value="${esc(proj.repoPath)}" /><button class="btn" data-act="setupProject">${proj.saved ? 'Save project' : 'Save project'}</button></div>
       ${proj.saved ? `<p>Project “${esc(proj.name)}” is saved.</p>` : ''}</div></li>
-    <li><span class="num ${linked ? 'ok' : ''}">${linked ? ICON.check : '2'}</span><div class="c"><b>Connect CodePlans</b><p>CodePlans is where every spec, plan and decision is kept. Calvin needs a read key to see your work and a write key to record decisions, which it only uses after your yes.</p>${linked ? '<p>Connected.</p>' : `<div class="keys setup-form"><input id="setupUrl" type="text" autocomplete="off" placeholder="CodePlans URL (e.g. http://localhost:4123)" aria-label="CodePlans URL" value="${esc(cfg.mcpUrl ? String(cfg.mcpUrl).replace(/\/api\/mcp.*$/, '') : 'http://localhost:4123')}" /><input id="setupKey" type="password" autocomplete="off" placeholder="Read key (cpk_…)" aria-label="Read key" /><input id="setupWriteKey" type="password" autocomplete="off" placeholder="Write key (optional, cpk_…)" aria-label="Write key" /><button class="btn solid" data-act="setupConnect">Connect</button></div><p class="hint">You can also <button class="btn ghost" data-act="settings">open Settings</button> to set up a local CodePlans.</p>`}</div></li>
+    <li><span class="num ${linked ? 'ok' : ''}">${linked ? ICON.check : '2'}</span><div class="c"><b>Choose where your specs live</b><p>${esc(REGISTRY_COPY)}</p>
+      ${registryCardsHtml(cfg.registries || DEFAULT_REGISTRIES, { selected: S.registryPick || cfg.registry || 'codeplans', action: 'registry' })}
+      ${linked && !S.setupChangeOpen ? `<p class="registry-connected">Connected to CodePlans. <button class="btn ghost" data-act="setupChange">Change</button></p>` : `<div class="keys setup-form"><input id="setupUrl" type="text" autocomplete="off" placeholder="CodePlans URL (e.g. http://localhost:4123)" aria-label="CodePlans URL" value="${esc(cfg.mcpUrl ? String(cfg.mcpUrl).replace(/\/api\/mcp.*$/, '') : 'http://localhost:4123')}" /><input id="setupKey" type="password" autocomplete="off" placeholder="Read key (cpk_…)" aria-label="Read key" /><input id="setupWriteKey" type="password" autocomplete="off" placeholder="Write key (optional, cpk_…)" aria-label="Write key" /><button class="btn solid" data-act="setupConnect">Connect</button></div><p class="hint">Calvin needs a read key to see your work and a write key to record decisions, which it only uses after your yes. You can also <button class="btn ghost" data-act="settings">open Settings</button> to set up a local CodePlans.</p>`}</div></li>
     <li><span class="num ${inf?.enabled ? 'ok' : ''}">${inf?.enabled ? ICON.check : '3'}</span><div class="c"><b>Choose who answers</b><p>${modelLine}</p></div></li>
     <li><span class="num ${c.voice ? 'ok' : ''}">${c.voice ? ICON.check : '4'}</span><div class="c"><b>Voice (optional)</b><p>Everything works by typing and clicking. Voice is an extra — ${c.voice ? 'the local speech service is running.' : 'the local speech service is not running right now.'}</p></div></li>
   </ol></div>`
@@ -1005,7 +1009,7 @@ function setupCardHTML() {
 function turnHTML(t) {
   if (t.t === 'user') return `<div class="turn user"><div class="bubble">${esc(t.text)}</div><div class="via">${VIA[t.via] || ''}</div></div>`
   if (t.t === 'sys') return `<div class="turn sys"><span>${esc(t.text)}</span></div>`
-  if (t.t === 'setup') return `<article class="turn calvin"><div class="who"><b>Calvin</b></div><p class="say"><span class="w on">Hi, I’m Calvin. I run your software factory: I plan with you, hand work to a coding agent, follow what it does, and keep every decision on record. Let’s get connected.</span></p>${setupCardHTML()}</article>`
+  if (t.t === 'setup') return `<article class="turn calvin"><div class="who"><b>Calvin</b></div><p class="say"><span class="w on">Hi, I’m Calvin. I run your software factory: I plan with you, hand work to a coding agent, follow what it does, and keep every decision on record in your spec registry. Let’s get connected.</span></p>${setupCardHTML()}</article>`
   if (t.t === 'thinking') return `<div class="turn calvin"><div class="who"><b>Calvin</b><span class="state">Thinking</span></div><p class="ack">${esc(t.ack || '')}</p></div>`
   if (t.t === 'error') return `<section class="errcard" role="alert"><div class="gate-h"><span class="badge err">Not written</span><span class="muted">${esc(clock())}</span></div><h3>${esc(t.title || 'Something went wrong')}</h3><p>${esc(t.body || '')}</p></section>`
   const words = String(t.say || '').split(/\s+/).filter(Boolean)
@@ -1128,7 +1132,7 @@ function renderPanel() {
       b += `<div class="psec"><span class="eyebrow">Switch project</span><ul class="plist">${projects.map((pr) => `<li><div class="row"><span class="t">${esc(pr.name)}</span>${pr.active ? '<span class="s">current</span>' : `<button class="btn ghost" data-act="sugg" data-v="Switch to ${esc(pr.name)}">Switch</button>`}</div></li>`).join('')}</ul></div>`
     }
     b += `<div class="psec"><span class="eyebrow">Connections</span><ul class="plist">
-      <li><div class="row"><span class="dot ${c.codeplans === 'down' ? 'down' : c.codeplans === 'missing' ? 'missing' : ''}"></span><span class="t">CodePlans</span><span class="s">${c.codeplans === 'down' ? 'Not answering' : c.codeplans === 'missing' ? 'Not connected' : 'Connected'}</span></div>${c.codeplans !== 'ok' ? '<div class="acts"><button data-act="settings">Open Settings</button><button data-act="refresh">Try again</button></div>' : ''}</li>
+      <li><div class="row"><span class="dot ${c.codeplans === 'down' ? 'down' : c.codeplans === 'missing' ? 'missing' : ''}"></span><span class="t">Registry · CodePlans</span><span class="s">${c.codeplans === 'down' ? 'Not answering' : c.codeplans === 'missing' ? 'Not connected' : 'Connected'}</span></div>${c.codeplans !== 'ok' ? '<div class="acts"><button data-act="settings">Open Settings</button><button data-act="refresh">Try again</button></div>' : ''}</li>
       <li><div class="row"><span class="dot ${c.agent ? '' : 'missing'}"></span><span class="t">Claude Code</span><span class="s">${c.agent ? 'Ready' : 'Not found on PATH'}</span></div></li>
       <li><div class="row"><span class="dot ${c.voice ? '' : 'missing'}"></span><span class="t">Voice</span><span class="s">${c.voice ? 'Local speech ready' : 'Speech service not running'}</span></div></li>
     </ul></div>`
@@ -1349,6 +1353,16 @@ const ACT = {
       toast(err.message)
     }
   },
+  registry: (v) => {
+    if (v !== 'codeplans') return
+    S.registryPick = 'codeplans'
+    S.setupChangeOpen = false
+    renderThread()
+  },
+  setupChange: () => {
+    S.setupChangeOpen = true
+    renderThread()
+  },
   setupConnect: async () => {
     const url = $('setupUrl')?.value?.trim() || ''
     const apiKey = $('setupKey')?.value?.trim() || ''
@@ -1360,6 +1374,7 @@ const ACT = {
       if (res.ok === false) throw new Error(res.error?.message || res.error || 'Could not connect')
       S.cfg = await api('/api/config')
       S.setupNeeded = false
+      S.setupChangeOpen = false
       if (!S.sessionId) await startSession()
       else renderAll()
       toast(res.reachable === false ? 'Saved — CodePlans did not answer the test yet' : 'Connected to CodePlans')

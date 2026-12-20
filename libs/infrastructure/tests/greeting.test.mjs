@@ -48,7 +48,7 @@ test('buildSituation opens with the decision waiting, what is running, and what 
   assert.match(buildSituation(runningDesk), /One thing is running, and 7 things are waiting for review\.$/)
   const quiet = { connections: { codeplans: 'ok' }, queue: { total: 0, rows: [] }, sessions: [] }
   assert.equal(buildSituation(quiet), 'Nothing needs your decision right now. Nothing is running, and nothing is waiting for review.')
-  assert.match(buildSituation({ connections: { codeplans: 'down' }, queue: { rows: [] }, sessions: [] }), /CodePlans isn't answering/)
+  assert.match(buildSituation({ connections: { codeplans: 'down' }, queue: { rows: [] }, sessions: [] }), /spec registry \(CodePlans\) isn't answering/)
 })
 
 test('buildDigestCard is the "Since you last looked" card (waiting on you / running / changed / asked)', () => {

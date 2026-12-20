@@ -315,6 +315,24 @@ select:focus, input[type='text']:focus { border-color: var(--accent); }
 .radio-card input { margin-top: 3px; }
 .radio-card strong { display: block; font-size: 13.5px; }
 .radio-card small { color: var(--muted); font-size: 12px; }
+/* Spec registry picker (first-run setup card and Settings): one card per
+   registry. Coming-soon cards are disabled, muted and not focusable. */
+.registry-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0 4px; }
+@media (max-width: 560px) { .registry-cards { grid-template-columns: 1fr; } }
+.registry-card { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font: inherit; cursor: pointer; }
+.registry-card:hover:not(:disabled) { border-color: var(--muted); }
+.registry-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.registry-card.active { border-color: var(--accent); background: rgba(91, 157, 255, 0.08); cursor: default; }
+.registry-card.soon, .registry-card:disabled { opacity: 0.55; cursor: not-allowed; color: var(--muted); }
+.registry-card .reg-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.registry-card b { font-size: 13.5px; font-weight: 600; }
+.registry-card .reg-d { font-size: 12px; color: var(--muted); line-height: 1.4; }
+.registry-card .badge { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+.registry-card .badge.on { border-color: var(--accent); color: var(--accent); }
+.registry-details { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; }
+.registry-details h4 { margin: 0; font-size: 13.5px; }
+.registry-connected { margin: 0; font-size: 13px; color: var(--text); }
+.registry-connected .btn.ghost { height: auto; padding: 0 4px; color: var(--accent); text-decoration: underline; }
 .range-row { display: flex; align-items: center; gap: 10px; }
 .range-row input[type="range"] { flex: 1; }
 .range-row output { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; min-width: 3ch; }
