@@ -906,10 +906,12 @@ export function createAppServer({
         },
         listTools: () => rawClient.listTools(),
       }
-      // Writes use /api/mcp/mcp with an author-scoped key (CODEPLANS_WRITE_API_KEY
-      // or the write key saved in Settings); the voice endpoint stays review-only.
+      // Writes use /api/mcp/mcp with an author-scoped key (the write key saved
+      // in Settings, else CODEPLANS_WRITE_API_KEY); the voice endpoint stays
+      // review-only. The resolved account already prefers the stored key (and
+      // resolves a keychain reference) over the launch-time env value.
       const accountForWrite = await resolvedAccount()
-      const writeKey = ((env.CODEPLANS_WRITE_API_KEY || '').trim() || accountForWrite.writeApiKey || '').trim()
+      const writeKey = String(accountForWrite.writeApiKey || '').trim()
       const writeUrl = env.CODEPLANS_WRITE_MCP_URL || sessionMcpUrl.replace(/\/api\/mcp\/voice\/mcp$/, '/api/mcp/mcp')
       const writeClient = writeKey ? new CodePlansClient({ url: writeUrl, apiKey: writeKey }) : null
       const connectorList = [createCodePlansRegistryConnector({ client, writeClient, url: sessionMcpUrl, writeUrl }), harnessConnector]

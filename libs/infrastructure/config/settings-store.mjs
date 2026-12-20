@@ -161,12 +161,20 @@ export class SettingsStore {
       name: env.CODEPLANS_USER_NAME || '',
       email: env.CODEPLANS_USER_EMAIL || '',
     })
+    // A stored key wins over the environment. When the stored account keeps
+    // only a keychain reference (apiKey: '', apiKeyRef: 'secret:…'), the env
+    // key — read once when the app started — must not shadow it: resolvedAccount()
+    // fetches the current key from the keychain for the reference. (Otherwise a
+    // key saved in Settings/the wizard was ignored until the app restarted and
+    // the session used the stale launch-time key → HTTP 401.)
+    const storedHasKey = Boolean(storedAccount.apiKey || storedAccount.apiKeyRef)
+    const storedHasWriteKey = Boolean(storedAccount.writeApiKey || storedAccount.writeApiKeyRef)
     const account = {
       url: storedAccount.url || envAccount.url,
       mcpUrl: storedAccount.mcpUrl || envAccount.mcpUrl || (storedAccount.url || envAccount.url ? '' : DEFAULT_MCP_URL),
-      apiKey: storedAccount.apiKey || envAccount.apiKey,
+      apiKey: storedHasKey ? storedAccount.apiKey : envAccount.apiKey,
       apiKeyRef: storedAccount.apiKeyRef,
-      writeApiKey: storedAccount.writeApiKey || envAccount.writeApiKey,
+      writeApiKey: storedHasWriteKey ? storedAccount.writeApiKey : envAccount.writeApiKey,
       writeApiKeyRef: storedAccount.writeApiKeyRef,
       name: storedAccount.name || envAccount.name,
       email: storedAccount.email || envAccount.email,
