@@ -515,8 +515,9 @@ test('save this as a ritual: offered when the Build a feature factory loop compl
   assert.equal(registry.calls.filter((c) => c.name === 'create_spec').length, 1, 'the spec is created with the write key on yes')
   assert.equal(confirmSpec.pending, true)
   assert.equal(confirmSpec.card.draft, 'plan')
-  assert.match(confirmSpec.spoken, /^Saved the spec "Add a dark mode toggle to the settings screen" \(version 1, draft\) in Tally\. Here's the draft plan\. Yes to save it, Edit to change it\.$/)
-  assert.equal(confirmSpec.reply, confirmSpec.spoken)
+  assert.match(confirmSpec.spoken, /^Saved the spec "Add a dark mode toggle to the settings screen" \(version 1, draft\) in Tally\. Confirm: create the code plan /, 'speech reads the full read-back')
+  assert.equal(confirmSpec.reply, 'Saved the spec "Add a dark mode toggle to the settings screen" (version 1, draft) in Tally. Here\'s the draft plan. Yes to save it, Edit to change it.', 'the thread shows the short line')
+  assert.equal(confirmSpec.card.body, 'Calvin will save this in CodePlans as you, marked as done by Calvin.', 'no read-back paragraph inside the DRAFT card')
   assert.match(confirmSpec.confirmationDone, /^Saved the spec at \d{2}:\d{2}\.$/)
   assert.equal(confirmSpec.offers.some((x) => x.intent === 'save_ritual'), false)
 

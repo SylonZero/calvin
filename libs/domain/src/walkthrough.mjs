@@ -416,6 +416,20 @@ export function deferWhen({ until = null, untilChanged = false } = {}) {
 
 /** How a saved write is described in plain words (never "API key" or "agent-recorded"). */
 export const SAVE_WORDING = 'Calvin will save this in CodePlans as you, marked as done by Calvin.'
+export const HANDOFF_WORDING = 'Calvin will start a Claude Code session when you say yes.'
+export const DEFER_WORDING = 'Calvin will defer it in CodePlans for you.'
+
+/**
+ * The one line under the fields of a DRAFT card. The full read-back is for
+ * speech only; the card never repeats the fields in a paragraph.
+ */
+export function cardNoteFor(pending) {
+  if (!pending) return SAVE_WORDING
+  if (pending.kind === 'review_deferral') return DEFER_WORDING
+  const tool = pending.kind === 'write_proposal' ? String(pending.proposal?.tool || '').replace(/^registry\./, '') : ''
+  if (tool === 'start_session') return HANDOFF_WORDING
+  return SAVE_WORDING
+}
 
 /** Deterministic read-back for a walkthrough write proposal (null for other tools). */
 export function readbackForProposal(proposal) {
