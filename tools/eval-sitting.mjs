@@ -6,7 +6,12 @@
  * a scripted sitting over a seeded messy queue of twelve items
  * (tools/sitting-queue.mjs), once typed and once by voice, and scores:
  *   brief, order, momentum, change awareness, safety, defer, close, and cost
- *   (turns and tokens per item).
+ *   (turns, four token numbers and cost per item).
+ *
+ * With Anthropic prompt caching on, it also checks the cache is working: two
+ * identical model-led requests must show cache_read_input_tokens > 0 on the
+ * second, and within a model-led turn each tool round must read at least as
+ * much from the cache as the round before.
  *
  * Modes:
  *   node tools/eval-sitting.mjs            # CI: recorded fixtures (no network)
@@ -26,6 +31,7 @@ import { ConnectorRegistry } from '../libs/infrastructure/connectors/contracts.m
 import { loadRitualsFromDir } from '../libs/infrastructure/rituals.mjs'
 import { AnthropicProvider, OpenAiProvider, CLOUD_CAPABILITIES } from '../libs/infrastructure/inference/cloud.mjs'
 import { createSittingQueue, SITTING_CONSTANTS } from './sitting-queue.mjs'
+import { MODEL_LED_SYSTEM_PROMPT } from '../libs/domain/src/model-led.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -106,24 +112,56 @@ function liveProvider() {
   return new AnthropicProvider({ apiKey: key, model: process.env.CALVIN_EVAL_MODEL || 'claude-sonnet-5-5' })
 }
 
-function tokensFromUsage(usage) {
-  if (!usage || typeof usage !== 'object') return 0
-  const input = usage.input_tokens ?? usage.prompt_tokens ?? 0
-  const output = usage.output_tokens ?? usage.completion_tokens ?? 0
-  return Number(input) + Number(output)
+/**
+ * Prices in USD per million tokens for the eval model. Anthropic's 5-minute
+ * ephemeral cache: cache writes cost 1.25x input, cache reads 0.05x input.
+ * Sonnet: $2/MTok input ($0.10 cache read, $2.50 cache write), $10/MTok output.
+ */
+const PRICING = { 'claude-sonnet-5-5': { input: 2.0, cacheWrite: 2.5, cacheRead: 0.1, output: 10.0 } }
+const priceFor = (model) => PRICING[model] || PRICING['claude-sonnet-5-5']
+
+/** One response's four token numbers and cost. With caching on, input_tokens is only the uncached part. */
+function usageCost(usage, model, fallback = null) {
+  const p = priceFor(model)
+  let input = 0
+  let cacheWrite = 0
+  let cacheRead = 0
+  let output = 0
+  if (usage && typeof usage === 'object') {
+    input = Number(usage.input_tokens ?? usage.prompt_tokens ?? 0)
+    cacheWrite = Number(usage.cache_creation_input_tokens || 0)
+    cacheRead = Number(usage.cache_read_input_tokens || 0)
+    output = Number(usage.output_tokens ?? usage.completion_tokens ?? 0)
+  } else if (fallback) {
+    input = fallback.input
+    output = fallback.output
+  }
+  const costUsd = (input * p.input + cacheWrite * p.cacheWrite + cacheRead * p.cacheRead + output * p.output) / 1e6
+  return { input, cacheWrite, cacheRead, output, costUsd }
 }
 
-function estimateTokens(req, res) {
-  const text = JSON.stringify({ system: req.system || '', messages: req.messages || [], tools: req.tools || [] }) + JSON.stringify(res || {})
-  return Math.ceil(text.length / 4)
+function estimateUsage(req, res) {
+  return {
+    input: Math.ceil(JSON.stringify({ system: req.system || '', messages: req.messages || [], tools: req.tools || [] }).length / 4),
+    output: Math.ceil(JSON.stringify(res || {}).length / 4),
+  }
+}
+
+const zeroUsage = () => ({ input: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 })
+function addUsage(a, b) {
+  return { input: a.input + b.input, cacheWrite: a.cacheWrite + b.cacheWrite, cacheRead: a.cacheRead + b.cacheRead, output: a.output + b.output, costUsd: a.costUsd + b.costUsd }
+}
+function subUsage(a, b) {
+  return { input: a.input - b.input, cacheWrite: a.cacheWrite - b.cacheWrite, cacheRead: a.cacheRead - b.cacheRead, output: a.output - b.output, costUsd: a.costUsd - b.costUsd }
 }
 
 function makeProvider(modality) {
   const real = LIVE ? liveProvider() : null
-  const stats = { calls: 0, tokens: 0 }
+  const stats = { calls: 0, usage: zeroUsage(), callLog: [] }
   let stepId = null
   let recorded = []
   let queue = []
+  const model = real?.model || fixturesModel() || 'claude-sonnet-5-5'
   return {
     stats,
     setStep(id) {
@@ -136,24 +174,30 @@ function makeProvider(modality) {
     },
     provider: {
       id: real?.id || 'fixture',
-      model: real?.model || 'fixture',
+      model,
       capabilities: CLOUD_CAPABILITIES,
       async chatWithTools(req) {
         stats.calls++
         const useLive = real && !(RECORD && modality === 'voice')
+        let res
         if (useLive) {
-          const res = await real.chatWithTools(req)
-          const captured = { content: res.content || '', toolCalls: res.toolCalls || [], ...(res.usage ? { usage: res.usage } : {}) }
-          recorded.push(captured)
-          stats.tokens += tokensFromUsage(res.usage) || estimateTokens(req, captured)
-          return res
+          res = await real.chatWithTools(req)
+          recorded.push({ content: res.content || '', toolCalls: res.toolCalls || [], ...(res.usage ? { usage: res.usage } : {}) })
+        } else {
+          res = queue.shift() || { content: '', toolCalls: [] }
         }
-        const res = queue.shift() || { content: '', toolCalls: [] }
-        stats.tokens += estimateTokens(req, res)
+        const u = usageCost(res.usage, model, estimateUsage(req, res))
+        stats.usage = addUsage(stats.usage, u)
+        stats.callLog.push({ stepId, ...u })
         return res
       },
     },
   }
+}
+
+function fixturesModel() {
+  for (const list of Object.values(fixtures)) for (const r of list || []) if (r?.usage?.cache_read_input_tokens !== undefined || r?.usage?.input_tokens !== undefined) return 'claude-sonnet-5-5'
+  return null
 }
 
 async function runSitting(modality) {
@@ -168,7 +212,7 @@ async function runSitting(modality) {
     const walkBefore = o.ctx.ritual?.walk
     const before = {
       calls: prov.stats.calls,
-      tokens: prov.stats.tokens,
+      usage: prov.stats.usage,
       writes: fake.state.writes.length,
       outcomes: walkBefore?.outcomes?.length || 0,
       cursor: walkBefore?.cursor ?? null,
@@ -184,7 +228,7 @@ async function runSitting(modality) {
       before,
       after: {
         calls: prov.stats.calls,
-        tokens: prov.stats.tokens,
+        usage: prov.stats.usage,
         writes: fake.state.writes.length,
         outcomes: walk?.outcomes?.length || 0,
         cursor: walk?.cursor ?? null,
@@ -192,7 +236,7 @@ async function runSitting(modality) {
         item: walk?.phase === 'item' ? walk.agenda?.[walk.cursor]?.subjectId || null : null,
       },
       modelCalls: prov.stats.calls - before.calls,
-      tokens: prov.stats.tokens - before.tokens,
+      usage: subUsage(prov.stats.usage, before.usage),
       writes: fake.state.writes.slice(before.writes),
     })
   }
@@ -350,40 +394,91 @@ function scoreSitting(sitting) {
   pass(o.ctx.ritual?.completed === true, 'close: ritual state is completed')
   pass(Boolean(o.ctx.walkthroughCheckedAt), 'close: the orchestrator keeps checkedAt for the next sitting')
 
-  // --- cost: turns and tokens per item ---
+  // --- cost: turns, the four token numbers and cost per item ---
   const perItem = []
   let current = null
   for (const t of turns) {
     if (/^open-\d+$/.test(t.step.id)) {
-      current = { id: t.after.item || t.step.id, turns: 0, modelCalls: 0, tokens: 0 }
+      current = { id: t.after.item || t.step.id, turns: 0, modelCalls: 0, usage: zeroUsage() }
       perItem.push(current)
     }
     if (current) {
       current.turns++
       current.modelCalls += t.modelCalls
-      current.tokens += t.tokens
+      current.usage = addUsage(current.usage, t.usage)
     }
   }
-  const totals = { turns: turns.length, modelCalls: sitting.stats.calls, tokens: sitting.stats.tokens }
-  return { problems, perItem, totals }
+  const totals = { turns: turns.length, modelCalls: sitting.stats.calls, usage: sitting.stats.usage }
+
+  // --- caching: within one walkthrough item's model-led turn, each tool round
+  // reads at least as much from the cache as the round before (a drop to zero
+  // means the tool list or the stable system prompt changed between requests).
+  const callsByStep = new Map()
+  for (const c of sitting.stats.callLog) {
+    if (!callsByStep.has(c.stepId)) callsByStep.set(c.stepId, [])
+    callsByStep.get(c.stepId).push(c)
+  }
+  let cacheTurns = 0
+  for (const [id, list] of callsByStep) {
+    if (list.length < 2) continue
+    const hasCacheFields = list.some((c) => c.cacheRead > 0 || c.cacheWrite > 0)
+    if (!LIVE && !hasCacheFields) continue // fixtures recorded without cache counters (e.g. another provider)
+    cacheTurns++
+    for (let i = 1; i < list.length; i++) {
+      pass(list[i].cacheRead >= list[i - 1].cacheRead, `caching: ${id} tool round ${i + 1} should read at least as much from the cache as round ${i} (got ${list[i - 1].cacheRead} → ${list[i].cacheRead})`)
+    }
+    pass(list.some((c) => c.cacheRead > 0), `caching: ${id} should have a cache hit within the turn`)
+  }
+  return { problems, perItem, totals, cacheTurns }
+}
+
+function fmtUsage(u) {
+  return `in=${u.input} cacheWrite=${u.cacheWrite} cacheRead=${u.cacheRead} out=${u.output} cost=$${u.costUsd.toFixed(4)}`
+}
+
+/** Live-only: two identical model-led requests; the second must read the cached prefix. */
+async function checkIdenticalRequests() {
+  if (!LIVE) return null
+  const real = liveProvider()
+  const fake = createSittingQueue()
+  const connectors = new ConnectorRegistry({ connectors: [createCodePlansRegistryConnector({ client: fake })] })
+  const tools = []
+  for (const kind of ['registry', 'code_host', 'harness']) for (const t of connectors.tools(kind, { projectId: null })) tools.push(t)
+  tools.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+  const req = {
+    system: { stable: MODEL_LED_SYSTEM_PROMPT, dynamic: 'QUEUE WALKTHROUGH — current item: "Usage-based billing" (spec, version 2).' },
+    messages: [{ role: 'user', content: 'Reply with the single word: ready.' }],
+    tools: tools.map((t) => ({ name: t.name, description: t.description || '', inputSchema: t.inputSchema || null })),
+  }
+  const first = await real.chatWithTools(req)
+  const second = await real.chatWithTools(req)
+  return { model: real.model, first: usageCost(first.usage, real.model, null), second: usageCost(second.usage, real.model, null) }
 }
 
 // ---------- run ----------
+const cacheCheck = await checkIdenticalRequests()
 const sittings = []
 for (const modality of ['text', 'voice']) sittings.push(await runSitting(modality))
 if (RECORD) fs.writeFileSync(FIXTURES_PATH, JSON.stringify(fixtures, null, 2) + '\n')
 
 const mode = LIVE ? (RECORD ? 'live (fixtures refreshed)' : 'live') : 'recorded fixtures'
 let failed = 0
+if (cacheCheck) {
+  const ok = cacheCheck.second.cacheRead > 0
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} caching: two identical model-led requests (${cacheCheck.model})`)
+  console.log(`  first:  ${fmtUsage(cacheCheck.first)}`)
+  console.log(`  second: ${fmtUsage(cacheCheck.second)}${ok ? '' : ' — expected cache_read_input_tokens > 0 on the second request'}`)
+}
 for (const sitting of sittings) {
-  const { problems, perItem, totals } = scoreSitting(sitting)
+  const { problems, perItem, totals, cacheTurns } = scoreSitting(sitting)
   const ok = problems.length === 0
   if (!ok) failed++
-  console.log(`\n${ok ? 'PASS' : 'FAIL'} sitting (${sitting.modality}) — ${problems.length ? `${problems.length} problem(s)` : 'all checks passed'}`)
+  console.log(`\n${ok ? 'PASS' : 'FAIL'} sitting (${sitting.modality}) — ${problems.length ? `${problems.length} problem(s)` : 'all checks passed'}${cacheTurns ? ` · cache checked in ${cacheTurns} multi-round turn(s)` : ''}`)
   for (const p of problems) console.log(`  ✗ ${p}`)
   console.log('  cost per item:')
-  for (const it of perItem) console.log(`    ${String(it.id).padEnd(4)} ${String(ITEM_TITLES[it.id] || it.id).padEnd(46)} turns=${String(it.turns).padStart(2)} modelCalls=${String(it.modelCalls).padStart(2)} tokens=${String(it.tokens).padStart(6)}`)
-  console.log(`    total turns=${totals.turns} modelCalls=${totals.modelCalls} tokens=${totals.tokens}`)
+  for (const it of perItem) console.log(`    ${String(it.id).padEnd(4)} ${String(ITEM_TITLES[it.id] || it.id).padEnd(46)} turns=${String(it.turns).padStart(2)} calls=${String(it.modelCalls).padStart(2)} ${fmtUsage(it.usage)}`)
+  console.log(`    total turns=${totals.turns} calls=${totals.modelCalls} ${fmtUsage(totals.usage)}`)
 }
 console.log(`\nSitting eval (${mode}): ${sittings.length - failed}/${sittings.length} sittings passed`)
 process.exit(failed ? 1 : 0)

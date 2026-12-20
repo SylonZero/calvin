@@ -270,6 +270,10 @@ test('Anthropic and OpenAI providers translate tools and tool results and never 
   assert.equal(calls[0].headers['x-api-key'], 'sk-ant-secret')
   assert.equal(calls[0].body.system, 'sys')
   assert.equal(calls[0].body.tools[0].input_schema.type, 'object')
+  // Anthropic prompt caching: the last tool carries the breakpoint, and the
+  // request enables automatic caching for the growing conversation.
+  assert.deepEqual(calls[0].body.tools.at(-1).cache_control, { type: 'ephemeral' })
+  assert.deepEqual(calls[0].body.cache_control, { type: 'ephemeral' })
   // assistant tool_calls became tool_use blocks; tool result became a user tool_result block
   assert.equal(calls[0].body.messages[1].content[0].type, 'tool_use')
   assert.equal(calls[0].body.messages[2].content[0].type, 'tool_result')
@@ -308,4 +312,42 @@ test('factory builds Claude and OpenAI providers only with a key and describeInf
   assert.equal(local.tier, 'routed')
   const overridden = describeInference({ enabled: true, provider: 'bundled-mlx', model: 'mlx-community/gemma-4-12B-it-OptiQ-4bit', tier: 'model-led' })
   assert.equal(overridden.tier, 'model-led')
+})
+
+
+test('anthropic prompt caching: stable/dynamic system blocks, last tool breakpoint, top-level automatic cache', async () => {
+  const { AnthropicProvider } = await import('../inference/cloud.mjs')
+  const calls = []
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body) })
+    return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 12, cache_creation_input_tokens: 3000, cache_read_input_tokens: 0, output_tokens: 4 } }) }
+  }
+  const a = new AnthropicProvider({ apiKey: 'sk-ant', model: 'claude-sonnet-5-5', fetchImpl })
+  const tools = [
+    { name: 'diff_spec', description: 'Diff', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
+    { name: 'get_spec', description: 'Read', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
+  ]
+  const system = { stable: 'FIXED PROMPT', dynamic: 'CURRENT ITEM A' }
+  const r1 = await a.chatWithTools({ system, messages: [{ role: 'user', content: 'hi' }], tools })
+  await a.chatWithTools({ system: { stable: 'FIXED PROMPT', dynamic: 'CURRENT ITEM B' }, messages: [{ role: 'user', content: 'hi' }], tools })
+  const b1 = calls[0].body
+  const b2 = calls[1].body
+  // system is two blocks: the stable one is cached, the dynamic one is not.
+  assert.deepEqual(b1.system, [
+    { type: 'text', text: 'FIXED PROMPT', cache_control: { type: 'ephemeral' } },
+    { type: 'text', text: 'CURRENT ITEM A' },
+  ])
+  assert.equal(b2.system[1].text, 'CURRENT ITEM B')
+  // tools: breakpoint on the last tool only, and everything before it is byte-identical across requests.
+  assert.deepEqual(b1.tools.at(-1).cache_control, { type: 'ephemeral' })
+  assert.equal(b1.tools[0].cache_control, undefined)
+  assert.equal(JSON.stringify(b1.tools), JSON.stringify(b2.tools))
+  // automatic caching for the conversation prefix.
+  assert.deepEqual(b1.cache_control, { type: 'ephemeral' })
+  assert.deepEqual(b2.cache_control, { type: 'ephemeral' })
+  // usage passes the cache counters through.
+  assert.deepEqual(r1.usage, { input_tokens: 12, cache_creation_input_tokens: 3000, cache_read_input_tokens: 0, output_tokens: 4 })
+  // a plain string system is sent as-is (no breakpoint).
+  await a.chatWithTools({ system: 'PLAIN', messages: [{ role: 'user', content: 'hi' }], tools })
+  assert.equal(calls[2].body.system, 'PLAIN')
 })

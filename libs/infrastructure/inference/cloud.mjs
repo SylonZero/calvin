@@ -97,6 +97,21 @@ export class AnthropicProvider {
     return (CLOUD_MODELS.anthropic || []).map((m) => m.id)
   }
 
+  /**
+   * Anthropic system prompt blocks. A plain string is sent as-is; { stable, dynamic }
+   * keeps the fixed prompt cacheable (cache_control on the stable block) and the
+   * per-request part (e.g. the walkthrough's current item) after it, so changing
+   * the dynamic part never invalidates the cached prefix.
+   */
+  static #systemBlocks(system) {
+    if (!system) return null
+    if (typeof system === 'string') return system
+    const blocks = []
+    if (system.stable) blocks.push({ type: 'text', text: system.stable, cache_control: { type: 'ephemeral' } })
+    if (system.dynamic) blocks.push({ type: 'text', text: system.dynamic })
+    return blocks.length ? blocks : null
+  }
+
   async #messages({ system = '', messages = [], tools = null, maxTokens = 600 }) {
     // Translate the neutral message protocol (assistant tool_calls, tool results)
     // into Anthropic content blocks.
@@ -113,12 +128,31 @@ export class AnthropicProvider {
         converted.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content })
       }
     }
+    const systemBlocks = AnthropicProvider.#systemBlocks(system)
+    // Prompt caching (Anthropic, 5-minute default TTL, 4 breakpoints max):
+    //  - the last tool carries the breakpoint for the whole tools block, so the
+    //    tool list must be byte-identical on every request (same order, same
+    //    descriptions, same schema key order — the caller sorts tools by name);
+    //  - a { stable, dynamic } system puts the breakpoint on the fixed block;
+    //  - the top-level cache_control is automatic caching: the API keeps the
+    //    cache point at the end of the conversation and moves it forward, so
+    //    tool rounds within a turn reuse everything before them.
     const body = {
       model: this.model,
       max_tokens: maxTokens,
-      ...(system ? { system } : {}),
+      ...(systemBlocks ? { system: systemBlocks } : {}),
       messages: converted,
-      ...(tools && tools.length ? { tools: tools.map((t) => ({ name: t.name, description: t.description || '', input_schema: t.inputSchema || { type: 'object', properties: {} } })) } : {}),
+      ...(tools && tools.length
+        ? {
+            tools: tools.map((t, i) => ({
+              name: t.name,
+              description: t.description || '',
+              input_schema: t.inputSchema || { type: 'object', properties: {} },
+              ...(i === tools.length - 1 ? { cache_control: { type: 'ephemeral' } } : {}),
+            })),
+            cache_control: { type: 'ephemeral' },
+          }
+        : {}),
     }
     return this.#post('/v1/messages', body)
   }
