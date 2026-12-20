@@ -318,3 +318,12 @@ select:focus, input[type='text']:focus { border-color: var(--accent); }
 .range-row { display: flex; align-items: center; gap: 10px; }
 .range-row input[type="range"] { flex: 1; }
 .range-row output { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; min-width: 3ch; }
+
+/* Memory section (Settings) */
+.memory-list { display: flex; flex-direction: column; gap: 6px; }
+.memory-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; }
+.memory-scope { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.7; min-width: 48px; }
+.memory-text { flex: 1; }
+.memory-edit { flex: 1; }
+.memory-actions { display: flex; gap: 6px; }
+.memory-add { align-items: flex-end; }

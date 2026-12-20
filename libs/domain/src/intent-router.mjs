@@ -137,6 +137,36 @@ export function parseIntent(text, ctx = {}) {
   }
   if (/^(cancel|never mind|nevermind|forget it|stop)\b/.test(norm) && !/\britual\b/.test(norm)) return { intent: 'cancel', args: {} }
 
+  // --- Memory: remember / forget (gated by read-back + explicit yes) ---
+  const remember = raw.match(/^(?:please\s+)?remember\s+(?:that\s+)?(.+)$/i)
+  if (remember && remember[1].trim()) {
+    let text = remember[1].trim()
+    let scope = 'user'
+    if (/\bfor (?:this|the|my) project\b/i.test(text)) {
+      scope = 'project'
+      text = text.replace(/\bfor (?:this|the|my) project\b/i, '').replace(/^\s*(?:that\s+)?/i, '').trim()
+    }
+    if (text) return { intent: 'remember_fact', args: { text, scope } }
+  }
+  const forget = raw.match(/^(?:please\s+)?forget\s+(?:that\s+|about\s+)?(.+)$/i)
+  if (forget && forget[1].trim()) {
+    return { intent: 'forget_fact', args: { text: forget[1].trim() } }
+  }
+
+  // --- Searching past sessions (local FTS index of turns, rituals, decisions) ---
+  const pastSearch = raw.match(/^(?:search|look through|check|search through)\s+(?:my\s+)?(?:past|previous|old)\s+(?:sessions?|conversations?|turns?|chats?)\s+(?:for\s+)?(.+)$/i)
+  if (pastSearch && pastSearch[1].trim()) {
+    return { intent: 'search_past_sessions', args: { query: pastSearch[1].trim() } }
+  }
+  const pastDecided = raw.match(/^what did (?:we|i|you) (?:decide|say|discuss|talk about|agree)\s+(?:about\s+|on\s+)?(.+)$/i)
+  if (pastDecided && pastDecided[1].trim()) {
+    const query = pastDecided[1]
+      .replace(/[?.!]+$/, '')
+      .replace(/\s+(?:last week|yesterday|earlier|before|recently|today)$/i, '')
+      .trim()
+    if (query) return { intent: 'search_past_sessions', args: { query } }
+  }
+
   // Bare yes/no with nothing pending: a short clarification, never the previous intent.
   if (BARE_AFFIRM.test(norm)) return { intent: 'affirm', args: {} }
   if (BARE_NEG.test(norm)) return { intent: 'decline', args: {} }
@@ -214,6 +244,20 @@ export function parseIntent(text, ctx = {}) {
   }
   if (/\b(stop|exit|end|cancel) (the )?ritual\b/.test(norm)) {
     return { intent: 'stop_ritual', args: {} }
+  }
+
+  // --- Learned rituals: save this as a ritual / improve ritual X ---
+  if (/^(?:please\s+)?save\s+(?:this|that|it)\s+as\s+(?:a\s+)?ritual$/.test(norm)) {
+    return { intent: 'save_ritual', args: {} }
+  }
+  const improve = raw.match(/^(?:please\s+)?improve\s+(?:the\s+)?(?:ritual\s+)?(.+)$/i)
+  if (improve && improve[1].trim() && !/^(my|the) (?:review|workflow|process)$/.test(norm)) {
+    const rest = improve[1].trim()
+    const split = rest.match(/^(.*?)\s+(?:by|to|so that|with)\s+(.+)$/i)
+    let query = split ? split[1] : rest
+    const instruction = split ? split[2].trim() : null
+    query = query.replace(/\s+ritual$/i, '').trim()
+    if (query) return { intent: 'improve_ritual', args: { query, instruction } }
   }
 
   // --- Lens switching ---

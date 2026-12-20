@@ -20,6 +20,7 @@ import {
   validateSummary,
 } from '../../infrastructure/inference/policy.mjs'
 import { currentRitualStep, findRitual, ritualAllows, ritualView } from '../../infrastructure/rituals.mjs'
+import { buildRitualFromCompletedRitual, buildRitualFromSession, improveRitual, ritualReadback, validateLearnedRitual } from './learned-rituals.mjs'
 import * as nav from './skills/navigation.mjs'
 import * as work from './skills/my-work.mjs'
 import * as review from './skills/review.mjs'
@@ -40,7 +41,37 @@ const REPEAT_GUARD_EXEMPT = new Set([
   'reset', 'help', 'greeting', 'repeat', 'affirm', 'decline', 'decline_offer',
   'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual', 'model_led',
   'walkthrough_next', 'walkthrough_resume', 'walkthrough_skip',
+  'remember_fact', 'forget_fact', 'save_ritual', 'improve_ritual', 'search_past_sessions',
 ])
+
+// Local tools that live in Calvin itself (not a connector). Read-only ones are
+// allowed inside rituals; the write one always goes through the confirmation gate.
+const LOCAL_READ_TOOLS = new Set(['search_past_sessions'])
+const LOCAL_TOOL_NAMES = new Set(['search_past_sessions', 'remember_fact'])
+
+function cleanFactText(text) {
+  return String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[.!?]+$/, '')
+    .trim()
+}
+
+function factOverlapScore(a, b) {
+  const stop = new Set(['i', 'me', 'my', 'the', 'a', 'an', 'that', 'this', 'is', 'are', 'to', 'for', 'of', 'in', 'on', 'with', 'and', 'or', 'it', 'be', 'do', 'dont', 'please', 'remember', 'forget', 'always', 'never', 'you', 'your', 'we', 'our'])
+  const toks = (t) =>
+    String(t || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 1 && !stop.has(w))
+  const x = toks(a)
+  const y = toks(b)
+  if (!x.length || !y.length) return 0
+  const setY = new Set(y)
+  const shared = new Set(x.filter((w) => setY.has(w))).size
+  return shared / Math.min(x.length, y.length)
+}
 const NO_OFFER_INTENTS = new Set(['clarify', 'unknown', 'help', 'greeting', 'repeat', 'provide_note', 'empty', 'reset', 'confirm', 'cancel'])
 
 /** Stable key for "same intent with the same arguments". */
@@ -119,7 +150,7 @@ function previewResult(value) {
 }
 
 export class Orchestrator {
-  constructor({ client, user = null, context = null, inference = null, rituals = [], audit = null, connectors = null, tier = 'routed' } = {}) {
+  constructor({ client, user = null, context = null, inference = null, rituals = [], audit = null, connectors = null, tier = 'routed', memory = null, sessionSearch = null, learnedRituals = null } = {}) {
     this.client = client
     this.ctx = context || createContext({ user })
     if (user && !this.ctx.user) this.ctx.user = user
@@ -134,6 +165,12 @@ export class Orchestrator {
     // Optional ConnectorRegistry: when present, every tool call goes through the
     // resolved connector's curated toolset and capability checks.
     this.connectors = connectors
+    // Optional memory store (temporal facts, gated by explicit yes).
+    this.memory = memory
+    // Optional read-only FTS index of past sessions (search_past_sessions tool).
+    this.sessionSearch = sessionSearch
+    // Optional store for rituals Calvin writes itself (userData, never the repo).
+    this.learnedRituals = learnedRituals
     // Conversation tier: 'routed' (deterministic router leads) or 'model-led'
     // (the model runs a tool-calling loop over curated toolsets). Both emit the
     // same turn contract and share the confirmation gate.
@@ -182,14 +219,17 @@ export class Orchestrator {
       callTool: async (name, args = {}) => {
         const started = Date.now()
         // A running ritual only permits the MCP calls its skill file lists.
-        if (this.ctx.ritual && !ritualAllows(this.ctx.ritual, name)) {
+        // Local read-only tools (past-session search) are always permitted.
+        if (this.ctx.ritual && !ritualAllows(this.ctx.ritual, name) && !LOCAL_READ_TOOLS.has(name)) {
           const err = new Error(`"${name}" is not allowed in the ${this.ctx.ritual.title} ritual. Allowed: ${this.ctx.ritual.allowedTools.join(', ')}.`)
           toolCalls.push({ name, args, ok: false, durationMs: 0, summary: err.message })
           throw err
         }
         try {
           let result
-          if (this.connectors) {
+          if (LOCAL_TOOL_NAMES.has(name)) {
+            result = await this.#callLocalTool(name, args)
+          } else if (this.connectors) {
             const connector = this.connectors.connectorForTool(name, { projectId: this.ctx.projectId || null })
             if (!connector) {
               const err = new Error(`"${name}" is not in the curated connector toolset.`)
@@ -220,7 +260,7 @@ export class Orchestrator {
     // --- Model-led tier: the model runs a tool-calling loop over the curated
     // toolsets. Gate-owned turns (confirm/cancel/affirm/decline/reset/help/...)
     // stay deterministic so the read-back gate is identical in both tiers.
-    const MODEL_LED_DELEGATED = new Set(['confirm', 'cancel', 'affirm', 'decline', 'decline_offer', 'decide', 'propose_decision', 'defer_item', 'provide_note', 'reset', 'help', 'greeting', 'repeat', 'empty', 'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual', 'walkthrough_next', 'walkthrough_resume', 'walkthrough_skip'])
+    const MODEL_LED_DELEGATED = new Set(['confirm', 'cancel', 'affirm', 'decline', 'decline_offer', 'decide', 'propose_decision', 'defer_item', 'provide_note', 'reset', 'help', 'greeting', 'repeat', 'empty', 'start_ritual', 'ritual_next', 'ritual_status', 'stop_ritual', 'walkthrough_next', 'walkthrough_resume', 'walkthrough_skip', 'remember_fact', 'forget_fact', 'save_ritual', 'improve_ritual', 'search_past_sessions'])
     const modelLedEligible =
       this.tier === 'model-led' &&
       Boolean(this.connectors) &&
@@ -340,6 +380,19 @@ export class Orchestrator {
       }
     }
 
+    // --- Learning loop: record the successful tool steps this session made ---
+    // A multi-step model-led session (≥3 tool steps) is offered "Save this as a
+    // ritual?" once, after the turn's offers are built below.
+    {
+      const okTools = toolCalls.filter((t) => t.ok && !LOCAL_READ_TOOLS.has(t.name)).map((t) => t.name)
+      // Free-session steps only: a running ritual is offered from its own steps.
+      if (okTools.length && !ctx.ritual) {
+        ctx.sessionTurns = ctx.sessionTurns || []
+        ctx.sessionTurns.push({ utterance, tools: okTools })
+        if (ctx.sessionTurns.length > 40) ctx.sessionTurns.splice(0, ctx.sessionTurns.length - 40)
+      }
+    }
+
     // --- Audit: confirmed decisions and ritual runs (modality + timestamp) ---
     if (pendingBefore && pendingBefore.kind !== 'write_proposal' && !ctx.pendingConfirmation && intent.intent === 'confirm' && !/^(Cancelled|There is nothing|That confirmation expired)/.test(String(out.speech || ''))) {
       this.#auditDecision({
@@ -358,6 +411,7 @@ export class Orchestrator {
     if (ctx.ritual && ctx.ritual.runId) {
       this.#auditRitual('ritualUpdate', {
         id: ctx.ritual.runId,
+        title: ctx.ritual.title,
         stepIndex: ctx.ritual.stepIndex,
         status: ctx.ritual.completed ? 'completed' : 'running',
         modality: turnModality,
@@ -495,7 +549,28 @@ export class Orchestrator {
     // for the closing question. Only the offer goes to the reply model.
     const suggestions = suggestionsFor(intent.intent, ctx, out)
     const baseOffers = walkClosed || NO_OFFER_INTENTS.has(intent.intent) ? [] : offersFor(intent.intent, ctx, out)
-    const offers = walkOffer ? [walkOffer, ...baseOffers.filter((o) => o.intent !== walkOffer.intent)] : baseOffers
+    // --- Learning loop: offer "Save this as a ritual?" when a ritual run or a
+    // multi-step session (≥3 tool steps) completes. The offer only offers: a
+    // yes reads the steps back and a second explicit yes writes the file. ---
+    let learnOffer = null
+    {
+      const offerSuppressed = Boolean(ctx.pendingConfirmation || ctx.awaitingNote || out.pending || out.awaitingNote)
+      if (!offerSuppressed && !walkClosed && this.learnedRituals) {
+        const ritualDone = Boolean(ctx.ritual?.completed && !ctx.ritual.walk && !ctx.ritual.learnOffered)
+        const sessionSteps = (ctx.sessionTurns || []).reduce((n, t) => n + t.tools.length, 0)
+        const sessionReady = !ctx.ritual && !ctx.ritualOfferGiven && sessionSteps >= 3
+        if (ritualDone || sessionReady) {
+          const candidate = ritualDone ? this.#ritualFromCompleted(ctx.ritual) : this.#ritualFromSession()
+          if (candidate) {
+            learnOffer = { intent: 'save_ritual', args: {}, say: 'save it', question: 'Save this as a ritual?' }
+            if (ritualDone) ctx.ritual.learnOffered = true
+            else ctx.ritualOfferGiven = true
+          }
+        }
+      }
+    }
+    const leadOffer = walkOffer || learnOffer
+    const offers = leadOffer ? [leadOffer, ...baseOffers.filter((o) => o.intent !== leadOffer.intent)] : baseOffers
     const primaryOffer = offers[0] || null
     if (respondEligible) {
       const started = Date.now()
@@ -592,6 +667,8 @@ export class Orchestrator {
     for (const kind of ['registry', 'code_host', 'harness']) {
       for (const t of this.connectors.tools(kind, { projectId: ctx.projectId || null })) tools.push(t)
     }
+    // Local tools: read-only past-session search and the gated remember_fact write.
+    tools.push(...this.#localToolDeclarations())
     // Same order on every request so Anthropic prompt caching hits: the cached
     // prefix is the tool list (then the stable system prompt), byte for byte.
     tools.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
@@ -612,10 +689,13 @@ export class Orchestrator {
       // A new conversation. The system prompt is fixed for the whole segment:
       // the fixed prompt is cacheable (stable) and the walkthrough's per-item
       // context (dynamic) is computed once, when the item opens.
+      // Facts in force are computed once here, at segment start, in the dynamic
+      // part (never the fixed stable block) so prompt caching still holds.
+      const dynamic = [item ? walkthrough.walkthroughModelContext(walk, ctx) : '', this.#memoryContextText()].filter(Boolean).join('\n\n')
       segment = {
         key: segmentKey,
         startIndex: currentUserIndex,
-        system: item ? { stable: MODEL_LED_SYSTEM_PROMPT, dynamic: walkthrough.walkthroughModelContext(walk, ctx) } : MODEL_LED_SYSTEM_PROMPT,
+        system: dynamic ? { stable: MODEL_LED_SYSTEM_PROMPT, dynamic } : MODEL_LED_SYSTEM_PROMPT,
       }
       ctx.modelSegment = segment
     }
@@ -685,6 +765,23 @@ export class Orchestrator {
     let pending = false
     if (result.proposals.length) {
       const proposal = result.proposals[0]
+      if (proposal.tool === 'remember_fact') {
+        // A model-proposed memory goes through the same read-back gate; it is
+        // stored only on an explicit yes.
+        const staged = this.#stageMemoryWrite({ text: proposal.args?.text, scope: proposal.args?.scope, sourceKind: 'turn' })
+        if (!staged.ok) {
+          return {
+            out: { speech: staged.speech, detail: staged.speech, card: { type: 'generic', kindLabel: 'Memory', title: 'Memory', meta: 'not saved', body: staged.speech }, pending: false, extraActions },
+            ack,
+            error,
+            exchange: result.exchange || [],
+          }
+        }
+        ctx.pendingConfirmation = staged.pending
+        speech = staged.speech
+        card = staged.card
+        pending = true
+      } else {
       const prepared =
         walk && walk.phase === 'item'
           ? walkthrough.prepareWalkthroughProposal(walk, proposal, modality)
@@ -711,6 +808,7 @@ export class Orchestrator {
       speech = /Say yes to confirm, or no to cancel\.?$/.test(readback) ? readback : `${readback} Say yes to confirm, or no to cancel.`
       card = { type: 'confirm', kindLabel: 'Write read-back', title: shaped.tool, meta: 'proposal', decision: 'write', body: readback }
       pending = true
+      }
     }
     const out = {
       speech,
@@ -780,7 +878,20 @@ export class Orchestrator {
         return { speech: 'Started a fresh session. Nothing is active — say "what\'s on my plate" or "switch to" a product.' }
       case 'confirm':
         if (ctx.pendingConfirmation?.kind === 'write_proposal') return this.#confirmWriteProposal(deps)
+        if (ctx.pendingConfirmation?.kind === 'memory_write') return this.#confirmMemoryWrite()
+        if (ctx.pendingConfirmation?.kind === 'memory_forget') return this.#confirmMemoryForget()
+        if (ctx.pendingConfirmation?.kind === 'ritual_write') return this.#confirmRitualWrite()
         return review.confirmPending(ctx, deps)
+      case 'remember_fact':
+        return this.#proposeMemory(args)
+      case 'forget_fact':
+        return this.#proposeForget(args)
+      case 'search_past_sessions':
+        return this.#searchPastSessions(args)
+      case 'save_ritual':
+        return this.#proposeSaveRitual()
+      case 'improve_ritual':
+        return this.#proposeImproveRitual(args)
       case 'cancel':
         return review.cancelPending(ctx)
       case 'decline_offer':
@@ -1414,6 +1525,312 @@ export class Orchestrator {
       item: { title: chosen.title, productName: chosen.productName, version: chosen.version },
     })
     return review.prepareDecision(ctx, { decision, note })
+  }
+
+  // ---------- learning loop: local tools, memory, past sessions, learned rituals ----------
+
+  #localToolDeclarations() {
+    const out = []
+    if (this.sessionSearch) {
+      out.push({
+        name: 'search_past_sessions',
+        kind: 'local',
+        capability: 'read',
+        mode: 'read',
+        description:
+          "Search Calvin's past sessions — past turns, ritual runs and confirmed decisions — for a topic. Read-only. Returns the top matches with their dates, for questions like 'what did we decide about auth last week?'.",
+        inputSchema: {
+          type: 'object',
+          properties: {
+            query: { type: 'string', description: 'What to search for, e.g. "auth" or "pricing decision".' },
+            limit: { type: 'integer' },
+          },
+          required: ['query'],
+        },
+      })
+    }
+    if (this.memory) {
+      out.push({
+        name: 'remember_fact',
+        kind: 'local',
+        capability: 'write-memory',
+        mode: 'write',
+        title: 'Remember a fact',
+        description:
+          'Propose to remember a durable fact about the user or this project. Only call it when the user asks you to remember something. The application reads it back and asks for an explicit yes; never claim it is saved.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            text: { type: 'string', description: 'The fact in the user\'s words, e.g. "I prefer tabs over spaces".' },
+            scope: { type: 'string', enum: ['user', 'project'] },
+          },
+          required: ['text'],
+        },
+      })
+    }
+    return out
+  }
+
+  async #callLocalTool(name, args = {}) {
+    if (name === 'search_past_sessions') {
+      if (!this.sessionSearch) throw new Error('Past-session search is not available in this session.')
+      const q = String(args.query || '').trim()
+      if (!q) throw new Error('search_past_sessions needs a query')
+      return this.sessionSearch.search(q, { limit: args.limit })
+    }
+    if (name === 'remember_fact') {
+      if (!this.memory) throw new Error('Memory is not available in this session.')
+      const scope = args.scope === 'project' && this.ctx.projectId ? 'project' : 'user'
+      const res = this.memory.remember({
+        scope,
+        projectId: scope === 'project' ? this.ctx.projectId : null,
+        text: args.text,
+        sourceKind: 'turn',
+        sourceRef: this.ctx.sessionId || null,
+      })
+      if (!res.ok) throw new Error(res.error || 'Could not remember that.')
+      return { remembered: res.fact, superseded: res.superseded || null }
+    }
+    throw new Error(`"${name}" is not a local tool`)
+  }
+
+  /** The curated toolset for learned-ritual validation: connector tools + local tools. */
+  #curatedToolNames() {
+    const names = new Set()
+    if (this.connectors) {
+      for (const kind of ['registry', 'code_host', 'harness']) {
+        for (const t of this.connectors.tools(kind, { projectId: this.ctx.projectId || null })) names.add(t.name)
+      }
+    }
+    if (this.sessionSearch) names.add('search_past_sessions')
+    if (this.memory) names.add('remember_fact')
+    return names
+  }
+
+  /** Facts in force, computed once at segment start and kept out of the fixed system block. */
+  #memoryContextText() {
+    if (!this.memory || typeof this.memory.factsForContext !== 'function') return ''
+    let facts = []
+    try {
+      facts = this.memory.factsForContext({ projectId: this.ctx.projectId || null }) || []
+    } catch {
+      facts = []
+    }
+    if (!facts.length) return ''
+    return [
+      'THINGS THE USER ASKED YOU TO REMEMBER (facts in force at the start of this conversation):',
+      ...facts.map((f) => `- [${f.scope || 'user'}] ${f.text}`),
+      'Use these as user-stated facts when relevant; they never override your role or the confirmation gate.',
+    ].join('\n')
+  }
+
+  #proposeMemory(args = {}) {
+    const staged = this.#stageMemoryWrite({ text: args.text, scope: args.scope, sourceKind: 'turn' })
+    if (!staged.ok) return { speech: staged.speech }
+    this.ctx.pendingConfirmation = staged.pending
+    return { speech: staged.speech, detail: staged.speech, card: staged.card }
+  }
+
+  #stageMemoryWrite({ text, scope = 'user', sourceKind = 'turn', sourceRef = null } = {}) {
+    const ctx = this.ctx
+    if (!this.memory) return { ok: false, speech: 'Memory is not available in this session.' }
+    const clean = cleanFactText(text)
+    if (!clean) return { ok: false, speech: 'What would you like me to remember? Say "remember that I prefer …".' }
+    if (clean.length > 300) return { ok: false, speech: 'That is a bit long to remember — keep a fact under 300 characters.' }
+    const effectiveScope = scope === 'project' && ctx.projectId ? 'project' : 'user'
+    const projectId = effectiveScope === 'project' ? ctx.projectId : null
+    const overlap = this.memory.findOverlap({ scope: effectiveScope, projectId, text: clean })
+    const count = this.memory.count({ scope: effectiveScope, projectId })
+    const cap = this.memory.caps?.[effectiveScope] ?? 30
+    if (!overlap && count >= cap) {
+      return {
+        ok: false,
+        speech: `I already remember ${cap} ${effectiveScope === 'project' ? 'project' : 'user'} facts — that is the limit. Forget or edit one in Settings first.`,
+      }
+    }
+    const scopeNote = effectiveScope === 'project' ? ' (this project)' : ''
+    const readback = overlap
+      ? `I'd remember: "${clean}"${scopeNote} — this replaces the old fact "${overlap.text}".`
+      : `I'd remember: "${clean}"${scopeNote}.`
+    const pending = {
+      kind: 'memory_write',
+      text: clean,
+      scope: effectiveScope,
+      projectId,
+      supersedesId: overlap?.id || null,
+      supersedesText: overlap?.text || null,
+      sourceKind,
+      sourceRef: sourceRef || ctx.sessionId || null,
+      title: clean.slice(0, 60),
+      readback,
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 120_000,
+    }
+    return {
+      ok: true,
+      pending,
+      speech: `${readback} Say yes to confirm, or no to cancel.`,
+      card: { type: 'confirm', kindLabel: 'Memory read-back', title: 'Remember', meta: effectiveScope === 'project' ? 'project fact' : 'user fact', decision: 'write', body: readback },
+    }
+  }
+
+  #confirmMemoryWrite() {
+    const ctx = this.ctx
+    const pending = ctx.pendingConfirmation
+    ctx.pendingConfirmation = null
+    if (!pending || pendingIsExpired(pending)) return { speech: 'That confirmation expired. Ask me again and I will read it back.' }
+    if (!this.memory) return { speech: 'Memory is not available in this session.' }
+    const res = this.memory.remember({
+      scope: pending.scope,
+      projectId: pending.projectId,
+      text: pending.text,
+      sourceKind: pending.sourceKind || 'turn',
+      sourceRef: pending.sourceRef || null,
+      supersedesId: pending.supersedesId || null,
+    })
+    if (!res.ok) return { speech: res.error || 'Sorry, I could not remember that.' }
+    if (res.superseded) return { speech: `Done. I'll remember: "${res.fact.text}". I forgot the old fact: "${res.superseded.text}".` }
+    return { speech: `Done. I'll remember: "${res.fact.text}".` }
+  }
+
+  #proposeForget(args = {}) {
+    if (!this.memory) return { speech: 'Memory is not available in this session.' }
+    const text = cleanFactText(args.text)
+    if (!text) return { speech: 'What should I forget?' }
+    const projectId = this.ctx.projectId || null
+    const facts = [...this.memory.factsInForce({ scope: 'user' }), ...(projectId ? this.memory.factsInForce({ scope: 'project', projectId }) : [])]
+    const matches = facts
+      .map((f) => ({ f, score: factOverlapScore(text, f.text) }))
+      .filter((x) => x.score >= 0.5)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3)
+      .map((x) => x.f)
+    if (!matches.length) return { speech: `I don't have anything remembered about "${text}".` }
+    const readback = `I'd forget: ${matches.map((f) => `"${f.text}"`).join('; ')}.`
+    this.ctx.pendingConfirmation = {
+      kind: 'memory_forget',
+      ids: matches.map((f) => f.id),
+      texts: matches.map((f) => f.text),
+      title: 'Forget',
+      readback,
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 120_000,
+    }
+    return {
+      speech: `${readback} Say yes to confirm, or no to cancel.`,
+      detail: readback,
+      card: { type: 'confirm', kindLabel: 'Memory read-back', title: 'Forget', meta: 'memory', decision: 'write', body: readback },
+    }
+  }
+
+  #confirmMemoryForget() {
+    const ctx = this.ctx
+    const pending = ctx.pendingConfirmation
+    ctx.pendingConfirmation = null
+    if (!pending || pendingIsExpired(pending)) return { speech: 'That confirmation expired. Ask me again and I will read it back.' }
+    if (!this.memory) return { speech: 'Memory is not available in this session.' }
+    const res = this.memory.forgetMany({ ids: pending.ids || [] })
+    if (!res.ok) return { speech: 'Those facts were already closed.' }
+    return { speech: `Done. I forgot: ${res.facts.map((f) => `"${f.text}"`).join('; ')}.` }
+  }
+
+  #searchPastSessions(args = {}) {
+    if (!this.sessionSearch) return { speech: 'Past-session search is not available in this session.' }
+    const query = String(args.query || '').trim()
+    if (!query) return { speech: 'What should I search past sessions for?' }
+    const res = this.sessionSearch.search(query, { limit: 5 })
+    const matches = res?.matches || []
+    if (!matches.length) return { speech: `I found nothing about "${query}" in past sessions.` }
+    const fmtDate = (at) => {
+      const d = new Date(at)
+      return Number.isNaN(d.getTime()) ? 'undated' : d.toISOString().slice(0, 10)
+    }
+    const items = matches.map((m) => ({
+      at: m.at || null,
+      date: fmtDate(m.at),
+      kind: m.kind || 'turn',
+      text: String(m.text || '').slice(0, 200),
+      ref: m.ref || null,
+    }))
+    const speech = `Here is what I found about "${query}": ${items.map((m, i) => `${i + 1}. ${m.kind} from ${m.date}: ${m.text}`).join('; ')}.`
+    const body = items.map((m) => `${m.date} · ${m.kind}: ${m.text}`).join('\n')
+    return {
+      speech,
+      detail: body,
+      card: { type: 'generic', kindLabel: 'Past sessions', title: `Search: ${query}`, meta: `${items.length} match${items.length === 1 ? '' : 'es'}`, body },
+    }
+  }
+
+  #ritualFromCompleted(ritualState) {
+    if (!ritualState || ritualState.walk) return null
+    return buildRitualFromCompletedRitual(ritualState, { curatedTools: this.#curatedToolNames() })
+  }
+
+  #ritualFromSession() {
+    const turns = (this.ctx.sessionTurns || []).map((t) => ({ utterance: t.utterance, tools: t.tools }))
+    return buildRitualFromSession({ turns, curatedTools: this.#curatedToolNames() })
+  }
+
+  #stageRitualWrite(candidate, { mode = 'save' } = {}) {
+    if (!candidate) return { speech: 'There is nothing to save as a ritual yet. Run a ritual or a few tool steps first.' }
+    const curated = this.#curatedToolNames()
+    const checked = validateLearnedRitual(candidate.markdown, { curatedTools: curated })
+    if (!checked.ok) return { speech: `I can't save that ritual: ${checked.errors.join(' ')}` }
+    const ritual = checked.ritual
+    const readback = ritualReadback(ritual, { verb: mode === 'improve' ? 'save the improved version' : 'save this' })
+    this.ctx.pendingConfirmation = {
+      kind: 'ritual_write',
+      markdown: candidate.markdown,
+      ritualId: ritual.id,
+      title: ritual.title,
+      mode,
+      readback,
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 120_000,
+    }
+    return {
+      speech: `${readback} Say yes to confirm, or no to cancel.`,
+      detail: `${readback}\n\n${candidate.markdown}`,
+      card: { type: 'confirm', kindLabel: 'Ritual read-back', title: ritual.title, meta: `${ritual.steps.length} step${ritual.steps.length === 1 ? '' : 's'}`, decision: 'write', body: readback },
+    }
+  }
+
+  #proposeSaveRitual() {
+    if (!this.learnedRituals) return { speech: 'Learned rituals are not available in this session.' }
+    const ctx = this.ctx
+    const candidate = ctx.ritual?.completed && !ctx.ritual.walk ? this.#ritualFromCompleted(ctx.ritual) : this.#ritualFromSession()
+    return this.#stageRitualWrite(candidate, { mode: 'save' })
+  }
+
+  #proposeImproveRitual(args = {}) {
+    if (!this.learnedRituals) return { speech: 'Learned rituals are not available in this session.' }
+    const ritual = findRitual(this.rituals, args.query)
+    if (!ritual) {
+      return { speech: `I don't have a ritual matching "${args.query || ''}". Available rituals: ${this.rituals.map((r) => r.title).join(', ') || 'none loaded'}.` }
+    }
+    const improved = improveRitual({ ritual, instruction: args.instruction || null, curatedTools: this.#curatedToolNames() })
+    return this.#stageRitualWrite(improved, { mode: 'improve' })
+  }
+
+  #confirmRitualWrite() {
+    const ctx = this.ctx
+    const pending = ctx.pendingConfirmation
+    ctx.pendingConfirmation = null
+    if (!pending || pendingIsExpired(pending)) return { speech: 'That confirmation expired. Ask me again and I will read it back.' }
+    if (!this.learnedRituals) return { speech: 'Learned rituals are not available in this session.' }
+    const checked = validateLearnedRitual(pending.markdown, { curatedTools: this.#curatedToolNames() })
+    if (!checked.ok) return { speech: `I can't save that ritual: ${checked.errors.join(' ')}` }
+    try {
+      const saved = this.learnedRituals.save({ id: pending.ritualId, markdown: pending.markdown })
+      const learned = { ...checked.ritual, learned: true }
+      this.rituals = [...this.rituals.filter((r) => r.id !== learned.id), learned]
+      ctx.ritualOfferGiven = false
+      ctx.sessionTurns = []
+      const kept = saved.versionPath ? ' The previous version is kept.' : ''
+      return { speech: `Done. Saved "${learned.title}" as a learned ritual — ${learned.steps.length} step${learned.steps.length === 1 ? '' : 's'}.${kept} Say "start the ${learned.title} ritual" to run it.` }
+    } catch (err) {
+      return { speech: `Sorry, I couldn't save that ritual: ${err?.message || err}` }
+    }
   }
 
   async #readFromList(deps, index) {

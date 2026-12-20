@@ -509,7 +509,7 @@ function renderChips() {
   if (els.rituals) {
     const rituals = appConfig?.rituals || []
     els.rituals.innerHTML = rituals.length
-      ? rituals.map((r) => `<button class="item" data-say="Start the ${esc(r.title)} ritual"><span class="t"><span>${esc(r.title)}</span><span class="empty">${esc(r.role || '')}</span></span><span class="w">${esc(r.description || '')} · ${esc(r.steps)} steps</span></button>`).join('')
+      ? rituals.map((r) => `<button class="item" data-say="Start the ${esc(r.title)} ritual"><span class="t"><span>${esc(r.title)}</span><span class="empty">${esc(r.role || '')}${r.learned ? ' · learned' : ''}</span></span><span class="w">${esc(r.description || '')} · ${esc(r.steps)} steps</span></button>`).join('')
       : '<span class="empty">No ritual files loaded.</span>'
   }
   if (els.products) {

@@ -30,6 +30,9 @@ export function createContext({ user = null } = {}) {
     lastCheckedAt: null, // checkedAt from the last get_my_work / list_notifications (for `since`)
     walkthroughCheckedAt: null, // checkedAt saved by the last queue walkthrough sitting (for `since`)
     modelSegment: null, // { key, startIndex, system } — the append-only model-led conversation: one per walkthrough item, or one free conversation
+    projectId: null, // active project id (for project-scoped memory and connectors)
+    sessionTurns: [], // [{ utterance, tools: [names] }] — successful tool steps this session (for "Save this as a ritual?")
+    ritualOfferGiven: false, // the free-session "Save this as a ritual?" offer was already made
     lastWork: null, // last get_my_work result
     lastReviewSummary: null,
     history: [],

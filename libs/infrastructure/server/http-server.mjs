@@ -38,7 +38,8 @@ import { KOKORO_VOICES, SPEED_DEFAULT, SPEED_MAX, SPEED_MIN, SUPPORTED_LANGUAGES
 import { normalizeAccountUrl, testAccountConnection } from './account.mjs'
 import { buildGreeting } from './greeting.mjs'
 import { loadRitualsFromDir } from '../rituals.mjs'
-import { openDatabase, importLegacyConfig, recordDecision, startRitualRun, updateRitualRun, upsertProject, listProjects, setActiveProject, getActiveProject } from '../db/index.mjs'
+import { createLearnedRitualStore, learnedRitualsDir } from '../learned-rituals.mjs'
+import { openDatabase, importLegacyConfig, recordDecision, startRitualRun, updateRitualRun, getRitualRun, upsertProject, listProjects, setActiveProject, getActiveProject, createMemoryStore, createSessionSearch, MEMORY_CAPS, MEMORY_SCOPES } from '../db/index.mjs'
 import { ConnectorRegistry, createCodePlansRegistryConnector, createClaudeCodeHarnessConnector, createGitHubCodeHostConnector, createClaudeRunner, createTranscriptAdapter } from '../connectors/index.mjs'
 
 const MIME = {
@@ -133,6 +134,7 @@ export function createAppServer({
   settingsFile = null,
   settings = null,
   ritualsDir = null,
+  learnedRitualsDir: learnedRitualsDirOpt = null,
   db = null,
   dbPath = null,
   localCodePlans = null,
@@ -145,18 +147,66 @@ export function createAppServer({
   const database = db || (dbPath || env.CALVIN_DB_PATH ? openDatabase({ file: dbPath || env.CALVIN_DB_PATH }) : null)
   // One-time import of an existing desktop config.json (original kept, keys re-entered).
   const legacyImport = database && settingsFile ? importLegacyConfig({ legacyFile: settingsFile, db: database.db }) : null
+  // Memory (temporal facts) and the FTS5 index of past sessions live in the
+  // same database; the audit sink feeds ritual runs, decisions and turns into it.
+  const memory = database ? createMemoryStore(database.db) : null
+  const sessionSearch = database ? createSessionSearch(database.db) : null
   const audit = database
     ? {
-        decision: (entry) => recordDecision(database.db, entry),
-        ritualStart: (entry) => startRitualRun(database.db, { ritualId: entry.ritualId, title: entry.title, modality: entry.modality })?.id || null,
-        ritualUpdate: (entry) => updateRitualRun(database.db, entry.id, { stepIndex: entry.stepIndex, status: entry.status, modality: entry.modality }),
+        decision: (entry) => {
+          const row = recordDecision(database.db, entry)
+          try {
+            sessionSearch?.index({ kind: 'decision', text: `${entry.kind || 'decision'}: ${entry.summary || ''}${entry.targetRef ? ` (${entry.targetRef})` : ''}`, ref: entry.targetRef || null })
+          } catch {
+            /* indexing is best effort */
+          }
+          return row
+        },
+        ritualStart: (entry) => {
+          const id = startRitualRun(database.db, { ritualId: entry.ritualId, title: entry.title, modality: entry.modality })?.id || null
+          if (id) {
+            try {
+              sessionSearch?.index({ kind: 'ritual', text: `Ritual started: ${entry.title}`, ref: id })
+            } catch {
+              /* indexing is best effort */
+            }
+          }
+          return id
+        },
+        ritualUpdate: (entry) => {
+          const row = updateRitualRun(database.db, entry.id, { stepIndex: entry.stepIndex, status: entry.status, modality: entry.modality })
+          if (row && ['completed', 'stopped'].includes(entry.status)) {
+            try {
+              const title = entry.title || getRitualRun(database.db, entry.id)?.title || 'ritual'
+              sessionSearch?.index({ kind: 'ritual', text: `Ritual ${entry.status}: ${title} (step ${Number(entry.stepIndex ?? row.stepIndex) + 1})`, ref: entry.id })
+            } catch {
+              /* indexing is best effort */
+            }
+          }
+          return row
+        },
       }
     : null
   const PORT = Number(env.PORT || 4177)
   const MCP_URL = env.CODEPLANS_MCP_URL || 'http://localhost:4123/api/mcp/voice/mcp'
   const VOICE_WS_URL = env.VOICE_WS_URL || `ws://localhost:${env.VOICE_PORT || 4180}`
   const ENV_API_KEY = (env.CODEPLANS_API_KEY || '').trim()
-  const RITUALS = loadRitualsFromDir(ritualsDir || env.CALVIN_RITUALS_DIR || null)
+  const BUILTIN_RITUALS = loadRitualsFromDir(ritualsDir || env.CALVIN_RITUALS_DIR || null)
+  // Rituals Calvin wrote itself live in userData (never the repo); a learned
+  // ritual overrides a built-in with the same id.
+  const LEARNED_DIR = learnedRitualsDirOpt || learnedRitualsDir({ env, settingsFile })
+  const learnedRituals = createLearnedRitualStore({ dir: LEARNED_DIR })
+  function allRituals() {
+    let learned = []
+    try {
+      learned = learnedRituals.list()
+    } catch {
+      learned = []
+    }
+    const learnedIds = new Set(learned.map((r) => r.id))
+    return [...BUILTIN_RITUALS.filter((r) => !learnedIds.has(r.id)), ...learned]
+  }
+  const RITUALS = BUILTIN_RITUALS
   const DEMO_MODE = Boolean(demoKeysFile)
   const keyEntries = DEMO_MODE ? loadKeyEntries(demoKeysFile) : []
   const store = settings || new SettingsStore({ filePath: settingsFile, env })
@@ -277,8 +327,42 @@ export function createAppServer({
         hasKeysFile: keyEntries.length > 0,
         demoMode: DEMO_MODE,
         needsSetup: !DEMO_MODE && !redacted.configured,
-        rituals: RITUALS.map((r) => ({ id: r.id, title: r.title, role: r.role, description: r.description, steps: r.steps.length })),
+        rituals: allRituals().map((r) => ({ id: r.id, title: r.title, role: r.role, description: r.description, steps: r.steps.length, learned: Boolean(r.learned) })),
       })
+    }
+
+    // Memory: temporal facts in force (user + project), editable in Settings.
+    if (req.method === 'GET' && url.pathname === '/api/memory') {
+      if (!memory) return sendJson(res, 503, { ok: false, error: 'No database is configured' })
+      const scope = url.searchParams.get('scope')
+      const projectId = url.searchParams.get('projectId')
+      const facts = memory.list({ scope: MEMORY_SCOPES.includes(scope) ? scope : null, projectId: projectId || null, includeClosed: false })
+      return sendJson(res, 200, { ok: true, facts, caps: MEMORY_CAPS })
+    }
+    if (req.method === 'POST' && url.pathname === '/api/memory') {
+      if (!memory) return sendJson(res, 503, { ok: false, error: 'No database is configured' })
+      const body = await readBody(req)
+      const text = String(body.text || '').trim()
+      if (!text) return sendJson(res, 400, { ok: false, error: 'Memory text is required' })
+      const scope = body.scope === 'project' ? 'project' : 'user'
+      const projectId = scope === 'project' ? body.projectId || getActiveProject(database.db)?.id || null : null
+      const result = memory.remember({ scope, projectId, text, sourceKind: 'turn', sourceRef: 'settings' })
+      if (!result.ok) return sendJson(res, result.reason === 'cap' ? 409 : 400, { ok: false, error: result.error, reason: result.reason || null, caps: MEMORY_CAPS })
+      return sendJson(res, 200, { ok: true, fact: result.fact, superseded: result.superseded || null, facts: memory.list({ includeClosed: false }), caps: MEMORY_CAPS })
+    }
+    const memoryIdMatch = url.pathname.match(/^\/api\/memory\/([^/]+)$/)
+    if (memoryIdMatch && (req.method === 'PATCH' || req.method === 'DELETE')) {
+      if (!memory) return sendJson(res, 503, { ok: false, error: 'No database is configured' })
+      const id = decodeURIComponent(memoryIdMatch[1])
+      if (req.method === 'PATCH') {
+        const body = await readBody(req)
+        const edited = memory.edit({ id, text: body.text })
+        if (!edited.ok) return sendJson(res, edited.reason === 'not_found' ? 404 : 400, { ok: false, error: edited.error || 'Memory not found' })
+        return sendJson(res, 200, { ok: true, fact: edited.fact, facts: memory.list({ includeClosed: false }), caps: MEMORY_CAPS })
+      }
+      const forgotten = memory.forget({ id })
+      if (!forgotten.ok) return sendJson(res, 404, { ok: false, error: 'Memory not found' })
+      return sendJson(res, 200, { ok: true, facts: memory.list({ includeClosed: false }), caps: MEMORY_CAPS })
     }
 
     // Harness detection for the wizard and settings: is Claude Code on PATH?
@@ -667,7 +751,19 @@ export function createAppServer({
       const connectors = new ConnectorRegistry({ connectors: connectorList })
       const inf = store.inference
       const tier = inf.tier || defaultTierFor({ provider: inf.provider, model: inf.model })
-      const orchestrator = new Orchestrator({ client, user, inference: await currentInferenceProvider(), rituals: RITUALS, audit, connectors, tier })
+      const orchestrator = new Orchestrator({
+        client,
+        user,
+        inference: await currentInferenceProvider(),
+        rituals: allRituals(),
+        audit,
+        connectors,
+        tier,
+        memory,
+        sessionSearch,
+        learnedRituals,
+      })
+      if (database) orchestrator.ctx.projectId = getActiveProject(database.db)?.id || null
       const sessionId = crypto.randomUUID()
       sessions.set(sessionId, { orchestrator, user, apiKey, createdAt: Date.now() })
       // Verify the key works before handing back the session.
@@ -700,6 +796,16 @@ export function createAppServer({
       // Streaming mode (NDJSON): an "ack" line arrives as soon as the model-led
       // loop starts a tool, then the final "result" line — so the UI can speak
       // or show the acknowledgement while tools run.
+      // Index each turn's text (the user's words + the spoken reply) in the
+      // past-session search so "what did we decide about auth last week?" works.
+      const indexTurn = (result) => {
+        try {
+          const reply = String(result?.spoken || result?.reply || '').trim()
+          sessionSearch?.index({ kind: 'turn', text: `${text}\n${reply}`.trim(), ref: body.sessionId || null })
+        } catch {
+          /* indexing is best effort */
+        }
+      }
       if (body.stream === true) {
         res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' })
         const writeLine = (obj) => {
@@ -711,6 +817,7 @@ export function createAppServer({
         }
         try {
           const result = await session.orchestrator.handle(text, { modality, actionId, onAck: (ackText) => writeLine({ type: 'ack', text: ackText }) })
+          indexTurn(result)
           writeLine({ type: 'result', result })
         } catch (err) {
           writeLine({ type: 'error', error: err?.message || String(err) })
@@ -719,6 +826,7 @@ export function createAppServer({
         return
       }
       const result = await session.orchestrator.handle(text, { modality, actionId })
+      indexTurn(result)
       return sendJson(res, 200, result)
     }
 
@@ -744,5 +852,5 @@ export function createAppServer({
     }
   })
 
-  return { server, sessions, db: database, legacyImport, config: { appId, appName, port: PORT, mcpUrl: MCP_URL, voiceUrl: VOICE_WS_URL, demoMode: DEMO_MODE, rituals: RITUALS, db: Boolean(database) } }
+  return { server, sessions, db: database, memory, sessionSearch, learnedRituals, legacyImport, config: { appId, appName, port: PORT, mcpUrl: MCP_URL, voiceUrl: VOICE_WS_URL, demoMode: DEMO_MODE, rituals: BUILTIN_RITUALS, learnedRitualsDir: LEARNED_DIR, db: Boolean(database) } }
 }

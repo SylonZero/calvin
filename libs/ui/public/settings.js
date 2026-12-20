@@ -763,6 +763,106 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
 
   sections.push({ id: 'voice', title: 'Voice & language', render: renderVoiceSection })
 
+  // ---------- Memory section (facts Calvin remembers: view, edit, remove) ----------
+  function renderMemorySection(el, ctx) {
+    el.innerHTML = `
+      <h3>Memory</h3>
+      <p class="hint">Facts Calvin remembers about you and this project. It only saves one after you say yes, and forgetting closes the old fact — nothing is deleted.</p>
+      <div class="memory-list" id="memoryList"><p class="hint">Loading memory…</p></div>
+      <div class="form-row memory-add">
+        <label for="memoryText">Add a fact
+          <input id="memoryText" type="text" autocomplete="off" placeholder="e.g. I prefer tabs over spaces" />
+        </label>
+        <label for="memoryScope">Scope
+          <select id="memoryScope"><option value="user">User</option><option value="project">This project</option></select>
+        </label>
+      </div>
+      <div class="section-actions">
+        <button type="button" class="btn primary" id="memoryAdd">Remember it</button>
+        <span class="test-result" id="memoryResult" aria-live="polite"></span>
+      </div>`
+    const list = el.querySelector('#memoryList')
+    const result = el.querySelector('#memoryResult')
+    const render = (data) => {
+      const facts = data?.facts || []
+      const caps = data?.caps || { user: 30, project: 50 }
+      list.innerHTML = facts.length
+        ? `<p class="hint">${facts.length} fact${facts.length === 1 ? '' : 's'} in force (limit ${caps.user} user, ${caps.project} per project).</p>` +
+          facts
+            .map(
+              (f) =>
+                `<div class="memory-row" data-id="${esc(f.id)}"><span class="memory-scope">${esc(f.scope === 'project' ? 'project' : 'user')}</span><span class="memory-text">${esc(f.text)}</span><span class="memory-actions"><button type="button" class="btn" data-edit="${esc(f.id)}">Edit</button><button type="button" class="btn" data-remove="${esc(f.id)}">Remove</button></span></div>`,
+            )
+            .join('')
+        : '<p class="hint">Nothing remembered yet. Say "remember that I prefer…" in chat, or add a fact here.</p>'
+    }
+    const load = async () => {
+      try {
+        render(await api('/api/memory'))
+      } catch (err) {
+        list.innerHTML = `<p class="test-result error">${esc(err.message)}</p>`
+      }
+    }
+    list.addEventListener('click', async (ev) => {
+      const editBtn = ev.target.closest('[data-edit]')
+      const removeBtn = ev.target.closest('[data-remove]')
+      if (editBtn) {
+        const row = editBtn.closest('.memory-row')
+        const textEl = row.querySelector('.memory-text')
+        const input = document.createElement('input')
+        input.type = 'text'
+        input.value = textEl.textContent
+        input.className = 'memory-edit'
+        textEl.replaceWith(input)
+        input.focus()
+        editBtn.textContent = 'Save'
+        const id = editBtn.dataset.edit
+        delete editBtn.dataset.edit
+        editBtn.addEventListener(
+          'click',
+          async () => {
+            try {
+              render(await api(`/api/memory/${encodeURIComponent(id)}`, { text: input.value }, 'PATCH'))
+              toast('Memory updated')
+            } catch (err) {
+              result.className = 'test-result error'
+              result.textContent = `✗ ${err.message}`
+            }
+          },
+          { once: true },
+        )
+        return
+      }
+      if (removeBtn) {
+        try {
+          render(await api(`/api/memory/${encodeURIComponent(removeBtn.dataset.remove)}`, undefined, 'DELETE'))
+          toast('Forgotten')
+        } catch (err) {
+          result.className = 'test-result error'
+          result.textContent = `✗ ${err.message}`
+        }
+      }
+    })
+    el.querySelector('#memoryAdd').addEventListener('click', async () => {
+      const textEl = el.querySelector('#memoryText')
+      const scopeEl = el.querySelector('#memoryScope')
+      const text = textEl.value.trim()
+      if (!text) return
+      try {
+        const res = await api('/api/memory', { text, scope: scopeEl.value })
+        textEl.value = ''
+        render(res)
+        result.className = 'test-result ok'
+        result.textContent = res.superseded ? '✓ Saved — replaced the old fact' : '✓ Saved'
+      } catch (err) {
+        result.className = 'test-result error'
+        result.textContent = `✗ ${err.message}`
+      }
+    })
+    load()
+  }
+  sections.push({ id: 'memory', title: 'Memory', render: renderMemorySection })
+
   return {
     registerSection(section) {
       sections.push(section)
