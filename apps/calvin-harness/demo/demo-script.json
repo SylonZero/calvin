@@ -37,7 +37,7 @@
           "id": "G5",
           "title": "Provide the note → read-back, nothing recorded yet",
           "say": "Because the v1 sunset window is too short",
-          "expect": { "intent": "provide_note", "speechIncludes": ["Confirm", "Request changes", "v1 sunset window is too short", "agent-recorded"], "pending": true, "tools": [] }
+          "expect": { "intent": "provide_note", "speechIncludes": ["Confirm", "Request changes", "v1 sunset window is too short", "marked as done by Calvin"], "pending": true, "tools": [] }
         },
         {
           "id": "G6",
@@ -135,7 +135,7 @@
           "id": "A13",
           "title": "Ask to approve — read-back, nothing recorded yet",
           "say": "Approve it",
-          "expect": { "intent": "decide", "speechIncludes": ["Confirm", "Approve", "API Gateway v2 contract", "version 2", "agent-recorded", "Say yes"], "pending": true, "tools": [] }
+          "expect": { "intent": "decide", "speechIncludes": ["Confirm", "Approve", "API Gateway v2 contract", "version 2", "marked as done by Calvin", "Say yes"], "pending": true, "tools": [] }
         },
         {
           "id": "A14",

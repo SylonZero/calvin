@@ -3,7 +3,7 @@ id: plan-a-feature
 title: Build a feature
 role: A beginner
 description: Idea to plan to hand-off to design note
-allowedTools: get_spec, get_spec_outline, list_products, list_assets, create_spec, update_spec, create_code_plan, create_task, start_session
+allowedTools: get_spec, get_spec_outline, list_products, list_assets, search, create_spec, update_spec, create_code_plan, create_task, start_session
 ---
 
 ## 1. Describe the feature

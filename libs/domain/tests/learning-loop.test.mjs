@@ -515,7 +515,9 @@ test('save this as a ritual: offered when the Build a feature factory loop compl
   assert.equal(registry.calls.filter((c) => c.name === 'create_spec').length, 1, 'the spec is created with the write key on yes')
   assert.equal(confirmSpec.pending, true)
   assert.equal(confirmSpec.card.draft, 'plan')
-  assert.match(confirmSpec.spoken, /^Done\. Created the spec "Add a dark mode toggle to the settings screen" \(version 1, draft\) in Tally\. Confirm: create the code plan/)
+  assert.match(confirmSpec.spoken, /^Saved the spec "Add a dark mode toggle to the settings screen" \(version 1, draft\) in Tally\. Here's the draft plan\. Yes to save it, Edit to change it\.$/)
+  assert.equal(confirmSpec.reply, confirmSpec.spoken)
+  assert.match(confirmSpec.confirmationDone, /^Saved the spec at \d{2}:\d{2}\.$/)
   assert.equal(confirmSpec.offers.some((x) => x.intent === 'save_ritual'), false)
 
   const confirmPlan = await o.handle('Yes', { modality: 'text' })
@@ -531,7 +533,7 @@ test('save this as a ritual: offered when the Build a feature factory loop compl
   assert.equal(readback.intent, 'save_ritual')
   assert.equal(readback.pending, true)
   assert.match(readback.spoken, /I'd save this as a ritual: "Build a feature" — 3 steps: 1\. Describe the feature; 2\. Draft and confirm the spec; 3\. Draft and confirm the code plan\./)
-  assert.match(readback.spoken, /It can use: a spec, a spec outline, products, draft a spec, update a spec, draft a plan, add tasks\./)
+  assert.match(readback.spoken, /It can use: a spec, a spec outline, products, search, draft a spec, update a spec, draft a plan, add tasks\./)
   assert.equal(/get_spec|create_spec|create_code_plan|list_products/.test(readback.spoken), false, 'no raw tool names are spoken')
   assert.equal(fs.readdirSync(dir).filter((n) => n.endsWith('.md')).length, 0)
 
@@ -578,7 +580,7 @@ test('save this as a ritual: offered when a hand-off to the coding agent complet
   assert.equal(yes.offers[0]?.intent, 'save_ritual')
   assert.equal(yes.offers[0]?.question, 'Save this as a ritual you can run again?')
   assert.equal(decisions.at(-1)?.kind, 'harness_handoff', 'the hand-off is recorded as its own decision kind')
-  assert.match(decisions.at(-1)?.summary, /^Done\./)
+  assert.match(decisions.at(-1)?.summary, /^Handed off\. Claude Code is working on/)
 
   const readback = await o.handle('Yes', { modality: 'text' })
   assert.equal(readback.intent, 'save_ritual')

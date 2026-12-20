@@ -7,6 +7,12 @@
 import { createPendingConfirmation, clearPending, pendingIsExpired } from '../context.mjs'
 import { lensLabel, sectionSpeechLabel } from './my-work.mjs'
 import { plainRowLine } from '../../../infrastructure/plain.mjs'
+import { SAVE_WORDING } from '../walkthrough.mjs'
+
+/** Local wall-clock time as HH:MM (for "Approved at 14:02." on a finished card). */
+function clockTime(now = new Date()) {
+  return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }).format(now)
+}
 
 const SUBJECT_LABEL = { spec: 'spec', code_plan: 'code plan' }
 
@@ -402,14 +408,22 @@ export function prepareDecision(ctx, { decision, note }) {
     version: f.version,
     readback,
   })
-  return { speech: readback, pending: true, pendingConfirmation: ctx.pendingConfirmation }
+  // One confirmation, said once: the reply is a short line; the card (and the
+  // spoken form) carries the full read-back.
+  return {
+    speech: readback,
+    reply: `${DECISION_SHORT[decision] || 'Confirm'} "${f.title}"? Say yes to record it, or no to cancel.`,
+    pending: true,
+    pendingConfirmation: ctx.pendingConfirmation,
+  }
 }
+
+const DECISION_SHORT = { approved: 'Approve', changes_requested: 'Request changes on', commented: 'Comment on' }
 
 export function buildReadback(f, decision, note) {
   const label = SUBJECT_LABEL[f.subjectType] || f.subjectType
   const notePart = note ? ` with the note: "${note}"` : ''
-  const via = f.reviewId ? 'as your review decision' : 'as your approval'
-  return `Confirm: ${DECISION_VERB[decision]} "${f.title}" — ${label}, version ${f.version}${f.productName ? ', ' + f.productName : ''}${notePart}. This records it through your API key and will be shown as agent-recorded. Say yes to confirm, or no to cancel.`
+  return `Confirm: ${DECISION_VERB[decision]} "${f.title}" — ${label}, version ${f.version}${f.productName ? ', ' + f.productName : ''}${notePart}. ${SAVE_WORDING} Say yes to confirm, or no to cancel.`
 }
 
 // ---------- spec outline, section reads, diff, deferral ----------
@@ -635,7 +649,12 @@ export async function deferItem(ctx, { callTool }, { query = null, until = null 
     createdAt: Date.now(),
     expiresAt: Date.now() + 120_000,
   }
-  return { speech: readback, pending: true, pendingConfirmation: ctx.pendingConfirmation }
+  return {
+    speech: readback,
+    reply: `Defer "${row.title}" until ${whenLabel}? Say yes to confirm, or no to cancel.`,
+    pending: true,
+    pendingConfirmation: ctx.pendingConfirmation,
+  }
 }
 
 /** The channel a confirmation was given on: voice for voice turns, chat for typed and card turns. */
@@ -663,6 +682,7 @@ export async function confirmPending(ctx, { callTool }) {
     return {
       speech: `Deferred. "${pending.title}" is out of your queue${when}.`,
       detail: `Deferred via defer_review_item: ${JSON.stringify(result).slice(0, 300)}`,
+      confirmationDone: `Deferred${when} at ${clockTime()}.`,
       result,
     }
   }
@@ -702,9 +722,11 @@ export async function confirmPending(ctx, { callTool }) {
     ctx.focusReview.reviewState = recorded
   }
   const verbPast = decision === 'approved' ? 'approved' : decision === 'changes_requested' ? 'changes requested on' : 'commented on'
+  const doneLabel = decision === 'approved' ? 'Approved' : decision === 'changes_requested' ? 'Changes requested' : 'Commented'
   return {
     speech: `Recorded. "${title}" (version ${version}) is now ${verbPast}.`,
     detail: `Decision recorded via ${how}: ${decision} · expectedVersion ${version}${reviewId ? ' · review ' + reviewId : ''}\nResponse: ${typeof result === 'string' ? result : JSON.stringify(result).slice(0, 400)}`,
+    confirmationDone: `${doneLabel} at ${clockTime()}.`,
     result,
   }
 }

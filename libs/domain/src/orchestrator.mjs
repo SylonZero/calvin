@@ -7,7 +7,7 @@
 import { createContext, contextSummary, clearOffer, clearPending, createPendingOffer, pendingIsExpired, setLens, setActiveProduct, setActiveAsset } from './context.mjs'
 import { parseIntent } from './intent-router.mjs'
 import { offersFor, suggestionsFor } from './suggestions.mjs'
-import { runModelLedTurn, describeProposal, MODEL_LED_SYSTEM_PROMPT } from './model-led.mjs'
+import { runModelLedTurn, describeProposal, shortDescribeProposal, MODEL_LED_SYSTEM_PROMPT } from './model-led.mjs'
 import { LENSES, findLens } from './lenses.mjs'
 import { suggestPatterns } from './patterns.mjs'
 import {
@@ -25,7 +25,13 @@ import * as nav from './skills/navigation.mjs'
 import * as work from './skills/my-work.mjs'
 import * as review from './skills/review.mjs'
 import * as walkthrough from './walkthrough.mjs'
-import { draftPlan, draftSpec, parseFeatureRequest, reviseSpecDraft } from './feature-draft.mjs'
+import { PLAN_DRAFT_SYSTEM_PROMPT, SPEC_DRAFT_SYSTEM_PROMPT, buildPlanDraft, buildSpecDraft, parseFeatureRequest, parsePlanDraftJson, parseSpecDraftJson, planDraftPrompt, reviseSpecDraft, specDraftPrompt } from './feature-draft.mjs'
+import { addUsage, usageCost } from '../../infrastructure/inference/pricing.mjs'
+
+/** Local wall-clock time as HH:MM, for finished-card summaries ("Approved at 14:02."). */
+function clockTime(now = new Date()) {
+  return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }).format(now)
+}
 
 function focusMatchesQuery(focus, query) {
   const q = String(query || '').trim().toLowerCase()
@@ -104,6 +110,20 @@ function pendingCard(intent, out, ctx) {
   }
 }
 
+/** One plain sentence for a pending confirmation a new task dropped (not recorded). */
+function droppedPendingNotice(pending) {
+  const title = pending?.title || null
+  if (pending?.kind === 'review_decision') {
+    const what = { approved: 'approval', changes_requested: 'change request', commented: 'comment' }[pending.decision] || 'decision'
+    return `I didn't record the ${what} of ${title || 'that item'} — it's still waiting.`
+  }
+  if (pending?.kind === 'review_deferral') return `I didn't record the deferral of ${title || 'that item'} — it's still waiting.`
+  if (pending?.kind === 'feature_spec') return "I didn't save the draft spec — nothing was written."
+  if (pending?.kind === 'feature_plan') return "I didn't save the draft plan — nothing was written."
+  if (pending?.kind === 'write_proposal') return `I didn't send ${title || 'that'} — nothing was written.`
+  return null
+}
+
 function previewResult(value) {
   try {
     if (value == null) return 'null'
@@ -121,6 +141,10 @@ function previewResult(value) {
 }
 
 export class Orchestrator {
+  // Model usage from a deterministic turn that called the model (feature
+  // drafts): merged into the turn's inference trace (cost per reply).
+  #turnUsage = null
+
   constructor({ client, user = null, context = null, inference = null, rituals = [], audit = null, connectors = null, tier = 'routed', foreman = null, memory = null, sessionSearch = null, learnedRituals = null } = {}) {
     this.client = client
     // Optional proactive foreman: when a foreman offer is accepted, declined
@@ -268,6 +292,7 @@ export class Orchestrator {
     }
 
     const ctx = this.ctx
+    this.#turnUsage = null
     // Capture any foreman event being offered before the turn clears the offer,
     // so accepting / declining / snoozing resolves the persisted event row.
     const foremanBefore = ctx.foremanOffer ? { ...ctx.foremanOffer } : null
@@ -299,6 +324,10 @@ export class Orchestrator {
     // read-back can never be confirmed by an unrelated "yes" later. Done
     // before the model-led check so an unrelated sentence after a read-back
     // still reaches the model instead of falling through to "unknown".
+    // A new, unrelated command drops a pending confirmation; remember what was
+    // dropped so the reply can say once that it was not recorded.
+    const droppedPending =
+      ctx.pendingConfirmation && intent.intent !== 'confirm' && intent.intent !== 'cancel' && intent.intent !== 'edit_draft' ? { ...ctx.pendingConfirmation } : null
     if (ctx.pendingConfirmation && intent.intent !== 'confirm' && intent.intent !== 'cancel' && intent.intent !== 'edit_draft') {
       clearPending(ctx)
     }
@@ -416,6 +445,20 @@ export class Orchestrator {
         out = {
           speech: `Sorry, I hit an error${failed ? ` with ${toolLabel(failed.name)}` : ''}: ${err?.message || err}`,
         }
+      }
+    }
+
+    // A deterministic turn that called the model (feature drafts) reports its
+    // model and cost like any model-led reply.
+    if (this.#turnUsage && !inferenceTrace) {
+      inferenceTrace = {
+        model: this.#turnUsage.model,
+        provider: this.#turnUsage.provider,
+        tier: 'model-led',
+        route: false,
+        respond: false,
+        used: true,
+        ...(this.#turnUsage.usage ? { usage: this.#turnUsage.usage, costUsd: this.#turnUsage.usage.costUsd ?? null } : {}),
       }
     }
 
@@ -679,6 +722,16 @@ export class Orchestrator {
     if (ritualNotice && !out.pending && !out.awaitingNote) out = { ...out, speech: `${out.speech} ${ritualNotice}`.trim() }
     if (ritualCard) out = { ...out, card: brief ? { ...ritualCard, brief: brief.summary, keyPoints: brief.points } : ritualCard }
 
+    // --- A pending confirmation dropped by a new task: say once that it was not recorded ---
+    // (Even when the new task stages its own draft: the dropped one is named.)
+    const stillPending = Boolean(ctx.pendingConfirmation && ctx.pendingConfirmation.readback === droppedPending?.readback)
+    if (droppedPending && !stillPending) {
+      const notice = droppedPendingNotice(droppedPending)
+      if (notice) {
+        out = { ...out, speech: `${out.speech} ${notice}`.trim(), ...(out.reply ? { reply: `${out.reply} ${notice}`.trim() } : {}) }
+      }
+    }
+
     // --- Pending offer: register it and append its deterministic closing question ---
     // A pending decision always takes priority; nothing is offered while a
     // read-back or note is waiting.
@@ -700,6 +753,12 @@ export class Orchestrator {
     if (!repeated) ctx.lastTurn = { key: repeatKey, intent: intent.intent, args: intent.args || {} }
     ctx.history.push({ role: 'assistant', text: out.speech, modality: turnModality, at: new Date().toISOString(), ...(modelLedTurn?.exchange?.length ? { exchange: modelLedTurn.exchange } : {}) })
     const actions = [...toolCalls.map((t) => ({ type: 'tool', name: t.name, ok: t.ok, durationMs: t.durationMs })), ...(out.extraActions || [])]
+    // What a confirmed write became, for the DONE card ("Approved at 14:02.").
+    const confirmationDone =
+      out.confirmationDone ||
+      (pendingBefore && intent.intent === 'confirm' && !ctx.pendingConfirmation && !/^(Cancelled|There is nothing|That confirmation expired|Nothing)/.test(String(out.speech || ''))
+        ? `Saved at ${clockTime()}.`
+        : null)
     return {
       utterance,
       modality: turnModality,
@@ -713,6 +772,7 @@ export class Orchestrator {
       templateSpeech: out.templateSpeech || null,
       detail: out.detail || null,
       card,
+      ...(confirmationDone ? { confirmationDone } : {}),
       suggestions,
       offers: offers.map((o) => ({ say: o.say, question: o.question, intent: o.intent, args: o.args })),
       actions,
@@ -869,6 +929,7 @@ export class Orchestrator {
     }
     const extraActions = result.proposals.map((p) => ({ type: 'proposal', name: p.tool, ok: true }))
     let speech = result.reply || (error ? `Sorry, the model failed: ${error?.message || error}` : "I'm not sure how to help with that yet.")
+    let shortReply = null
     let card = null
     let pending = false
     if (result.proposals.length) {
@@ -921,6 +982,9 @@ export class Orchestrator {
         expiresAt: Date.now() + 120_000,
       }
       speech = /Say yes to confirm, or no to cancel\.?$/.test(readback) ? readback : `${readback} Say yes to confirm, or no to cancel.`
+      // One confirmation, said once: the card (and the spoken form) carries the
+      // full read-back; the reply text is one short line.
+      shortReply = walkthrough.shortReadbackForProposal(shaped) || shortDescribeProposal(shaped)
       card = { type: 'confirm', kindLabel: 'Write read-back', title: toolLabel(shaped.tool), meta: 'proposal', decision: 'write', body: readback }
       pending = true
       }
@@ -928,6 +992,7 @@ export class Orchestrator {
     const out = {
       speech,
       detail: speech,
+      ...(shortReply ? { reply: shortReply } : {}),
       card,
       pending,
       extraActions,
@@ -950,17 +1015,32 @@ export class Orchestrator {
     }
     // A confirmed hand-off is remembered so the foreman can report when the
     // Claude Code session finishes (it never starts or acts on its own).
-    if (proposal.tool === 'start_session' && this.foreman) {
+    let handoffTask = null
+    if (proposal.tool === 'start_session') {
       const prompt = String(proposal.args?.prompt || '')
       const titleCandidate = String(proposal.title || '').replace(/^Hand off:\s*/i, '').trim()
       const pendingCandidate = String(pending.title || '').replace(/^Hand off:\s*/i, '').trim()
       const rawTitle = (titleCandidate && titleCandidate !== proposal.tool ? titleCandidate : '') || (pendingCandidate && pendingCandidate !== proposal.tool ? pendingCandidate : '')
-      const task = rawTitle || prompt.replace(/^Work on:\s*/i, '').split(/[.\n]/)[0].trim().slice(0, 80) || 'the task'
-      try {
-        this.foreman.noteHandoff({ sessionId: result?.sessionId || null, task, title: rawTitle || null, prompt })
-      } catch {
-        /* noting a hand-off must never break the confirmed action */
+      handoffTask = rawTitle || prompt.replace(/^Work on:\s*/i, '').split(/[.\n]/)[0].trim().slice(0, 80) || 'the task'
+      if (this.foreman) {
+        try {
+          this.foreman.noteHandoff({ sessionId: result?.sessionId || null, task: handoffTask, title: rawTitle || null, prompt })
+        } catch {
+          /* noting a hand-off must never break the confirmed action */
+        }
       }
+    }
+    const now = clockTime()
+    // Hand-offs and design notes get their own decision kinds so the record
+    // (and past-session search) says what the builder actually decided.
+    const decisionKind = proposal.tool === 'start_session' ? 'harness_handoff' : proposal.tool === 'record_design_note' ? 'design_note' : 'registry_write'
+    const audit = (summary) =>
+      this.#auditDecision({ kind: decisionKind, summary, targetRef: pending.title || proposal.tool, modality: this.ctx.history.filter((h) => h.role === 'user').at(-1)?.modality || 'text', readback: pending.readback, confirmedAt: new Date().toISOString() })
+    if (proposal.tool === 'start_session') {
+      // A hand-off reads as done: the session is running, not another question.
+      const done = `Handed off. Claude Code is working on ${handoffTask}.`
+      audit(done)
+      return { speech: done, reply: done, confirmationDone: `Handed off to Claude Code at ${now}.` }
     }
     const doneReadback = String(pending.readback || '')
       .replace(/^Confirm:\s*/i, '')
@@ -968,11 +1048,9 @@ export class Orchestrator {
       .replace(/\.?$/, '.')
       .replace(/^./, (c) => c.toUpperCase())
     const done = `Done. ${doneReadback}`
-    // Hand-offs and design notes get their own decision kinds so the record
-    // (and past-session search) says what the builder actually decided.
-    const decisionKind = proposal.tool === 'start_session' ? 'harness_handoff' : proposal.tool === 'record_design_note' ? 'design_note' : 'registry_write'
-    this.#auditDecision({ kind: decisionKind, summary: done, targetRef: pending.title || proposal.tool, modality: this.ctx.history.filter((h) => h.role === 'user').at(-1)?.modality || 'text', readback: pending.readback, confirmedAt: new Date().toISOString() })
-    return { speech: done }
+    audit(done)
+    const doneLabel = proposal.tool === 'record_design_note' ? 'Design note saved' : 'Saved'
+    return { speech: done, confirmationDone: `${doneLabel} at ${now}.` }
   }
 
   async #dispatch(intent, deps, utterance, { foremanBefore = null } = {}) {
@@ -1252,6 +1330,7 @@ export class Orchestrator {
     const ctx = this.ctx
     const parts = []
     let card = null
+    let reply = null
     let guard = 0
     while (ctx.ritual && !ctx.ritual.completed && guard++ < 8) {
       const step = ctx.ritual.steps[ctx.ritual.stepIndex]
@@ -1260,6 +1339,7 @@ export class Orchestrator {
       ctx.ritual.choices = null
       const res = await this.#runRitualAction(step, deps)
       if (res.speech) parts.push(res.speech)
+      if (res.reply) reply = res.reply
       if (res.card) card = res.card
       if (res.completeStep) {
         step.status = 'done'
@@ -1274,7 +1354,7 @@ export class Orchestrator {
       }
       break
     }
-    return { speech: parts.filter(Boolean).join(' ').trim(), card }
+    return { speech: parts.filter(Boolean).join(' ').trim(), ...(reply ? { reply } : {}), card }
   }
 
   async #runRitualAction(step, deps) {
@@ -1415,9 +1495,9 @@ export class Orchestrator {
       case 'walkthrough_close':
         return this.#walkthroughCloseAction()
       case 'feature_spec_draft':
-        return this.#stageFeatureSpecDraft()
+        return this.#stageFeatureSpecDraft(deps)
       case 'feature_plan_draft':
-        return this.#stageFeaturePlanDraft()
+        return this.#stageFeaturePlanDraft(deps)
       default:
         return { speech: '', completeStep: false, card: null }
     }
@@ -1465,33 +1545,82 @@ export class Orchestrator {
     }
     const parsed = parseFeatureRequest(raw)
     const product = await this.#resolveFeatureProduct(deps, parsed.productName)
-    ctx.ritual.feature = { ...parsed, product }
+    // Existing specs (cheap context for the model): one search call, best effort.
+    let existingSpecs = []
+    if (this.#modelCanDraft()) {
+      try {
+        const res = await deps.callTool('search', { query: `${parsed.feature} ${parsed.title}`, types: ['spec'], limit: 4 })
+        existingSpecs = (res?.results || []).filter((r) => r && r.type === 'spec' && r.title).map((r) => r.title).slice(0, 4)
+      } catch {
+        existingSpecs = []
+      }
+    }
+    ctx.ritual.feature = { ...parsed, product, existingSpecs }
     ctx.ritual.steps[0].status = 'done'
     ctx.ritual.stepIndex = 1
     const auto = await this.#runRitualActions(deps)
-    const paused = ctx.pausedWalk?.walk && ctx.pausedWalk.walk.phase !== 'closed' && !ctx.pausedWalk.completed
-    let lead = ''
-    if (paused) {
-      const total = (ctx.pausedWalk.walk.agenda || []).length
-      const cursor = Math.min(Number(ctx.pausedWalk.walk.cursor) || 0, Math.max(total - 1, 0))
-      lead = `Review pass paused at item ${cursor + 1} of ${Math.max(total, 1)}. `
-    }
     return {
-      speech: `${lead}${auto.speech}`.trim(),
-      detail: `${lead}Ritual: ${ctx.ritual.title}\n${auto.detail || ''}`.trim(),
+      speech: auto.speech,
+      ...(auto.reply ? { reply: auto.reply } : {}),
+      detail: `Ritual: ${ctx.ritual.title}\n${auto.detail || ''}`.trim(),
       card: auto.card || this.#ritualCard(ctx.ritual),
       pending: Boolean(ctx.pendingConfirmation),
     }
   }
 
-  #stageFeatureSpecDraft() {
+  // ---------- model-written drafts (model-led tier) ----------
+  // On the model-led tier the model writes the spec's four sections and the
+  // plan's tasks as JSON from the builder's sentence (validated, with the
+  // template fallback); the call's cost counts in the reply and session totals.
+
+  #modelCanDraft() {
+    return this.tier === 'model-led' && typeof this.inference?.chatWithTools === 'function'
+  }
+
+  /** Add one model call's usage to this turn's inference trace (cost per reply). */
+  #noteModelUsage(res) {
+    if (!res) return
+    const model = res.model || this.inference?.model || null
+    const provider = res.provider || this.inference?.id || null
+    const round = res.usage ? usageCost(res.usage, model) : null
+    const cur = this.#turnUsage || { model, provider, usage: null }
+    if (round) cur.usage = cur.usage ? addUsage(cur.usage, round) : round
+    cur.model = model || cur.model
+    cur.provider = provider || cur.provider
+    this.#turnUsage = cur
+  }
+
+  /** One model call for a feature draft (no tools, JSON out). Null on any failure. */
+  async #draftModelCall(system, prompt, { maxTokens = 900 } = {}) {
+    if (!this.#modelCanDraft()) return null
+    try {
+      const res = await this.inference.chatWithTools({ system, messages: [{ role: 'user', content: prompt }], tools: [], maxTokens })
+      this.#noteModelUsage(res)
+      return res?.content || null
+    } catch {
+      return null
+    }
+  }
+
+  async #stageFeatureSpecDraft(deps) {
     const ctx = this.ctx
     const r = ctx.ritual
     const f = r?.feature
     if (!f) return { speech: 'Tell me what the feature should do first.', completeStep: false, card: this.#ritualCard(r) }
-    const draft = f.specDraft || (f.specDraft = draftSpec({ title: f.title, feature: f.feature, productName: f.product?.name || f.productName || null }))
+    if (!f.specDraft) {
+      let model = null
+      if (this.#modelCanDraft()) {
+        const text = await this.#draftModelCall(
+          SPEC_DRAFT_SYSTEM_PROMPT,
+          specDraftPrompt({ feature: f.feature, title: f.title, productName: f.product?.name || f.productName || null, existingSpecs: f.existingSpecs || [] }),
+        )
+        model = text ? parseSpecDraftJson(text) : null
+      }
+      f.specDraft = buildSpecDraft({ title: f.title, feature: f.feature, productName: f.product?.name || f.productName || null, model })
+    }
+    const draft = f.specDraft
     const where = f.product ? ` in ${f.product.name}` : ''
-    const readback = `Confirm: create the spec "${draft.title}" (version 1, draft)${where}. Goal: ${draft.goal} In scope: ${draft.inScope.join('; ')}. Out of scope: ${draft.outOfScope.join('; ')}. Done when: ${draft.doneWhen.join('; ')}. This writes it through your API key and will be shown as agent-recorded. Say yes to confirm, edit to change it, or not now to cancel.`
+    const readback = `Confirm: create the spec "${draft.title}" (version 1, draft)${where}. Goal: ${draft.goal} In scope: ${draft.inScope.join('; ')}. Out of scope: ${draft.outOfScope.join('; ')}. Done when: ${draft.doneWhen.join('; ')}. ${walkthrough.SAVE_WORDING} Say yes to save it, edit to change it, or not now to cancel.`
     ctx.pendingConfirmation = {
       kind: 'feature_spec',
       title: `Spec: ${draft.title}`,
@@ -1502,6 +1631,7 @@ export class Orchestrator {
     }
     return {
       speech: readback,
+      reply: "Here's the draft spec. Yes to save it, Edit to change it.",
       detail: readback,
       pending: true,
       completeStep: false,
@@ -1513,6 +1643,7 @@ export class Orchestrator {
         decision: 'write',
         draft: 'spec',
         version: 1,
+        source: draft.source || 'template',
         items: [
           { label: 'Goal', value: draft.goal },
           { label: 'In scope', value: draft.inScope.join('; ') },
@@ -1525,15 +1656,26 @@ export class Orchestrator {
     }
   }
 
-  #stageFeaturePlanDraft() {
+  async #stageFeaturePlanDraft(deps) {
     const ctx = this.ctx
-    const r = ctx.ritual ?? ctx.ritual
+    const r = ctx.ritual
     const f = r?.feature
     if (!f) return { speech: 'There is no feature to plan yet.', completeStep: false, card: this.#ritualCard(r) }
-    const plan = f.planDraft || (f.planDraft = draftPlan({ title: f.title, feature: f.feature, productName: f.product?.name || null }))
+    if (!f.planDraft) {
+      let model = null
+      if (this.#modelCanDraft()) {
+        const text = await this.#draftModelCall(
+          PLAN_DRAFT_SYSTEM_PROMPT,
+          planDraftPrompt({ title: f.title, feature: f.feature, productName: f.product?.name || null, spec: f.specDraft }),
+        )
+        model = text ? parsePlanDraftJson(text) : null
+      }
+      f.planDraft = buildPlanDraft({ title: f.title, feature: f.feature, productName: f.product?.name || null, model })
+    }
+    const plan = f.planDraft
     const where = f.product ? ` in ${f.product.name}` : ''
     const taskList = plan.tasks.map((t, i) => `${i + 1}. ${t.title}`).join('; ')
-    const readback = `Confirm: create the code plan "${plan.title}"${where} with ${plan.tasks.length} task${plan.tasks.length === 1 ? '' : 's'}: ${taskList}. It targets the spec "${f.spec?.title || plan.title}". This writes it through your API key and will be shown as agent-recorded. Say yes to confirm, edit to change it, or not now to cancel.`
+    const readback = `Confirm: create the code plan "${plan.title}"${where} with ${plan.tasks.length} task${plan.tasks.length === 1 ? '' : 's'}: ${taskList}. It targets the spec "${f.spec?.title || plan.title}". ${walkthrough.SAVE_WORDING} Say yes to save it, edit to change it, or not now to cancel.`
     ctx.pendingConfirmation = {
       kind: 'feature_plan',
       title: `Code plan: ${plan.title}`,
@@ -1544,6 +1686,7 @@ export class Orchestrator {
     }
     return {
       speech: readback,
+      reply: "Here's the draft plan. Yes to save it, Edit to change it.",
       detail: readback,
       pending: true,
       completeStep: false,
@@ -1554,6 +1697,7 @@ export class Orchestrator {
         meta: `New code plan · ${f.product?.name || 'no product'} · ${plan.tasks.length} task${plan.tasks.length === 1 ? '' : 's'}`,
         decision: 'write',
         draft: 'plan',
+        source: plan.source || 'template',
         items: [
           { label: 'Spec', value: f.spec ? `${f.spec.title} · v${f.spec.version}` : plan.title },
           { label: 'What it does', value: plan.description },
@@ -1591,8 +1735,16 @@ export class Orchestrator {
       if (step) step.autoRan = false
     }
     const next = await this.#runRitualActions(deps)
-    const done = `Done. Created the spec "${draft.title}" (version ${f.spec.version}, draft) in ${product.name}.`
-    return { speech: `${done} ${next.speech}`.trim(), detail: done, card: next.card || this.#ritualCard(r), pending: Boolean(ctx.pendingConfirmation) }
+    const done = `Saved the spec "${draft.title}" (version ${f.spec.version}, draft) in ${product.name}.`
+    const said = `${done} ${next.reply || next.speech || ''}`.trim()
+    return {
+      speech: said,
+      reply: said,
+      detail: done,
+      card: next.card || this.#ritualCard(r),
+      pending: Boolean(ctx.pendingConfirmation),
+      confirmationDone: `Saved the spec at ${clockTime()}.`,
+    }
   }
 
   async #confirmFeaturePlan(deps) {
@@ -1634,11 +1786,14 @@ export class Orchestrator {
     }
     const harness = this.connectors?.resolve('harness', { projectId: ctx.projectId || null })
     const canHandOff = Boolean(harness && typeof harness.hasCapability === 'function' && harness.hasCapability('hand-off'))
-    const done = `Done. Created the code plan "${plan.title}" in ${product.name}${made ? ` with ${made} task${made === 1 ? '' : 's'}` : ''}${failed.length ? ` (${failed.length} task${failed.length === 1 ? '' : 's'} failed to add)` : ''}.`
-    if (!canHandOff) return { speech: done, detail: done, card: null, pending: false }
+    const taskWord = `task${made === 1 ? '' : 's'}`
+    const done = `Saved the plan (${made} ${taskWord})${failed.length ? ` — ${failed.length} ${failed.length === 1 ? 'task' : 'tasks'} failed to add` : ''}.`
+    const doneCard = `Saved the plan (${made} ${taskWord}) at ${clockTime()}.`
+    if (!canHandOff) return { speech: done, reply: done, detail: done, card: null, pending: false, confirmationDone: doneCard }
     // Then the hand-off draft, as in the feature loop: spec → plan → hand off.
     const staged = this.#stageFeatureHandoff(f)
-    return { speech: `${done} ${staged.speech}`.trim(), detail: done, card: staged.card, pending: true }
+    const said = `${done} ${staged.reply}`.trim()
+    return { speech: said, reply: said, detail: done, card: staged.card, pending: true, confirmationDone: doneCard }
   }
 
   #stageFeatureHandoff(f) {
@@ -1660,8 +1815,11 @@ export class Orchestrator {
       createdAt: Date.now(),
       expiresAt: Date.now() + 120_000,
     }
+    // The hand-off is the end of the loop: no "save this as a ritual?" right after.
+    if (ctx.ritual) ctx.ritual.learnOffered = true
     return {
       speech: readback,
+      reply: "Here's the hand-off. Yes to hand it off, or Not now.",
       card: {
         type: 'confirm',
         kindLabel: 'Draft · not saved anywhere yet',
@@ -1680,7 +1838,7 @@ export class Orchestrator {
     }
   }
 
-  #editDraft(args = {}) {
+  async #editDraft(args = {}) {
     const ctx = this.ctx
     const pending = ctx.pendingConfirmation
     if (!pending || !['feature_spec', 'feature_plan'].includes(pending.kind)) {
