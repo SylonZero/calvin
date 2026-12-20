@@ -56,7 +56,7 @@ test('foreman events survive a database reopen so a restart never fires them aga
     ref: 's1',
     status: 'offered',
     firedAt: '2026-12-20T07:00:00.000Z',
-    payload: { question: '"API Gateway v2 contract" is now blocking. Want to see what\'s blocking?' },
+    payload: { question: '"API Gateway v2 contract" now needs your decision. Want to see what needs your decision?' },
   })
   store1.upsert({ kind: 'handoff', ref: 'sess-9', status: 'watching', payload: { task: 'the login task' } })
   first.close()
@@ -64,7 +64,7 @@ test('foreman events survive a database reopen so a restart never fires them aga
   const second = openDatabase({ file })
   const store2 = createForemanStore(second.db)
   assert.equal(store2.get('blocking_review', 's1').status, 'offered')
-  assert.equal(store2.get('blocking_review', 's1').payload.question, '"API Gateway v2 contract" is now blocking. Want to see what\'s blocking?')
+  assert.equal(store2.get('blocking_review', 's1').payload.question, '"API Gateway v2 contract" now needs your decision. Want to see what needs your decision?')
   assert.equal(store2.get('handoff', 'sess-9').status, 'watching')
   assert.equal(store2.list().length, 2)
   second.close()

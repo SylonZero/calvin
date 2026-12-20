@@ -320,13 +320,13 @@ function scoreSitting(sitting) {
   // --- brief ---
   const brief = byStep.start?.res
   pass(brief?.intent === 'start_ritual', 'brief: the sitting should open with the start_ritual turn')
-  pass(/Your queue has 13 items; this sitting covers the top 12: 1 blocking others, 4 look again, 6 requested, 1 optional\./.test(spoken('start')), 'brief: correct counts for the sitting (suggestedPass = top 12 of 13)')
-  pass(/Blocking others: "Usage metering pipeline"/.test(spoken('start')), 'brief: names the blocking plan')
+  pass(/What's waiting for review has 13 items; this sitting covers the top 12: 1 needs your decision, 4 changed since you approved, 6 asked by someone, 1 optional\./.test(spoken('start')), 'brief: correct counts for the sitting (suggestedPass = top 12 of 13)')
+  pass(/Needs your decision: "Usage metering pipeline"/.test(spoken('start')), 'brief: names the plan that needs a decision')
   pass(/New or changed since your last sitting: "Audit log retention" \(changed\), "Refund API" \(new\)/.test(spoken('start')), 'brief: names what changed since the last sitting')
   pass(/1 item is still deferred and hidden from this sitting\./.test(spoken('start')), 'brief: summary.deferred is reported as still deferred (hidden), not back')
   pass(/Back after a deferral: "Audit log retention"\./.test(spoken('start')), 'brief: names the item that came back from a deferral (S6)')
-  pass(/1 more in your queue after this sitting: "Legacy webhook cleanup" \(optional, no decision\)\./.test(spoken('start')), 'brief: names what is left out of the sitting, marked no decision')
-  pass(/Suggested order: 1\. Usage metering pipeline plan needs your review; it is blocking\. \(blocking others\) 2\. Usage-based billing/.test(spoken('start')), 'brief: suggests an order (blocking first, then look again)')
+  pass(/1 more waiting after this sitting: "Legacy webhook cleanup" \(optional, no decision\)\./.test(spoken('start')), 'brief: names what is left out of the sitting, marked no decision')
+  pass(/Suggested order: 1\. Usage metering pipeline plan needs your review; it is blocking\. \(needs your decision\) 2\. Usage-based billing/.test(spoken('start')), 'brief: suggests an order (needs your decision first, then changed since you approved)')
   pass(/Start with "Usage metering pipeline"\?$/.test(spoken('start')), 'brief: asks to start')
   pass(brief?.offers?.[0]?.intent === 'walkthrough_next', 'brief: registers the start offer (walkthrough_next)')
 
@@ -458,8 +458,8 @@ function scoreSitting(sitting) {
   pass(/Commented: "Audit log retention" \(comment\)\./.test(close), 'close: the summary lists the comment')
   pass(/Deferred: "Payment retries and dunning" \(until it changes\), "Refund API" \(until /.test(close), 'close: the summary lists both deferrals')
   pass(/Skipped: "Background sync battery budget", "Invoice PDF redesign", "Offline conflict resolution", "Engineering metrics dashboard"\./.test(close), 'close: the summary lists what was skipped')
-  pass(/Left in your queue from this sitting: "Background sync battery budget", "Invoice PDF redesign", "Offline conflict resolution", "Engineering metrics dashboard"\./.test(close), 'close: the summary lists what is left')
-  pass(/There is 1 more in your queue\./.test(close), 'close: offers the N more in your queue left out of the sitting')
+  pass(/Left waiting from this sitting: "Background sync battery budget", "Invoice PDF redesign", "Offline conflict resolution", "Engineering metrics dashboard"\./.test(close), 'close: the summary lists what is left')
+  pass(/There is 1 more waiting\./.test(close), 'close: offers the N more waiting after the sitting')
   pass(/Sitting saved at \d{4}-\d{2}-\d{2}T/.test(close), 'close: checkedAt is stored')
   pass(/Ritual complete: Queue walkthrough\./.test(close), 'close: the ritual is complete')
   pass(o.ctx.ritual?.completed === true, 'close: ritual state is completed')

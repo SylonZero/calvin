@@ -65,8 +65,8 @@ export function suggestionEntries(intent, ctx = {}, _out = {}) {
     case 'review_queue':
     case 'review_section':
       if (hasList) add('tell me about the first one', 'Want me to go through the first one?', 'read_item', { index: 0 })
-      add("what's blocking", 'Want to see what is blocking?', 'review_section', { section: 'blocking' })
-      add('catch up', 'Want to catch up on what needs ratifying?', 'review_section', { section: 'catch_up' })
+      add('what needs my decision', 'Want to see what needs your decision?', 'review_section', { section: 'blocking' })
+      add('what changed since I approved', 'Want to see what changed since you approved?', 'review_section', { section: 'look_again' })
       break
     case 'read_item':
     case 'next_item':
@@ -76,8 +76,8 @@ export function suggestionEntries(intent, ctx = {}, _out = {}) {
         add('request changes', null, null)
         add('comment on it', null, null)
       } else {
-        add('review queue', 'Want to see your review queue?', 'review_queue', { all: false })
-        add("what's on my plate", 'Want to hear what is on your plate?', 'my_work', { all: false })
+        add("what's waiting for review", "Want to see what's waiting for review?", 'review_queue', { all: false })
+        add('plan a feature', 'Want to plan a feature?', 'start_ritual', { query: 'plan a feature' })
       }
       break
     case 'diff_spec':
@@ -90,15 +90,15 @@ export function suggestionEntries(intent, ctx = {}, _out = {}) {
       break
     case 'defer_item':
       add('what needs me', 'Want me to walk through what needs you?', 'needs_you')
-      add('review queue', 'Want to see your review queue?', 'review_queue', { all: false })
+      add('plan a feature', 'Want to plan a feature?', 'start_ritual', { query: 'plan a feature' })
       break
     case 'read_reply':
       add('what needs me', 'Want me to walk through what needs you?', 'needs_you')
-      add('review queue', 'Want to see your review queue?', 'review_queue', { all: false })
+      add('plan a feature', 'Want to plan a feature?', 'start_ritual', { query: 'plan a feature' })
       break
     case 'explain_why':
       if (hasList) add('tell me about the first one', 'Want me to go through the first one?', 'read_item', { index: 0 })
-      add('review queue', 'Want to see your review queue?', 'review_queue', { all: false })
+      add('plan a feature', 'Want to plan a feature?', 'start_ritual', { query: 'plan a feature' })
       break
     case 'switch_product':
       add('list assets', 'Want me to list the assets?', 'list_assets')
@@ -122,22 +122,22 @@ export function suggestionEntries(intent, ctx = {}, _out = {}) {
       add('who owns this', 'Want to know who owns this?', 'who_owns', { query: null })
       break
     case 'panel':
-      add('review queue', 'Want to see your review queue?', 'review_queue', { all: false })
-      add("what's on my plate", 'Want to hear what is on your plate?', 'my_work', { all: false })
+      add("what's waiting for review", "Want to see what's waiting for review?", 'review_queue', { all: false })
+      add('plan a feature', 'Want to plan a feature?', 'start_ritual', { query: 'plan a feature' })
       break
     case 'search':
       if (hasList) add('tell me about the first one', 'Want me to go through the first one?', 'read_item', { index: 0 })
-      add('review queue', 'Want to see your review queue?', 'review_queue', { all: false })
+      add('plan a feature', 'Want to plan a feature?', 'start_ritual', { query: 'plan a feature' })
       break
     case 'affirm':
     case 'decline':
     case 'decline_offer':
-      add('review queue', 'Want me to pull up your review queue?', 'review_queue', { all: false })
-      add("what's on my plate", 'Want to hear what is on your plate?', 'my_work', { all: false })
+      add("what's waiting for review", "Want me to pull up what's waiting for review?", 'review_queue', { all: false })
+      add('plan a feature', 'Want to plan a feature?', 'start_ritual', { query: 'plan a feature' })
       break
     default:
       add("what's on my plate", 'Want to hear what is on your plate?', 'my_work', { all: false })
-      add('review queue', 'Want to see your review queue?', 'review_queue', { all: false })
+      add('plan a feature', 'Want to plan a feature?', 'start_ritual', { query: 'plan a feature' })
   }
   return list
 }

@@ -657,7 +657,7 @@ async function startSession() {
     els.sendBtn.disabled = false
     const greeting = res.greeting || `Session started as ${res.user.name}.`
     setUserCaption('')
-    renderCard({ type: 'generic', kindLabel: 'Session', title: `Hello, ${res.user.name.split(' ')[0]}`, meta: 'Ready', body: 'Ask “what needs me”, “review queue”, or name a spec to review.' })
+    renderCard({ type: 'generic', kindLabel: 'Session', title: `Hello, ${res.user.name.split(' ')[0]}`, meta: 'Ready', body: 'Ask “what needs me”, “what’s waiting for review”, or name a spec to review.' })
     els.textInput.focus()
     if (spokenOn()) {
       setMode('speaking')
@@ -689,7 +689,7 @@ function clearSessionUi() {
   foremanCardActive = false
   if (els.sugg) els.sugg.innerHTML = '<span class="empty">Start a session to see suggestions.</span>'
   if (els.queueHead) els.queueHead.textContent = 'This pass'
-  if (els.queue) els.queue.innerHTML = '<span class="empty">Ask “what needs me” or “review queue”.</span>'
+  if (els.queue) els.queue.innerHTML = '<span class="empty">Ask “what needs me” or “what’s waiting for review”.</span>'
   if (els.cardIn) els.cardIn.innerHTML = ''
   els.stage?.classList.remove('hasCard')
   if (els.pivotTag) {

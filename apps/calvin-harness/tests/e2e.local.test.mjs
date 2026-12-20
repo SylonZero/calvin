@@ -47,11 +47,11 @@ test('local instance: Alex can read My Work and review queue (read-only)', { ski
   const work = await o.handle("What's on my plate?")
   assert.equal(work.intent, 'my_work')
   assert.deepEqual(work.toolCalls.map((c) => c.name), ['get_my_work'])
-  assert.match(work.speech, /My Work/)
+  assert.match(work.speech, /what's waiting on you/)
 
   const rq = await o.handle('Review queue')
   assert.equal(rq.intent, 'review_queue')
-  assert.match(rq.speech, /review queue/)
+  assert.match(rq.speech, /What's waiting for review/)
 
   const blocking = await o.handle("What's blocking?")
   assert.equal(blocking.intent, 'review_section')

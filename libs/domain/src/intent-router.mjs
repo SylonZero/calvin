@@ -27,15 +27,28 @@ export const REVIEW_SECTIONS = {
   blocking: 'blocking',
   'blocked': 'blocking',
   'blocking others': 'blocking',
+  'needs your decision': 'blocking',
+  'needs my decision': 'blocking',
+  'need your decision': 'blocking',
+  'need my decision': 'blocking',
   'look again': 'look_again',
   'look_again': 'look_again',
+  'changed since you approved': 'look_again',
+  'changed since i approved': 'look_again',
+  'changed since i last approved': 'look_again',
   'catch up': 'catch_up',
   'catch_up': 'catch_up',
   'catchup': 'catch_up',
+  'new since you last looked': 'catch_up',
+  'new since i last looked': 'catch_up',
+  'new since i looked': 'catch_up',
   'requested of me': 'requested',
   'requested': 'requested',
+  'asked by someone': 'requested',
+  'asked of me': 'requested',
   'unrequested': 'unrequested',
   'not yet requested': 'unrequested',
+  'not yet asked': 'unrequested',
   'optional': 'optional',
 }
 
@@ -282,6 +295,13 @@ export function parseIntent(text, ctx = {}) {
     if (lens) return { intent: 'switch_lens', args: { lens } }
   }
 
+  // "Changed since you approved" on its own is the look_again section (the
+  // mockup's label); "what changed since I approved it?" keeps reading the diff
+  // of the spec in focus (handled by the diff rule below).
+  if (/\bchanged since (i|you)( last)? approved\s*$/.test(norm)) {
+    return { intent: 'review_section', args: { section: 'look_again' } }
+  }
+
   // --- Spec diff, section reads, deferral ---
   if (/\b(what changed|what's changed|whats changed|what's different|whats different|diff)\b/.test(norm) && !/\bplans? at risk\b/.test(norm)) {
     return { intent: 'diff_spec', args: { query: raw.trim() } }
@@ -357,7 +377,7 @@ export function parseIntent(text, ctx = {}) {
 
   // --- My Work & review queue ---
   const allScope = /\b(across all products|all products|every product|all my products|entire workspace|workspace wide|workspace-wide)\b/.test(norm)
-  if (/\b(my work|on my plate|what.s on my plate|what do i have|what.s waiting (on|for) me|what is waiting (on|for) me|what.s on my desk|my queue|what.s new for me|what.s on my todo|my tasks)\b/.test(norm)) {
+  if (/\b(my work|on my plate|what.s on my plate|what do i have|what.s waiting (on|for) me|what is waiting (on|for) me|what.s waiting on you|what is waiting on you|what.s waiting on my desk|what.s on my desk|your desk|my desk|my queue|what.s new for me|what.s on my todo|my tasks)\b/.test(norm)) {
     return { intent: 'my_work', args: { all: allScope } }
   }
   if (/\b(what needs me|what needs my attention|what needs attention|what.s next|walk me through|what needs a decision|what.s blocking me|needs you|needs me)\b/.test(norm)) {
@@ -371,25 +391,25 @@ export function parseIntent(text, ctx = {}) {
   }
 
   // Review queue sections (check before the generic "review queue" summary)
-  if (/\b(what.s blocking|what is blocking|blocking|blocking others|blocked)\b/.test(norm) && !/\bplans? at risk\b/.test(norm)) {
+  if (/\b(what.s blocking|what is blocking|blocking|blocking others|blocked|needs your decision|needs my decision|need your decision|need my decision|what needs your decision|what needs my decision|waiting on my decision|waiting on your decision)\b/.test(norm) && !/\bplans? at risk\b/.test(norm)) {
     return { intent: 'review_section', args: { section: 'blocking' } }
   }
-  if (/\b(look again|changed since i decided|went stale|stale approval)\b/.test(norm)) {
+  if (/\b(look again|changed since i decided|changed since i approved|changed since i last approved|changed since you approved|changed since you last approved|went stale|stale approval)\b/.test(norm)) {
     return { intent: 'review_section', args: { section: 'look_again' } }
   }
-  if (/\b(catch up|catch me up|catch_up|ratify|ratifying|ratification)\b/.test(norm)) {
+  if (/\b(catch up|catch me up|catch_up|ratify|ratifying|ratification|new since i last looked|new since i looked|new since you last looked)\b/.test(norm)) {
     return { intent: 'review_section', args: { section: 'catch_up' } }
   }
-  if (/\b(requested of me|requested of you|requests? for me|requested reviews?)\b/.test(norm)) {
+  if (/\b(requested of me|requested of you|requests? for me|requested reviews?|asked by someone|asked of me|ask me for|ask me to|asked me for|asked me to|what.s been asked of me|what.s been asked of you)\b/.test(norm)) {
     return { intent: 'review_section', args: { section: 'requested' } }
   }
-  if (/\b(unrequested|not yet requested|no review yet)\b/.test(norm)) {
+  if (/\b(unrequested|not yet requested|not yet asked|no review yet)\b/.test(norm)) {
     return { intent: 'review_section', args: { section: 'unrequested' } }
   }
   if (/\b(optional reviews?|optional)\b/.test(norm) && /\breview/.test(norm)) {
     return { intent: 'review_section', args: { section: 'optional' } }
   }
-  if (/\b(review queue|my reviews|show (me )?reviews|what reviews|reviews? waiting|pending reviews?|reviews? to give)\b/.test(norm)) {
+  if (/\b(review queue|my reviews|show (me )?reviews|what reviews|reviews? waiting|pending reviews?|reviews? to give|what.s waiting for review|what is waiting for review|waiting for review|what.s to review|to review)\b/.test(norm)) {
     return { intent: 'review_queue', args: { all: allScope } }
   }
 

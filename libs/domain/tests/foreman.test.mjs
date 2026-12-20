@@ -151,7 +151,7 @@ test('blocking reviews: baseline first, then only newly blocking items fire once
   assert.equal(fired.length, 1)
   assert.equal(fired[0].kind, FOREMAN_KINDS.BLOCKING_REVIEW)
   assert.equal(fired[0].ref, 's1')
-  assert.equal(fired[0].question, '"API Gateway v2 contract" is now blocking. Want to see what\'s blocking?')
+  assert.equal(fired[0].question, '"API Gateway v2 contract" now needs your decision. Want to see what needs your decision?')
   assert.equal(fired[0].intent, 'review_section')
   assert.deepEqual(fired[0].args, { section: 'blocking' })
 
@@ -164,7 +164,7 @@ test('blocking reviews: baseline first, then only newly blocking items fire once
   const fired2 = await f.tick(t0 + 240_000)
   assert.equal(fired2.length, 1)
   assert.equal(fired2[0].ref, 'p2')
-  assert.equal(fired2[0].question, '"Billing rewrite" is now blocking. Want to see what\'s blocking?')
+  assert.equal(fired2[0].question, '"Billing rewrite" now needs your decision. Want to see what needs your decision?')
   assert.equal(store.list({ kind: FOREMAN_KINDS.BLOCKING_REVIEW }).length, 2)
 })
 

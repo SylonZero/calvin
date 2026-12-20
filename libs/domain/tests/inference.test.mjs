@@ -191,7 +191,7 @@ test('a malformed humanized reply keeps the template speech', async () => {
   const o = new Orchestrator({ client: mcp, user: USER, inference })
   const res = await o.handle('What is on my plate?')
   assert.equal(res.inference.respond, false)
-  assert.match(res.speech, /Here is your My Work/)
+  assert.match(res.speech, /Here is what's waiting on you/)
 })
 
 test('a respond failure keeps the template speech', async () => {
@@ -205,7 +205,7 @@ test('a respond failure keeps the template speech', async () => {
   assert.equal(res.inference.route, true)
   assert.equal(res.inference.respond, false)
   assert.equal(res.inference.used, true)
-  assert.match(res.speech, /Here is your My Work/)
+  assert.match(res.speech, /Here is what's waiting on you/)
 })
 
 test('confirmation read-backs and decisions never touch inference', async () => {
@@ -705,7 +705,7 @@ tools: approve_spec, decide_review
   // Starting runs step 1's deterministic action straight away: top 3 specs + choices.
   const start = await o.handle('Start the mini review ritual')
   assert.equal(start.intent, 'start_ritual')
-  assert.match(start.speech, /^Starting Mini review \(Architect\)\. Here are your top 2 specs: 1\. Auth API v2, look again \(look again\); 2\. Billing spec, review \(blocking\)\. Which one would you like to review\?/)
+  assert.match(start.speech, /^Starting Mini review \(Architect\)\. Here are your top 2 specs: 1\. Auth API v2, look again \(Changed since you approved\); 2\. Billing spec, review \(Needs your decision\)\. Which one would you like to review\?/)
   assert.equal(start.card.type, 'ritual')
   assert.deepEqual(start.card.choices.map((c) => c.utterance), ['the first one', 'the second one'])
   assert.equal(start.state.ritual.steps[0].status, 'now')
@@ -787,7 +787,7 @@ test('a model reply that is only a question is rejected and the template speech 
   const o = new Orchestrator({ client: mcp, user: USER, inference })
   const res = await o.handle("What's on my plate?")
   assert.equal(res.inference.respond, false)
-  assert.match(res.speech, /Here is your My Work/)
+  assert.match(res.speech, /Here is what's waiting on you/)
   assert.match(res.speech, /Want me to go through the first one\?$/)
 })
 
@@ -830,5 +830,5 @@ test('bare yes with nothing pending is gate-owned: the model cannot route it bac
   assert.equal(inference.calls.route.length, routesBefore, 'gate-owned intent must not call the model')
   assert.equal(mcp.calls.filter((c) => c.name === 'get_review_queue').length, queuesBefore)
   assert.match(res.speech, /^I don't have anything pending to say yes to\./)
-  assert.match(res.speech, /Want me to pull up your review queue\?$/)
+  assert.match(res.speech, /Want me to pull up what's waiting for review\?$/)
 })

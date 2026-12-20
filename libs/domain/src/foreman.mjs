@@ -388,18 +388,18 @@ export class Foreman {
       const row = rows.find((r) => refOf(r) === ref)
       if (!row) continue
       const title = row.title || 'a review'
-      const question = `"${title}" is now blocking. Want to see what's blocking?`
+      const question = `"${title}" now needs your decision. Want to see what needs your decision?`
       candidates.push({
         kind: FOREMAN_KINDS.BLOCKING_REVIEW,
         ref,
         question,
         speak: question,
-        say: 'show what is blocking',
+        say: 'show what needs my decision',
         intent: 'review_section',
         args: { section: 'blocking' },
         title: `Blocking · ${title}`,
-        meta: `${row.subjectType === 'code_plan' ? 'Code plan' : 'Spec'} · blocking`,
-        body: Array.isArray(row.why) && row.why.length ? row.why.join('; ') : 'This review is now blocking others.',
+        meta: `${row.subjectType === 'code_plan' ? 'Code plan' : 'Spec'} · needs your decision`,
+        body: Array.isArray(row.why) && row.why.length ? row.why.join('; ') : 'This review now needs your decision.',
         kindLabel: 'Blocking review',
         payload: { subjectType: row.subjectType || null, subjectId: row.subjectId || null, reviewId: row.reviewId || null, title },
       })

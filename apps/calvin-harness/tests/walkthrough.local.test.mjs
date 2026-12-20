@@ -16,7 +16,7 @@ import { createCodePlansRegistryConnector } from '../../../libs/infrastructure/c
 import { ConnectorRegistry } from '../../../libs/infrastructure/connectors/contracts.mjs'
 import { loadRitualsFromDir } from '../../../libs/infrastructure/rituals.mjs'
 import { Orchestrator } from '../../../libs/domain/src/orchestrator.mjs'
-import { AGENDA_SECTIONS, SECTION_LABELS } from '../../../libs/domain/src/walkthrough.mjs'
+import { AGENDA_SECTIONS, sectionCountLabel } from '../../../libs/domain/src/walkthrough.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const REPO = path.resolve(__dirname, '..', '..', '..')
@@ -80,20 +80,20 @@ test('walkthrough on the local instance: brief counts, blocker, deferred wording
   const spoken = res.spoken
   assert.equal(o.ctx.ritual.walk.agenda.length, passTotal, 'the sitting is the suggestedPass, not the whole queue')
   if (summary.total > passTotal) {
-    assert.match(spoken, new RegExp(`Your queue has ${summary.total} items; this sitting covers the top ${passTotal}:`))
+    assert.match(spoken, new RegExp(`What's waiting for review has ${summary.total} items; this sitting covers the top ${passTotal}:`))
   } else {
-    assert.match(spoken, new RegExp(`Your queue has ${summary.total} items`))
+    assert.match(spoken, new RegExp(`What's waiting for review has ${summary.total} items`))
   }
   // Counts per section for the sitting (from the agenda).
   const agendaCounts = {}
   for (const it of o.ctx.ritual.walk.agenda) agendaCounts[it.section] = (agendaCounts[it.section] || 0) + 1
-  const countParts = AGENDA_SECTIONS.filter((sec) => agendaCounts[sec]).map((sec) => `${agendaCounts[sec]} ${SECTION_LABELS[sec]}`)
+  const countParts = AGENDA_SECTIONS.filter((sec) => agendaCounts[sec]).map((sec) => `${agendaCounts[sec]} ${sectionCountLabel(sec, agendaCounts[sec])}`)
   assert.ok(spoken.includes(countParts.join(', ')), `brief lists the sitting counts: ${countParts.join(', ')}`)
   // The blocker (P1) is named.
-  assert.match(spoken, /Blocking others: .*"Usage metering pipeline"/, 'names the blocking plan')
+  assert.match(spoken, /Needs your decision: .*"Usage metering pipeline"/, 'names the plan that needs a decision')
   // summary.deferred counts what is STILL deferred (S7), not what came back.
   assert.equal(summary.deferred.total, 1, 'seeded instance has one item still deferred (S7)')
-  assert.match(spoken, /1 item is still deferred and hidden from this sitting( \(one is blocking\))?\./, 'reports still-deferred, not "back"')
+  assert.match(spoken, /1 item is still deferred and hidden from this sitting( \(one needs your decision\))?\./, 'reports still-deferred, not "back"')
   assert.ok(!/deferred item is back|deferred items are back/i.test(spoken), 'never says still-deferred items are back')
   // S6 came back from its "until changed" deferral.
   assert.match(spoken, /Back after a deferral: "Audit log retention"\./, 'names S6 as back after a deferral')
