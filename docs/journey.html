@@ -1084,6 +1084,18 @@
           <div class="chips" aria-label="Key tools used in this phase">
             <span class="chip">Write ×3</span><span class="chip">Bash ×20</span><span class="chip">create_spec</span><span class="chip">create_code_plan</span><span class="chip">record_design_note</span>
           </div>
+          <div class="metrics">
+            <div class="metric"><span class="m-v">60.75M</span><span class="m-l">tokens</span><span class="m-s">410.1K fresh · 238.4K out</span></div>
+            <div class="metric"><span class="m-v">105</span><span class="m-l">tool calls</span><span class="m-s">178 assistant turns</span></div>
+            <div class="metric"><span class="m-v">1 PR</span><span class="m-l">merged</span><span class="m-s">PR #32 queue walkthrough</span></div>
+            <div class="metric"><span class="m-v">v1.3.0</span><span class="m-l">release shipped</span><span class="m-s">237 JS tests · sitting eval 2/2</span></div>
+          </div>
+          <div class="links">
+            <a href="https://github.com/SylonZero/calvin/pull/32" target="_blank" rel="noopener">PR #32</a>
+            <a href="https://github.com/SylonZero/calvin/commit/76bdeaa" target="_blank" rel="noopener">merge 76bdeaa</a>
+            <a href="https://github.com/SylonZero/calvin/commit/1274921" target="_blank" rel="noopener">feature 1274921</a>
+            <span style="color:var(--muted)">release v1.3.0 · spec 95a4cb06 · plan e378bafa · work item 955b4a6b</span>
+          </div>
         </article>
       </li>
 
@@ -1092,8 +1104,8 @@
         <div class="marker" aria-hidden="true">18</div>
         <article class="card">
           <div class="phase-head">
-            <h3>Prompt caching and Claude provider fixes (v1.3.1–v1.4.1)</h3>
-            <span class="when"><strong>00:00–00:35 UTC (20 Dec)</strong> · 35 min</span>
+            <h3>Prompt caching, Claude provider fixes and append-only history (v1.3.1–v1.4.3)</h3>
+            <span class="when"><strong>23:58 UTC (19 Dec) – 00:59 UTC (20 Dec)</strong> · 61 min</span>
           </div>
           <p class="summary">A live sitting cost ~$0.19 because every request re-sent the same system prompt and ~30 tool schemas at full price. Turning on Anthropic prompt caching and fixing three Claude provider problems cut the cost of a sitting by about 10× and the number of model rounds from 16–18 to 11.</p>
           <ul class="bullets">
@@ -1106,7 +1118,22 @@
             <li><strong>Verification &amp; releases:</strong> 250 JS tests across 6 projects, boundary lint clean (50 files, 118 imports), sitting eval 2/2 fixtures and 2/2 live, model-led eval 5/5 live and 5/5 fixtures; PRs #33–#37 merged; v1.3.1, v1.4.0, v1.4.1, v1.4.2 and v1.4.3 shipped.</li>
           </ul>
           <div class="chips" aria-label="Key tools used in this phase">
-            <span class="chip">Bash ×30</span><span class="chip">Write ×4</span><span class="chip">create_release ×3</span><span class="chip">record_design_note ×8</span><span class="chip">pnpm eval:sitting --live ×5</span>
+            <span class="chip">Bash ×114</span><span class="chip">Write ×4</span><span class="chip">set_release_asset ×12</span><span class="chip">record_design_note ×10</span><span class="chip">create_work_item ×8</span>
+          </div>
+          <div class="metrics">
+            <div class="metric"><span class="m-v">149.83M</span><span class="m-l">tokens</span><span class="m-s">443.9K fresh · 268.1K out</span></div>
+            <div class="metric"><span class="m-v">166</span><span class="m-l">tool calls</span><span class="m-s">274 assistant turns</span></div>
+            <div class="metric"><span class="m-v">5 PRs</span><span class="m-l">merged</span><span class="m-s">PRs #33–#37</span></div>
+            <div class="metric"><span class="m-v">v1.3.1 → v1.4.3</span><span class="m-l">releases shipped</span><span class="m-s">250 JS tests · sitting eval live 2/2 · model-led 5/5</span></div>
+          </div>
+          <div class="links">
+            <a href="https://github.com/SylonZero/calvin/pull/33" target="_blank" rel="noopener">PR #33 (v1.3.1)</a>
+            <a href="https://github.com/SylonZero/calvin/pull/34" target="_blank" rel="noopener">PR #34 (v1.4.0)</a>
+            <a href="https://github.com/SylonZero/calvin/pull/35" target="_blank" rel="noopener">PR #35 (v1.4.1)</a>
+            <a href="https://github.com/SylonZero/calvin/pull/36" target="_blank" rel="noopener">PR #36 (v1.4.2)</a>
+            <a href="https://github.com/SylonZero/calvin/pull/37" target="_blank" rel="noopener">PR #37 (v1.4.3)</a>
+            <a href="https://github.com/SylonZero/calvin/commit/bbffeeb" target="_blank" rel="noopener">merge bbffeeb</a>
+            <span style="color:var(--muted)">releases v1.3.1, v1.4.0, v1.4.1, v1.4.2, v1.4.3 · work items e1db5b56, fbb4fd9d, 90d3f8b8, 4f207b35, bce19c52</span>
           </div>
         </article>
       </li>
