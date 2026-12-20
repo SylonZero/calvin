@@ -287,6 +287,9 @@ export async function readSubject(ctx, { callTool }, { subject, item = {} }) {
     canDecide,
     canRatify,
     productName,
+    // True while a coding-agent session is still working on this subject: the
+    // review pass must not approve something that is still being built.
+    running: Boolean(item.running),
     why: item.why || [],
     section: item.section || null,
     rank: item.rank ?? null,
@@ -355,6 +358,10 @@ export function prepareDecision(ctx, { decision, note }) {
   }
   if (f.decisionRecorded) {
     return { speech: `A decision (${f.decisionRecorded.replace('_', ' ')}) was already recorded on "${f.title}" in this session. Say "what's waiting for review" to pick the next item.` }
+  }
+  // Story fix: never approve a subject while Claude Code is still working on it.
+  if (decision === 'approved' && f.running) {
+    return { speech: `Claude Code is still working on "${f.title}" — I can't record an approval for it until the session finishes.` }
   }
   if (decision !== 'commented' && !f.canDecide) {
     if (decision === 'approved' && f.subjectType === 'spec' && f.canRatify) {

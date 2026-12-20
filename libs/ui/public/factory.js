@@ -1,0 +1,1312 @@
+/* Calvin — the builder's software factory (v3 UI).
+ *
+ * The three-column desk + thread + side-panel shell, wired to the real server:
+ *   GET  /api/config, /api/desk, /api/memory, /api/history, /api/foreman/pending
+ *   POST /api/session, /api/turn (NDJSON stream), /api/foreman/claim, /api/memory
+ *   PATCH/DELETE /api/memory/:id, PUT /api/settings/foreman, /api/settings/inference
+ *   POST /api/settings/inference/models
+ *
+ * One conversation engine, three ways in: typed text, card/suggestion clicks
+ * and voice (VoiceClient). Nothing here is mock data: every panel renders what
+ * the server returned, and anything that writes goes through the server's
+ * read-back + explicit-yes gate.
+ */
+
+import { VoiceClient } from '/voice-client.js'
+import { createSettingsUi } from '/settings.js'
+
+const $ = (id) => document.getElementById(id)
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+
+const I = (p) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`
+const ICON = {
+  check: I('<path d="M20 6 9 17l-5-5"/>'),
+  arrow: I('<path d="M5 12h14M13 6l6 6-6 6"/>'),
+  alert: I('<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>'),
+  mic: I('<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/>'),
+  type: I('<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>'),
+  click: I('<path d="m9 9 5 12 1.8-5.2L21 14Z"/><path d="M7.2 2.2 8 5.1M5.1 8l-2.9-.8M14 4.1 12 6.2M6.2 12l-2.1 2"/>'),
+  search: I('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+  panel: I('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>'),
+  x: I('<path d="M18 6 6 18M6 6l12 12"/>'),
+  bell: I('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/>'),
+}
+const VIA = { typed: `${ICON.type} typed`, voice: `${ICON.mic} said`, click: `${ICON.click} clicked`, keyboard: `${ICON.type} keyboard` }
+
+const SECTION_ORDER = ['blocking', 'look_again', 'catch_up', 'requested']
+const LENS_LABELS = { architect: 'Architect', eng_manager: 'Engineering manager', code_owner: 'Code owner', developer: 'Developer', admin: 'Admin' }
+const lensLabel = (l) => LENS_LABELS[l] || String(l || '').replace(/_/g, ' ')
+const KIND_FALLBACK = { blocking: 'Needs your decision', look_again: 'Changed since you approved', catch_up: 'New since you last looked', requested: 'Asked by someone' }
+
+// ---------- state ----------
+const S = {
+  cfg: null,
+  settingsUi: null,
+  sessionId: null,
+  user: null,
+  state: null,
+  desk: null,
+  connDown: false,
+  memory: { facts: [], history: [], caps: null, error: null },
+  history: { q: '', matches: [], loading: false },
+  thread: [],
+  nextId: 1,
+  suggestions: [],
+  offers: [],
+  foreman: null,
+  pastOffers: [],
+  offersOpen: true,
+  panel: 'context',
+  drawer: false,
+  modelOpen: false,
+  models: [],
+  modelsFor: null,
+  speakOn: true,
+  cardsOn: true,
+  voice: 'idle',
+  vdetail: '',
+  voiceMode: false,
+  voiceConnected: false,
+  voiceClient: null,
+  busy: false,
+  speakingTurnId: null,
+  speakingWord: 0,
+  speakTimer: null,
+  micBusy: false,
+  setupNeeded: false,
+  memEditing: null,
+  memAdding: false,
+  openHist: {},
+  toastTimer: null,
+  histTimer: null,
+  lastPendingTurn: null,
+}
+
+function toast(message, ms = 4000) {
+  const el = $('toast')
+  if (!el) return
+  el.textContent = message
+  el.hidden = false
+  clearTimeout(S.toastTimer)
+  S.toastTimer = setTimeout(() => (el.hidden = true), ms)
+}
+
+async function api(path, body, method) {
+  const verb = method || (body === undefined ? 'GET' : 'POST')
+  const res = await fetch(path, {
+    method: verb,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error?.message || data.error || `HTTP ${res.status}`)
+  return data
+}
+
+// ---------- voice state ----------
+function setVoice(v, detail) {
+  S.voice = v
+  S.vdetail = detail || ''
+  renderVoiceState()
+}
+
+function settleVoice() {
+  if (S.state?.pendingConfirmation) return setVoice('waiting')
+  if (S.voiceConnected) return setVoice('listening')
+  if (S.voiceMode) return setVoice('idle')
+  setVoice('idle')
+}
+
+function bargeIn() {
+  if (S.speakTimer) clearInterval(S.speakTimer)
+  S.speakTimer = null
+  S.speakingTurnId = null
+  S.speakingWord = 1e9
+  S.voiceClient?.stopPlayback()
+  renderThread()
+  settleVoice()
+}
+
+// ---------- thread turns ----------
+function pushTurn(turn) {
+  turn.id = S.nextId++
+  S.thread.push(turn)
+  return turn
+}
+
+function speakTurn(turn) {
+  const words = String(turn.say || '').split(/\s+/).filter(Boolean)
+  S.speakingTurnId = turn.id
+  S.speakingWord = 0
+  if (S.speakTimer) clearInterval(S.speakTimer)
+  S.speakTimer = null
+  if (!S.speakOn || reduceMotion || !words.length) {
+    S.speakingWord = words.length
+    S.speakingTurnId = null
+    settleVoice()
+    renderThread()
+    return
+  }
+  setVoice('speaking')
+  renderThread()
+  S.speakTimer = setInterval(() => {
+    if (S.speakingTurnId !== turn.id) return
+    S.speakingWord++
+    const sp = document.querySelector(`#say-${turn.id} .w:nth-child(${S.speakingWord})`)
+    if (sp) sp.classList.add('on')
+    if (S.speakingWord >= words.length) {
+      clearInterval(S.speakTimer)
+      S.speakTimer = null
+      S.speakingTurnId = null
+      settleVoice()
+    }
+  }, 70)
+}
+
+function markPendingTurn(result, spoken) {
+  const prev = S.lastPendingTurn
+  if (!prev) return
+  const intent = result.intent
+  if (intent === 'confirm') {
+    prev.gateStatus = /^(Cancelled|There is nothing|That confirmation expired|Nothing)/i.test(String(spoken || '')) ? 'declined' : 'done'
+    S.lastPendingTurn = null
+  } else if (intent === 'cancel') {
+    prev.gateStatus = 'declined'
+    S.lastPendingTurn = null
+  } else if (!result.state?.pendingConfirmation) {
+    prev.gateStatus = 'closed'
+    S.lastPendingTurn = null
+  }
+}
+
+function applyResult(result) {
+  if (!result) return
+  const spoken = result.spoken ?? result.speech ?? result.reply ?? ''
+  if (result.state) S.state = result.state
+  markPendingTurn(result, spoken)
+  S.suggestions = Array.isArray(result.suggestions) ? result.suggestions : []
+  S.offers = Array.isArray(result.offers) ? result.offers : []
+  // A turn answered or cleared a proactive offer.
+  if (S.state?.foremanOffer == null) S.foreman = null
+  const inf = result.inference || null
+  const turn = pushTurn({
+    t: 'calvin',
+    say: spoken,
+    model: inf?.model || null,
+    tier: inf?.tier || null,
+    used: Boolean(inf?.used || inf?.route || inf?.respond),
+    card: result.card || null,
+    pending: Boolean(result.pending),
+    gateStatus: result.pending ? 'pending' : null,
+    intent: result.intent || null,
+    toolCalls: Array.isArray(result.toolCalls) ? result.toolCalls : [],
+    spoken: 0,
+  })
+  if (result.pending) {
+    S.lastPendingTurn = turn
+    setVoice('waiting')
+    renderAll()
+    return
+  }
+  S.lastPendingTurn = null
+  $('caption').textContent = `Calvin: ${spoken}`
+  speakTurn(turn)
+}
+
+// ---------- session ----------
+async function refreshDesk() {
+  if (!S.sessionId) return
+  try {
+    S.desk = await api(`/api/desk?sessionId=${encodeURIComponent(S.sessionId)}`)
+    S.connDown = false
+    if (S.desk?.foreman && S.cfg) S.cfg.foreman = S.desk.foreman
+  } catch {
+    /* keep the last desk snapshot */
+  }
+}
+
+async function refreshMemory() {
+  try {
+    const res = await api('/api/memory')
+    S.memory = { facts: Array.isArray(res.facts) ? res.facts : [], history: Array.isArray(res.history) ? res.history : [], caps: res.caps || null, error: null }
+  } catch (err) {
+    S.memory = { facts: [], history: [], caps: null, error: err.message }
+  }
+}
+
+async function startSession() {
+  const cfg = S.cfg
+  if (!cfg) return
+  if (cfg.needsSetup || !cfg.users?.length) {
+    S.setupNeeded = true
+    if (!S.thread.some((t) => t.t === 'setup')) S.thread.push({ t: 'setup', id: S.nextId++ })
+    renderAll()
+    return
+  }
+  const userId = cfg.demoMode ? cfg.users[0].id || 'api-key' : cfg.users[0].id || 'api-key'
+  try {
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || null
+    const res = await api('/api/session', { userId, timeZone })
+    S.sessionId = res.sessionId
+    S.user = res.user
+    S.state = res.state
+    S.setupNeeded = false
+    S.thread = S.thread.filter((t) => t.t !== 'setup' && t.t !== 'error')
+    pushTurn({ t: 'calvin', say: res.greeting || `Session started as ${res.user?.name || 'you'}.`, model: null, card: null, spoken: 0 })
+    await refreshDesk()
+    await refreshMemory()
+    renderAll()
+    S.speakOn ? speakTurn(S.thread[S.thread.length - 1]) : settleVoice()
+  } catch (err) {
+    S.connDown = true
+    S.thread.push({ t: 'error', id: S.nextId++, title: 'Couldn’t connect to CodePlans', body: `${err.message}. Check your CodePlans account in Settings, then try again.` })
+    if (!S.thread.some((t) => t.t === 'setup')) S.thread.push({ t: 'setup', id: S.nextId++ })
+    renderAll()
+  }
+}
+
+async function sendTurn(text, { modality = 'text', via = 'typed' } = {}) {
+  const utterance = String(text ?? '').trim()
+  if (!utterance) return
+  if (!S.sessionId) {
+    toast('Start a session first — open Settings to connect CodePlans')
+    return
+  }
+  if (S.busy) return
+  if (S.speakingTurnId) bargeIn()
+  S.busy = true
+  pushTurn({ t: 'user', text: utterance, via })
+  setVoice('thinking', '')
+  const thinking = { t: 'thinking', id: S.nextId++, ack: 'One moment.' }
+  S.thread.push(thinking)
+  renderThread()
+  renderSugg()
+  try {
+    const res = await fetch('/api/turn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: S.sessionId, modality, text: utterance, stream: true }),
+    })
+    let result = null
+    if (res.ok && res.body) {
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() || ''
+        for (const line of lines) {
+          if (!line.trim()) continue
+          let msg
+          try {
+            msg = JSON.parse(line)
+          } catch {
+            continue
+          }
+          if (msg.type === 'ack' && msg.text) {
+            thinking.ack = msg.text
+            setVoice('thinking', msg.text)
+            renderThread()
+          } else if (msg.type === 'result') {
+            result = msg.result
+          } else if (msg.type === 'error') {
+            throw new Error(msg.error || 'Turn failed')
+          }
+        }
+      }
+    }
+    if (!result) {
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      result = data
+    }
+    const idx = S.thread.indexOf(thinking)
+    if (idx >= 0) S.thread.splice(idx, 1)
+    applyResult(result)
+  } catch (err) {
+    const idx = S.thread.indexOf(thinking)
+    if (idx >= 0) S.thread.splice(idx, 1)
+    pushTurn({ t: 'error', title: 'Something went wrong', body: err.message })
+    setVoice('idle')
+  } finally {
+    S.busy = false
+    await refreshDesk()
+    renderAll()
+    if (!S.speakingTurnId && S.voice !== 'speaking') settleVoice()
+    pollForeman()
+  }
+}
+
+// ---------- proactive foreman ----------
+async function pollForeman() {
+  if (!S.sessionId || S.busy || S.foreman) return
+  if (S.state?.pendingConfirmation || S.state?.foremanOffer) return
+  if (!S.offersOpen) return
+  try {
+    const pending = await api(`/api/foreman/pending?sessionId=${encodeURIComponent(S.sessionId)}`)
+    if (!pending?.pending || S.busy || S.foreman || S.state?.pendingConfirmation || S.state?.foremanOffer) return
+    const claimed = await api('/api/foreman/claim', { sessionId: S.sessionId })
+    if (claimed?.offer) {
+      S.foreman = claimed
+      if (claimed.offer.speak && S.speakOn) speakGreeting(claimed.offer.speak)
+      renderAll()
+    }
+  } catch {
+    /* the foreman poll is best effort */
+  }
+}
+
+function answerForeman(kind) {
+  const offer = S.foreman?.offer
+  if (offer) {
+    S.pastOffers.unshift({
+      title: offer.title || 'Offer',
+      outcome: kind === 'yes' ? 'Accepted' : kind === 'no' ? 'Declined' : 'Snoozed for an hour',
+      when: clock(),
+    })
+  }
+  S.foreman = null
+  renderAll()
+  const text = kind === 'yes' ? 'Yes' : kind === 'no' ? 'No' : 'Snooze it for an hour'
+  sendTurn(text, { modality: 'card', via: 'click' })
+}
+
+/** Speak a short line through the speech service's preview TTS; best effort. */
+async function speakGreeting(text) {
+  if (!text || !S.speakOn) return
+  try {
+    const res = await fetch('/api/settings/voice/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) })
+    if (!res.ok) return
+    const url = URL.createObjectURL(await res.blob())
+    try {
+      await new Promise((resolve) => {
+        const audio = new Audio(url)
+        audio.onended = resolve
+        audio.onerror = resolve
+        audio.play().catch(resolve)
+        setTimeout(resolve, 15000)
+      })
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  } catch {
+    /* speech service unavailable — text only */
+  }
+}
+
+// ---------- voice client ----------
+function handleVoiceEvent(msg) {
+  switch (msg.type) {
+    case 'ready':
+      S.voiceConnected = true
+      setVoice('listening')
+      break
+    case 'transcript':
+      if (msg.text && msg.final) {
+        pushTurn({ t: 'user', text: msg.text, via: 'voice' })
+        setVoice('thinking', '')
+        renderThread()
+      } else if (msg.text) {
+        setVoice('listening', msg.text)
+      }
+      break
+    case 'assistant': {
+      const result = msg.result || msg
+      applyResult(result)
+      refreshDesk().then(() => renderAll())
+      break
+    }
+    case 'speaking':
+      if (S.voiceConnected) setVoice(msg.active ? 'speaking' : 'listening')
+      break
+    case 'interrupt':
+      S.voiceClient?.stopPlayback()
+      bargeIn()
+      break
+    case 'tts_error':
+    case 'error':
+      toast(msg.message || 'Voice error')
+      break
+    case 'voice_disconnected':
+      S.voiceConnected = false
+      setVoice('idle')
+      break
+    default:
+      break
+  }
+}
+
+async function startVoice() {
+  if (!S.sessionId) return toast('Start a session first')
+  if (S.voiceConnected || S.voiceClient?.isConnected) return
+  if (!navigator.mediaDevices?.getUserMedia) return toast('This browser does not expose microphone capture (needs https or localhost)')
+  setVoice('thinking', 'Connecting voice…')
+  try {
+    S.voiceClient = new VoiceClient({ onEvent: handleVoiceEvent })
+    S.voiceClient.muted = !S.speakOn
+    await S.voiceClient.connect(S.sessionId, { voiceUrl: S.cfg?.voiceUrl || null })
+    S.voiceConnected = true
+    S.voiceMode = true
+    setVoice('listening')
+  } catch (err) {
+    S.voiceConnected = false
+    S.voiceClient = null
+    setVoice('idle')
+    toast(err.message || 'Could not start voice', 6000)
+  }
+}
+
+function stopVoice() {
+  S.voiceClient?.disconnect()
+  S.voiceClient = null
+  S.voiceConnected = false
+  setVoice('idle')
+}
+
+function micToggle() {
+  if (S.voiceConnected || S.voiceClient?.isConnected) stopVoice()
+  else startVoice()
+}
+
+// ---------- render: helpers ----------
+const clock = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase()
+const connections = () => {
+  const c = S.desk?.connections || { codeplans: S.cfg?.needsSetup ? 'missing' : 'ok', agent: false, voice: false }
+  return { ...c, codeplans: S.connDown ? 'down' : c.codeplans }
+}
+const queueRows = () => S.desk?.queue?.rows || []
+const queueSections = () => {
+  if (S.desk?.queue?.sections?.length) return S.desk.queue.sections
+  const counts = {}
+  for (const r of queueRows()) counts[r.section] = (counts[r.section] || 0) + 1
+  return Object.entries(counts).map(([section, count]) => ({ section, label: KIND_FALLBACK[section] || section, count }))
+}
+const focusRow = () => {
+  const f = S.state?.focus
+  if (!f) return null
+  return queueRows().find((r) => r.title === f.title) || null
+}
+const focusRunning = () => Boolean(S.state?.focus?.running || focusRow()?.running)
+const walkActive = () => Boolean(S.state?.ritual && S.state.ritual.id === 'queue-walkthrough' && !S.state.ritual.completed)
+const lastCalvinTurn = () => [...S.thread].reverse().find((t) => t.t === 'calvin') || null
+
+function formatDay(iso) {
+  if (!iso) return 'earlier'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return 'earlier'
+  const now = new Date()
+  if (d.toDateString() === now.toDateString()) return 'Today'
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+/** Provenance text: "from …" is always lowercase, e.g. "from a conversation about cost". */
+function memorySource(fact) {
+  const ref = String(fact?.sourceRef || '').trim()
+  const kindLabel = { turn: 'a conversation', ritual: 'a ritual run', decision: 'a decision' }[fact?.sourceKind] || 'a conversation'
+  const looksLikeId = /^[0-9a-f]{8,}(?:-[0-9a-f-]+)?$/i.test(ref) || /^[a-z0-9]{16,}$/i.test(ref)
+  if (ref && ref !== 'settings' && !looksLikeId && ref.length <= 60) return ref
+  return kindLabel
+}
+function memoryProvenance(fact) {
+  return `Learned ${formatDay(fact.validFrom)} · from ${memorySource(fact)}`
+}
+
+function modelDisplay() {
+  const inf = S.cfg?.inference
+  if (!inf) return { name: 'Model', where: '', tier: '' }
+  const short = String(inf.model || '').split('/').pop() || 'model'
+  const where = inf.locality === 'cloud' ? inf.label || 'Cloud' : 'on this Mac'
+  const tier = inf.tier === 'model-led' ? 'model-led' : inf.enabled ? 'routed' : 'off'
+  return { name: inf.enabled ? short : `${short} (off)`, where, tier, inf }
+}
+
+// ---------- render: top bar ----------
+function renderTop() {
+  const el = $('top')
+  if (!el) return
+  const c = connections()
+  const m = modelDisplay()
+  const nOff = (S.foreman ? 1 : 0) + (S.state?.pendingConfirmation ? 1 : 0)
+  const project = S.desk?.projects?.active?.name || null
+  const product = S.state?.product?.name || null
+  const focus = S.state?.focus?.title || null
+  const inf = S.cfg?.inference || null
+  const turns = S.thread.filter((t) => t.t === 'calvin').length
+  const lastTurn = lastCalvinTurn()
+  const openModels = S.modelOpen
+  const models = S.models.length ? S.models : inf?.model ? [inf.model] : []
+  const autoDesc = inf?.enabled
+    ? `Quick questions run on ${inf.locality === 'local' ? `${m.name} on this Mac` : 'the configured model'}. Planning, reviews and memory run on ${m.name} through ${inf.label || 'the configured provider'}${inf.locality === 'cloud' ? ' (open model, leaves this Mac)' : ''}.`
+    : 'Inference is off — replies use the deterministic router and templates. Open Settings to turn on a model.'
+  el.innerHTML = `
+    <div class="brand"><span class="bdot ${S.voice === 'waiting' ? 'ask' : S.voice !== 'idle' ? 'live' : ''}" aria-hidden="true"></span>Calvin</div>
+    <nav class="crumbs" aria-label="Where you are">
+      <button data-act="panel" data-v="context" aria-label="Switch project">${esc(project || 'No project open')}</button>
+      ${product ? `<span class="prod">/</span><button class="prod" data-act="panel" data-v="context">${esc(product)}</button>` : ''}
+      ${focus ? `<span>/</span><b>${esc(focus)}</b>` : ''}
+    </nav>
+    <div class="spacer"></div>
+    <button class="tbtn conn" data-act="panel" data-v="context" aria-label="Connections: CodePlans ${esc(c.codeplans)}, Claude Code ${c.agent ? 'ready' : 'not found'}, voice ${c.voice ? 'ready' : 'not running'}">
+      <span class="dot ${c.codeplans === 'down' ? 'down' : c.codeplans === 'missing' ? 'missing' : ''}"></span>
+      <span class="lbl">${c.codeplans === 'down' ? 'CodePlans down' : c.codeplans === 'missing' ? 'CodePlans not connected' : 'CodePlans'}</span>
+      <span class="dot ${c.agent ? '' : 'missing'}"></span><span class="lbl">Claude Code</span>
+    </button>
+    <div class="mwrap">
+      <button class="tbtn model" data-act="model" aria-expanded="${openModels}" aria-haspopup="dialog" aria-label="Model answering: ${esc(m.name)}">
+        <span>Auto · ${esc(m.name)}</span><span class="tier">${esc(m.where)}</span>
+      </button>
+      ${openModels ? `<div class="pop" role="dialog" aria-label="Who answers">
+        <span class="eyebrow">Who answers</span>
+        <button class="opt" role="radio" aria-checked="true" data-act="autoModel"><span class="radio"></span><span><b>Auto (recommended)</b><span class="d">${esc(autoDesc)}</span></span></button>
+        ${models.map((id) => {
+          const name = String(id).split('/').pop()
+          const checked = id === inf?.model
+          const desc = `${inf?.label || 'Model'} · ${inf?.locality === 'cloud' ? 'cloud (leaves this Mac)' : 'on this Mac'} · ${inf?.tier === 'model-led' ? 'model-led' : 'routed'}`
+          return `<button class="opt" role="radio" aria-checked="${checked}" data-act="pickModel" data-v="${esc(id)}"><span class="radio"></span><span><b>${esc(name)}</b><span class="d">${esc(desc)}</span></span></button>`
+        }).join('')}
+        <div class="usage">This session: ${turns} repl${turns === 1 ? 'y' : 'ies'}${lastTurn?.model ? ` · last reply by ${esc(lastTurn.model)}` : ''}. ${inf?.enabled ? 'Pick a model to change who answers.' : 'Open Settings to configure a model.'}</div>
+      </div>` : ''}
+    </div>
+    <button class="tbtn" data-act="panel" data-v="offers" aria-label="Offers, ${nOff} open">${ICON.bell}<span class="lbl">Offers</span>${nOff ? `<span class="count">${nOff}</span>` : ''}</button>
+    <button class="tbtn" data-act="panel" data-v="history" aria-label="Search the past">${ICON.search}<kbd style="margin:0">⌘K</kbd></button>
+    <button class="tbtn" data-act="settings" aria-label="Settings">Settings</button>
+    <button class="tbtn only-narrow" data-act="panel" data-v="${S.panel}" aria-label="Open side panel">${ICON.panel}</button>`
+}
+
+// ---------- render: desk ----------
+function renderDesk() {
+  const el = $('desk')
+  if (!el) return
+  if (S.setupNeeded || !S.sessionId) {
+    el.innerHTML = `
+      <div class="dsec"><div class="dsec-h"><span class="eyebrow">Waiting on you</span></div><p class="empty">Nothing yet. Once CodePlans is connected, anything that needs your decision shows up here.</p></div>
+      <div class="dsec"><div class="dsec-h"><span class="eyebrow">Running</span></div><p class="empty">No coding sessions. When Calvin hands work to Claude Code, you can follow it here.</p></div>
+      <div class="dsec"><div class="dsec-h"><span class="eyebrow">To review</span></div><p class="empty">Nothing yet.</p></div>
+      <div class="dsec"><div class="dsec-h"><span class="eyebrow">Recorded today</span></div><p class="empty">Nothing recorded.</p></div>
+      <div class="dfoot"><span>Offers ${S.offersOpen ? 'on' : 'off'}</span><button class="switch" role="switch" aria-checked="${S.offersOpen}" aria-label="Proactive offers" data-act="toggleOffers"></button></div>`
+    return
+  }
+  const c = connections()
+  const w = []
+  const pend = S.state?.pendingConfirmation
+  if (pend) w.push(`<button class="ditem ask" data-act="focusGate"><span class="k">Needs your yes</span><span class="t">${esc(pend.title || 'Confirm')}</span><span class="s">${esc(String(pend.decision || '').replace(/_/g, ' '))}</span></button>`)
+  if (S.foreman?.offer) w.push(`<button class="ditem ask" data-act="panel" data-v="offers"><span class="k">Offer</span><span class="t">${esc(S.foreman.offer.title || 'Calvin')}</span><span class="s">${esc(S.foreman.offer.question || '')}</span></button>`)
+  for (const row of queueRows().filter((r) => r.section === 'blocking')) {
+    w.push(`<button class="ditem ask" data-act="sugg" data-v="Start a review pass"><span class="k">Needs your decision</span><span class="t">${esc(row.title)}</span><span class="s">${esc(row.why?.[0] || row.headline || row.verb || '')}</span></button>`)
+  }
+  const sessions = S.desk?.sessions || []
+  const runningCount = sessions.filter((s) => s.status === 'running').length
+  const sections = queueSections()
+  const openCount = sections.reduce((n, s) => n + (Number(s.count) || 0), 0)
+  const records = S.desk?.records || []
+  const activeWalk = walkActive()
+  el.innerHTML = `
+    ${c.codeplans === 'down' ? '<div class="dsec"><p class="empty" style="color:var(--err)">Couldn’t refresh the review list · CodePlans is not answering</p></div>' : ''}
+    <div class="dsec"><div class="dsec-h"><span class="eyebrow">Waiting on you</span><span class="n ${w.length ? 'ask' : ''}">${w.length}</span></div>${w.join('') || '<p class="empty">Nothing needs you right now.</p>'}</div>
+    <div class="dsec"><div class="dsec-h"><span class="eyebrow">Running</span><span class="n">${runningCount}</span></div>
+      ${sessions.length ? sessions.map((s) => {
+        const label = s.status === 'running' ? 'Claude Code · running' : s.status === 'finished' ? 'Claude Code · finished, needs a look' : s.status === 'error' ? 'Claude Code · error' : 'Claude Code · idle'
+        const click = s.status === 'finished' ? 'Start the review-what-the-harness-did ritual' : "What's Claude Code doing?"
+        const pct = s.total > 0 ? Math.min(100, Math.round((s.done / s.total) * 100)) : 0
+        return `<button class="ditem" data-act="sugg" data-v="${esc(click)}"><span class="k">${label}</span><span class="t">${esc(s.title)}</span><span class="s">${s.total > 0 ? `${s.done} of ${s.total} tasks` : esc(s.lastMessage || 'No tasks reported yet')}</span>${s.total > 0 ? `<span class="bar" aria-hidden="true"><i style="width:${pct}%"></i></span>` : ''}</button>`
+      }).join('') : '<p class="empty">Nothing running.</p>'}</div>
+    <div class="dsec"><div class="dsec-h"><span class="eyebrow">To review</span><span class="n">${openCount}</span></div>
+      ${SECTION_ORDER.map((sec) => {
+        const s = sections.find((x) => x.section === sec)
+        if (!s) return ''
+        return `<div class="qrow ${sec === 'blocking' ? 'blk' : ''}"><span>${esc(s.label || KIND_FALLBACK[sec] || sec)}</span><b>${Number(s.count) || 0}</b></div>`
+      }).join('')}
+      ${openCount && !activeWalk ? '<button class="btn full" data-act="sugg" data-v="Start a review pass" style="margin-top:4px">Start a pass</button>' : ''}
+      ${activeWalk ? '<p class="empty">Pass in progress</p>' : ''}${!openCount ? '<p class="empty">All clear.</p>' : ''}</div>
+    <div class="dsec"><div class="dsec-h"><span class="eyebrow">Recorded today</span><span class="n">${records.length}</span></div>
+      ${records.length ? records.map((r) => `<div class="rec">${ICON.check}<span><span class="rk">${esc(r.kind)} · </span>${esc(r.title)}</span></div>`).join('') : '<p class="empty">Nothing recorded yet today.</p>'}</div>
+    <div class="dfoot"><span>Offers ${S.offersOpen ? 'on' : 'off'}</span><button class="switch" role="switch" aria-checked="${S.offersOpen}" aria-label="Proactive offers" data-act="toggleOffers"></button></div>`
+}
+
+// ---------- render: stage ----------
+function renderStage() {
+  const el = $('stage')
+  if (!el) return
+  let h = ''
+  const c = connections()
+  if (c.codeplans === 'down') {
+    h += `<div class="banner err" role="alert">${ICON.alert}<div><b>CodePlans isn’t answering.</b><span class="muted">Calvin can still talk, but can’t see what’s waiting for you or save anything until it’s back.</span></div><button class="btn" data-act="refresh">Try again</button><button class="btn ghost" data-act="panel" data-v="context">Check connections</button></div>`
+  }
+  const offer = S.foreman?.offer
+  if (offer) {
+    h += `<div class="banner offer" role="status"><span class="badge ask">Offer</span><div><b>${esc(offer.title || 'Calvin')}</b><span class="muted">${esc(offer.body || offer.question || '')}</span></div><button class="btn yes" data-act="foreman" data-v="yes">Yes</button><button class="btn ghost" data-act="foreman" data-v="no">Not now</button><button class="btn ghost" data-act="foreman" data-v="snooze">Snooze 1h</button></div>`
+  }
+  const ritual = S.state?.ritual
+  if (walkActive() && S.state.walkthrough) {
+    const w = S.state.walkthrough
+    const total = Number(w.total) || 0
+    const done = Number(w.outcomes) || 0
+    const cursor = Number(w.cursor) || 0
+    const segs = Array.from({ length: total }, (_, i) => {
+      const cls = i < done ? 'out' : i === cursor && w.phase === 'item' ? 'now' : ''
+      return `<li class="${cls}"><span class="seg"></span></li>`
+    }).join('')
+    if (w.phase === 'item' && S.state.focus) {
+      const f = S.state.focus
+      const row = focusRow()
+      const running = focusRunning()
+      const card = lastCalvinTurn()?.card
+      const changed = card?.type === 'queue' && card.title === f.title ? card.rows || [] : []
+      const why = row?.why?.length ? row.why : row?.headline ? [row.headline] : []
+      const gate = S.state.pendingConfirmation
+      h += `<div class="walk" aria-label="Review walkthrough">
+        <div class="walk-h"><span class="eyebrow">Review pass</span><b>Item ${Math.min(cursor + 1, Math.max(total, 1))} of ${total || 1}</b></div>
+        <ol class="segs" aria-label="Review progress">${segs}</ol>
+        <div class="item">
+          <div class="item-h"><span class="sec ${row?.section === 'blocking' ? 'blocking' : ''}">${esc(row?.sectionLabel || KIND_FALLBACK[row?.section] || 'To review')}</span><h2>${esc(f.title)}</h2><span class="muted">${esc(f.subjectType === 'code_plan' ? 'Code plan' : 'Spec')} · v${esc(f.version ?? '—')}${running ? ' · Claude Code is working on it' : ''}</span></div>
+          <div class="item-cols">
+            <div><span class="eyebrow">Why it matters</span><ul>${(why.length ? why : ['Waiting for your review']).map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>
+            <div><span class="eyebrow">What changed</span><ul>${(changed.length ? changed : [{ title: row?.headline || f.title }]).slice(0, 6).map((x) => `<li>${esc(x.title || x.why || '')}</li>`).join('')}</ul></div>
+          </div>
+          ${running ? '<p class="note">Claude Code is still working on this — finish or stop it first.</p>' : ''}
+          ${gate ? `<div class="igate" role="group" aria-label="Draft, not saved anywhere yet"><span class="badge ask">Draft</span><p><span class="muted">Not saved anywhere yet:</span><br>${esc(gate.title || '')} · ${esc(String(gate.decision || '').replace(/_/g, ' '))}</p><button class="btn yes" data-act="sugg" data-v="Yes">Yes, record it<kbd>Y</kbd></button><button class="btn ghost" data-act="sugg" data-v="Cancel">Cancel<kbd>N</kbd></button></div>`
+            : `<div class="decide" role="group" aria-label="Decide"><button class="btn solid" data-act="review" data-v="approve" ${running ? 'disabled' : ''}>Approve<kbd>A</kbd></button><button class="btn" data-act="review" data-v="changes">Request changes<kbd>R</kbd></button><button class="btn" data-act="review" data-v="comment">Comment<kbd>C</kbd></button><button class="btn" data-act="review" data-v="defer">Tomorrow<kbd>D</kbd></button><button class="btn ghost" data-act="review" data-v="skip">Skip<kbd>S</kbd></button></div>`}
+        </div>
+      </div>`
+    } else if (w.phase === 'brief' || w.phase === 'between') {
+      h += `<div class="walk" aria-label="Review walkthrough">
+        <div class="walk-h"><span class="eyebrow">Review pass</span><b>${w.phase === 'brief' ? 'Getting started' : `${done} of ${total} handled`}</b></div>
+        <ol class="segs" aria-label="Review progress">${segs}</ol>
+      </div>`
+    }
+  } else if (ritual && !ritual.completed) {
+    const steps = ritual.steps || []
+    const next = steps[ritual.stepIndex + 1]?.title || null
+    h += `<div class="loop" aria-label="Ritual progress">
+      <div class="loop-h"><span class="eyebrow">${esc(ritual.role || 'Ritual')}</span><b>${esc(ritual.title)}</b>${next ? `<span class="next">Next: ${esc(next)}</span>` : ''}</div>
+      <ol class="stages">${steps.map((s, i) => `<li class="${s.status === 'done' ? 'done' : s.status === 'now' ? 'now' : ''}"><span class="seg"></span><span class="l">${s.status === 'done' ? ICON.check : ''}${esc(s.title)}</span></li>`).join('')}</ol>
+    </div>`
+  } else if (ritual?.completed) {
+    h += `<div class="loop" aria-label="Ritual complete">
+      <div class="loop-h"><span class="eyebrow">${esc(ritual.role || 'Ritual')}</span><b>${esc(ritual.title)}</b><span class="next">Complete</span></div>
+    </div>`
+  }
+  el.innerHTML = h
+}
+
+// ---------- render: cards ----------
+function cardHTML(card, turn = null) {
+  if (!card || !S.cardsOn) return ''
+  const kind = `<div class="card-h"><span class="eyebrow">${esc(card.kindLabel || '')}</span>${card.meta ? `<span class="eyebrow">${esc(card.meta)}</span>` : ''}</div>`
+  let html = ''
+  switch (card.type) {
+    case 'queue': {
+      const rows = Array.isArray(card.rows) ? card.rows : []
+      html = `${kind}<h3>${esc(card.title || '')}</h3>
+        <ul class="rows">${rows.map((r) => `<li><button class="rowbtn" data-act="sugg" data-v="Tell me about ${esc(r.title || '')}"><span class="tag ${String(r.section || '').toLowerCase() === 'blocking' ? 'ask' : ''}">${esc(r.sectionLabel || r.section || '')}</span><span class="rt">${esc(r.title || '')}${r.why ? `<br><span class="muted">${esc(r.why)}</span>` : ''}</span></button></li>`).join('')}</ul>`
+      break
+    }
+    case 'spec':
+    case 'reply':
+      html = `${kind}<h3>${esc(card.title || '')}</h3>${card.meta ? `<div class="meta">${esc(card.meta)}</div>` : ''}<div class="prose">${esc(card.body || '')}</div>`
+      break
+    case 'section': {
+      const sentences = String(card.text || '').replace(/^#{1,6}\s+.*$/gm, '').replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/).filter(Boolean)
+      html = `${kind}<h3>${esc(card.title || '')}</h3><div class="meta">${esc(card.meta || '')}</div>
+        <div class="prose">${sentences.map((s) => esc(s)).join(' ')}</div>
+        ${(card.outline || []).length ? `<ul class="outline">${card.outline.map((s, i) => `<li class="${s.current ? 'cur' : ''}"><span>${i + 1}. ${esc(s.heading)}</span><span class="d">${s.comments ? `${s.comments} open` : s.current ? 'reading' : ''}</span></li>`).join('')}</ul>` : ''}`
+      break
+    }
+    case 'diff': {
+      const cls = { added: 'add', changed: 'chg', removed: 'rem' }
+      html = `${kind}<h3>${esc(card.title || '')}</h3><div class="meta">${esc(card.meta || '')}</div>
+        <ul class="outline">${(card.sections || []).map((s) => `<li><span>${esc(s.heading)}</span><span class="d ${cls[s.change] || ''}">${esc(s.change)}${s.linesAdded || s.linesRemoved ? ` +${s.linesAdded || 0} −${s.linesRemoved || 0}` : ''}</span></li>`).join('')}</ul>`
+      break
+    }
+    case 'ritual': {
+      const choices = card.choices || []
+      html = `${kind}<h3>${esc(card.title || '')}</h3>
+        ${choices.length ? `<div class="choices">${choices.map((c) => `<button data-act="sugg" data-v="${esc(c.utterance || c.label)}">${esc(c.label || c.utterance)}</button>`).join('')}</div>` : ''}
+        <ul class="outline">${(card.steps || []).map((s, i) => `<li class="${s.status === 'now' ? 'cur' : ''}"><span>${i + 1}. ${esc(s.title)}</span><span class="d${s.status === 'done' ? ' add' : s.status === 'now' ? ' chg' : ''}">${s.status === 'done' ? 'done' : s.status === 'now' ? 'now' : ''}</span></li>`).join('')}</ul>`
+      break
+    }
+    case 'foreman':
+      html = `${kind}<h3>${esc(card.title || 'Calvin')}</h3>${card.body ? `<div class="prose">${esc(card.body)}</div>` : ''}${card.question ? `<div class="meta">${esc(card.question)}</div>` : ''}
+        <div class="gate-actions"><button class="btn yes" data-act="sugg" data-v="Yes">Yes</button><button class="btn" data-act="sugg" data-v="No">No</button><button class="btn ghost" data-act="sugg" data-v="Snooze it for an hour">Snooze 1h</button></div>`
+      break
+    case 'confirm': {
+      const decisionLabel = String(card.decision || '').replace(/_/g, ' ')
+      const pending = turn ? turn.gateStatus === 'pending' : Boolean(S.state?.pendingConfirmation)
+      html = `<section class="gate ${pending ? 'pending' : 'done'}" role="group" aria-label="${pending ? 'Draft, not saved anywhere yet' : 'Closed'}: ${esc(card.title || '')}">
+        <div class="gate-h"><span class="badge ${pending ? 'ask' : ''}">${pending ? 'Draft' : 'Closed'}</span><span class="muted">${esc(card.title || '')}${pending ? ' · not saved anywhere yet' : ''}</span><span class="target">${ICON.arrow}CodePlans</span></div>
+        <h3>${esc(card.title || '')}</h3>
+        ${card.meta ? `<div class="meta muted">${esc(card.meta)}${card.version ? ` · v${esc(card.version)}` : ''}${decisionLabel ? ` · ${esc(decisionLabel)}` : ''}</div>` : ''}
+        <p class="readback-text">${esc(card.body || '')}</p>
+        ${pending ? `<div class="gate-actions"><button class="btn yes" data-act="sugg" data-v="Yes">Yes<kbd>Y</kbd></button><button class="btn ghost" data-act="sugg" data-v="Cancel">Cancel<kbd>N</kbd></button></div>` : ''}
+      </section>`
+      break
+    }
+    default:
+      html = `${kind}<h3>${esc(card.title || '')}</h3>${card.meta ? `<div class="meta">${esc(card.meta)}</div>` : ''}${card.body ? `<div class="prose">${esc(card.body)}</div>` : ''}`
+  }
+  if (Array.isArray(card.keyPoints) && card.keyPoints.length) {
+    html += `<div class="meta">Key points</div><ol class="outline">${card.keyPoints.map((p) => `<li><span>${esc(p)}</span></li>`).join('')}</ol>`
+  }
+  return `<div class="card">${html}</div>`
+}
+
+function setupCardHTML() {
+  const cfg = S.cfg || {}
+  const c = connections()
+  const inf = cfg.inference || null
+  const linked = c.codeplans === 'ok'
+  const modelLine = inf?.enabled
+    ? `Auto is set: ${inf.locality === 'cloud' ? 'planning, reviews and memory run on' : 'quick questions run on'} ${esc(String(inf.model || '').split('/').pop())} through ${esc(inf.label || 'the configured provider')}. You can change this any time from the model button.`
+    : 'No model is configured yet. Open Settings to choose one; Calvin works without it using the deterministic router.'
+  return `<div class="card"><div class="card-h"><span class="eyebrow">Set up · about a minute</span></div><ol class="setup">
+    <li><span class="num ${linked ? 'ok' : ''}">${linked ? ICON.check : '1'}</span><div class="c"><b>Connect CodePlans</b><p>CodePlans is where every spec, plan and decision is kept. Calvin needs a read key to see your work and a write key to record decisions, which it only uses after your yes.</p>${linked ? '<p>Connected.</p>' : '<div class="keys"><button class="btn solid" data-act="settings">Open Settings</button><button class="btn" data-act="wizard">Run setup wizard</button></div>'}</div></li>
+    <li><span class="num ${inf?.enabled ? 'ok' : ''}">${inf?.enabled ? ICON.check : '2'}</span><div class="c"><b>Choose who answers</b><p>${modelLine}</p></div></li>
+    <li><span class="num ${c.voice ? 'ok' : ''}">${c.voice ? ICON.check : '3'}</span><div class="c"><b>Voice (optional)</b><p>Everything works by typing and clicking. Voice is an extra — ${c.voice ? 'the local speech service is running.' : 'the local speech service is not running right now.'}</p></div></li>
+  </ol></div>`
+}
+
+// ---------- render: thread ----------
+function turnHTML(t) {
+  if (t.t === 'user') return `<div class="turn user"><div class="bubble">${esc(t.text)}</div><div class="via">${VIA[t.via] || ''}</div></div>`
+  if (t.t === 'sys') return `<div class="turn sys"><span>${esc(t.text)}</span></div>`
+  if (t.t === 'setup') return `<article class="turn calvin"><div class="who"><b>Calvin</b></div><p class="say"><span class="w on">Hi, I’m Calvin. I run your software factory: I plan with you, hand work to a coding agent, follow what it does, and keep every decision on record. Let’s get connected.</span></p>${setupCardHTML()}</article>`
+  if (t.t === 'thinking') return `<div class="turn calvin"><div class="who"><b>Calvin</b><span class="state">Thinking</span></div><p class="ack">${esc(t.ack || '')}</p></div>`
+  if (t.t === 'error') return `<section class="errcard" role="alert"><div class="gate-h"><span class="badge err">Not written</span><span class="muted">${esc(clock())}</span></div><h3>${esc(t.title || 'Something went wrong')}</h3><p>${esc(t.body || '')}</p></section>`
+  const words = String(t.say || '').split(/\s+/).filter(Boolean)
+  const live = S.speakingTurnId === t.id
+  const shown = live ? Math.min(S.speakingWord, words.length) : words.length
+  const meta = t.model ? `${esc(t.model)}${t.tier ? ` · ${esc(t.tier)}` : ''}${t.used === false ? ' · router' : ''}` : ''
+  const looked = t.toolCalls?.length
+    ? `<details class="looked"><summary>Looked at ${t.toolCalls.length} step${t.toolCalls.length === 1 ? '' : 's'}</summary><div class="raw mono"><span class="eyebrow">Developer detail</span>${t.toolCalls.map((c) => `<div>${esc(c.name)} · ${c.ok ? 'ok' : 'failed'} · ${esc(c.durationMs ?? 0)} ms${c.summary ? ` · ${esc(String(c.summary).slice(0, 120))}` : ''}</div>`).join('')}</div></details>`
+    : ''
+  return `<article class="turn calvin"><div class="who"><b>Calvin</b>${live ? '<span class="state live">Speaking</span>' : ''}${meta ? `<span class="meta" title="Model that answered this turn">${meta}</span>` : ''}</div>
+    <p class="say" id="say-${t.id}">${words.map((w, i) => `<span class="w${i < shown ? ' on' : ''}">${esc(w)} </span>`).join('')}</p>
+    ${cardHTML(t.card, t)}
+    ${looked}
+  </article>`
+}
+
+function renderThread() {
+  const el = $('thread')
+  if (!el) return
+  el.innerHTML = `<div class="thread-in">${S.thread.map(turnHTML).join('')}</div>`
+  el.scrollTop = el.scrollHeight
+}
+
+// ---------- render: suggestions ----------
+function suggList() {
+  if (S.setupNeeded || !S.sessionId) return ['What can you do?']
+  if (S.foreman?.offer) return ['Yes', 'No', 'Snooze it for an hour']
+  if (S.state?.pendingConfirmation) return ['Yes', 'Cancel']
+  const out = []
+  const add = (s) => {
+    if (s && !out.includes(s) && out.length < 4) out.push(s)
+  }
+  const running = focusRunning()
+  // During a review pass the chips are the decisions for the current item;
+  // while Claude Code is still building it, Approve is not offered.
+  if (walkActive() && S.state?.walkthrough?.phase === 'item') {
+    if (!running) add('Approve it')
+    add('Request changes')
+    add('Comment on it')
+    add('Defer it until tomorrow')
+    add('Skip it')
+    if (running) add("What's Claude Code doing?")
+    return out
+  }
+  for (const s of S.suggestions) {
+    if (running && /^approve\b/i.test(s)) continue
+    add(s)
+  }
+  if (!out.length) {
+    add('Start a review pass')
+    add("What's waiting for review")
+    add("What's in flight")
+  }
+  return out
+}
+
+function renderSugg() {
+  const el = $('sugg')
+  if (!el) return
+  const v = S.voiceMode || S.voice === 'listening'
+  el.innerHTML = `<span class="eyebrow">${v ? 'Say or click' : 'Next'}</span>` + suggList().map((s) => `<button class="chip" data-act="sugg" data-v="${esc(s)}">${ICON.arrow}${esc(s)}</button>`).join('')
+}
+
+// ---------- render: voice state ----------
+function renderVoiceState() {
+  const el = $('vstate')
+  if (!el) return
+  const c = connections()
+  const map = {
+    idle: ['', c.voice ? 'Voice ready' : 'Voice off', 'hold Space to talk, or just type'],
+    listening: ['live', 'Listening', S.vdetail ? `“${S.vdetail}”` : 'say something, or ask anything'],
+    thinking: ['think', 'Thinking', S.vdetail || ''],
+    speaking: ['live', 'Speaking', 'Esc or start typing to interrupt'],
+    waiting: ['ask', 'Waiting for your yes', 'Y to confirm · N to hold off'],
+  }
+  const [cls, b, d] = map[S.voice] || map.idle
+  el.className = `vstate ${cls}`
+  el.innerHTML = `<b>${esc(b)}</b><span>${esc(d)}</span><span class="keys2"><span>Enter send</span><span>Esc interrupt</span></span>`
+  $('mic')?.classList.toggle('on', S.voice === 'listening' || S.voice === 'speaking')
+  const bd = document.querySelector('.bdot')
+  if (bd) bd.className = `bdot ${S.voice === 'waiting' ? 'ask' : S.voice !== 'idle' ? 'live' : ''}`
+  renderSugg()
+}
+
+// ---------- render: side panel ----------
+function renderPanel() {
+  const el = $('side')
+  if (!el) return
+  const p = S.panel
+  const nOff = (S.foreman ? 1 : 0) + (S.state?.pendingConfirmation ? 1 : 0)
+  const tab = (k, l, extra = '') => `<button role="tab" aria-selected="${p === k}" data-act="tab" data-v="${k}">${l}${extra}</button>`
+  let b = ''
+  const c = connections()
+  if (p === 'context') {
+    const st = S.state || {}
+    const ritual = st.ritual
+    const project = S.desk?.projects?.active?.name || st.product?.name || '—'
+    const linked = c.codeplans === 'ok'
+    b += `<div class="psec"><span class="eyebrow">In focus</span><dl class="kvl"><dt>Project</dt><dd>${esc(project)}</dd><dt>Product</dt><dd>${esc(st.product?.name || '—')}</dd><dt>Item</dt><dd>${esc(st.focus?.title || '—')}</dd><dt>Lens</dt><dd>${esc(lensLabel(st.lens || st.defaultLens || '—'))}</dd><dt>Ritual</dt><dd>${esc(ritual ? `${ritual.title}${ritual.completed ? ' · complete' : ''}` : '—')}</dd></dl></div>`
+    if (ritual && Array.isArray(ritual.steps) && ritual.steps.length) {
+      b += `<div class="psec"><span class="eyebrow">${esc(ritual.title)} · step ${Math.min(ritual.stepIndex + 1, ritual.steps.length)} of ${ritual.steps.length}</span><ol class="rsteps">${ritual.steps.map((s, i) => `<li class="${s.status === 'done' ? 'done' : s.status === 'now' ? 'now' : ''}"><span class="n">${s.status === 'done' ? '✓' : i + 1}</span>${esc(s.title)}</li>`).join('')}</ol></div>`
+    }
+    const lenses = st.lenses?.length ? st.lenses : ['architect', 'eng_manager', 'developer', 'code_owner']
+    b += `<div class="psec"><span class="eyebrow">Look at this as</span><div class="chips">${lenses.map((l) => `<button class="chip" data-act="lens" data-v="${esc(l)}">${esc(lensLabel(l))}</button>`).join('')}</div></div>`
+    const rituals = S.cfg?.rituals || []
+    if (rituals.length) {
+      b += `<div class="psec"><span class="eyebrow">Start a ritual</span><ul class="plist">${rituals.map((r) => `<li><div class="row"><span class="t">${esc(r.title)}${r.learned ? ' <span class="newtag">by Calvin</span>' : ''}</span><button class="btn" data-act="sugg" data-v="Start the ${esc(r.title)} ritual">Run</button></div><span class="s">${esc(r.description || '')}${r.steps ? ` · ${r.steps} steps` : ''}</span></li>`).join('')}</ul></div>`
+    }
+    const projects = S.desk?.projects?.list || []
+    if (projects.length) {
+      b += `<div class="psec"><span class="eyebrow">Switch project</span><ul class="plist">${projects.map((pr) => `<li><div class="row"><span class="t">${esc(pr.name)}</span>${pr.active ? '<span class="s">current</span>' : `<button class="btn ghost" data-act="sugg" data-v="Switch to ${esc(pr.name)}">Switch</button>`}</div></li>`).join('')}</ul></div>`
+    }
+    b += `<div class="psec"><span class="eyebrow">Connections</span><ul class="plist">
+      <li><div class="row"><span class="dot ${c.codeplans === 'down' ? 'down' : c.codeplans === 'missing' ? 'missing' : ''}"></span><span class="t">CodePlans</span><span class="s">${c.codeplans === 'down' ? 'Not answering' : c.codeplans === 'missing' ? 'Not connected' : 'Connected'}</span></div>${c.codeplans !== 'ok' ? '<div class="acts"><button data-act="settings">Open Settings</button><button data-act="refresh">Try again</button></div>' : ''}</li>
+      <li><div class="row"><span class="dot ${c.agent ? '' : 'missing'}"></span><span class="t">Claude Code</span><span class="s">${c.agent ? 'Ready' : 'Not found on PATH'}</span></div></li>
+      <li><div class="row"><span class="dot ${c.voice ? '' : 'missing'}"></span><span class="t">Voice</span><span class="s">${c.voice ? 'Local speech ready' : 'Speech service not running'}</span></div></li>
+    </ul></div>`
+  } else if (p === 'offers') {
+    const open = S.foreman?.offer
+    const pend = S.state?.pendingConfirmation
+    b += `<div class="psec"><span class="eyebrow">Open</span>${open || pend ? `<ul class="plist">
+      ${open ? `<li><span class="t">${esc(open.title || 'Calvin')}</span><span class="s">${esc(open.body || open.question || '')}</span><div class="acts"><button data-act="foreman" data-v="yes">Yes</button><button data-act="foreman" data-v="no">Not now</button><button data-act="foreman" data-v="snooze">Snooze 1h</button></div></li>` : ''}
+      ${pend ? `<li><span class="t">${esc(pend.title || 'Confirmation')}</span><span class="s">${esc(String(pend.decision || '').replace(/_/g, ' '))} · waiting for your yes</span><div class="acts"><button data-act="sugg" data-v="Yes">Yes</button><button data-act="sugg" data-v="Cancel">Cancel</button></div></li>` : ''}
+    </ul>` : '<p class="empty">No open offers.</p>'}</div>`
+    b += `<div class="psec"><span class="eyebrow">Earlier</span>${S.pastOffers.length ? `<ul class="plist">${S.pastOffers.map((o) => `<li><span class="t">${esc(o.title)}</span><span class="s">${esc(o.outcome)} · ${esc(o.when)}</span></li>`).join('')}</ul>` : '<p class="empty">No offers handled yet this session.</p>'}</div>`
+    b += `<div class="psec"><span class="eyebrow">How offers behave</span><ul class="plist">
+      <li><div class="row"><span class="t">Offers</span><button class="switch" role="switch" aria-checked="${S.offersOpen}" aria-label="Proactive offers" data-act="toggleOffers"></button></div><span class="s">One switch turns them all off.</span></li>
+      <li><div class="row"><span class="t">Never interrupt a proposal</span><span class="s">Always</span></div><span class="s">Offers wait while Calvin is waiting for your yes.</span></li>
+      <li><div class="row"><span class="t">Act without asking</span><span class="s">Never</span></div><span class="s">An offer only acts after you accept it.</span></li>
+    </ul></div>`
+  } else if (p === 'memory') {
+    if (S.memory.error) {
+      b += `<div class="psec"><p class="empty">Memory is unavailable: ${esc(S.memory.error)}</p></div>`
+    } else {
+      const facts = S.memory.facts || []
+      const closed = S.memory.history || []
+      const projectName = S.desk?.projects?.active?.name || 'this project'
+      const historyFor = (f) => closed.filter((h) => h.supersededBy === f.id)
+      const factHTML = (f) => {
+        const prev = historyFor(f)
+        const editing = S.memEditing === f.id
+        return `<li><div class="row">${editing ? `<input class="mem-edit" id="mem-edit-${esc(f.id)}" value="${esc(f.text)}" aria-label="Edit fact" />` : `<span class="t">${esc(f.text)}</span>`}</div>
+          <span class="s">${memoryProvenance(f)}</span>
+          ${prev.length && S.openHist[f.id] ? `<div class="prev">${prev.map((h) => `Before: <s>${esc(h.text)}</s><br>${esc(formatDay(h.validFrom))} – ${esc(formatDay(h.validTo))}`).join('<br>')}</div>` : ''}
+          <div class="acts">${editing ? `<button data-act="memSave" data-v="${esc(f.id)}">Save</button><button data-act="memCancel">Cancel</button>` : `<button data-act="memEdit" data-v="${esc(f.id)}">Edit</button><button data-act="memRemove" data-v="${esc(f.id)}">Remove</button>${prev.length ? `<button data-act="memHist" data-v="${esc(f.id)}">${S.openHist[f.id] ? 'Hide history' : 'What we believed before'}</button>` : ''}`}</div></li>`
+      }
+      const userFacts = facts.filter((f) => f.scope !== 'project')
+      const projectFacts = facts.filter((f) => f.scope === 'project')
+      b += `<div class="psec"><p class="s muted" style="font-size:12.5px">What Calvin uses to answer you. Nothing is added without your yes, and anything can be removed.</p></div>`
+      b += `<div class="psec"><span class="eyebrow">About you</span><ul class="plist">${userFacts.length ? userFacts.map(factHTML).join('') : '<li><span class="s">Nothing yet.</span></li>'}</ul></div>`
+      b += `<div class="psec"><span class="eyebrow">About ${esc(projectName)}</span><ul class="plist">${projectFacts.length ? projectFacts.map(factHTML).join('') : '<li><span class="s">Nothing yet.</span></li>'}</ul></div>`
+      b += `<div class="psec"><span class="eyebrow">Add a fact</span>${S.memAdding ? `<div class="search mem-add"><input id="memText" placeholder="e.g. We use pnpm workspaces" aria-label="Fact to remember" /><select id="memScope" aria-label="Scope"><option value="user">About you</option><option value="project">About ${esc(projectName)}</option></select><button class="btn" data-act="memAdd">Save</button><button class="btn ghost" data-act="memAddCancel">Cancel</button></div>` : '<div><button class="btn" data-act="memAddOpen">Add fact</button></div>'}</div>`
+      const learned = (S.cfg?.rituals || []).filter((r) => r.learned)
+      b += `<div class="psec"><span class="eyebrow">Rituals Calvin wrote</span>${learned.length ? `<ul class="plist">${learned.map((r) => `<li><div class="row"><span class="t">${esc(r.title)}</span><button class="btn" data-act="sugg" data-v="Start the ${esc(r.title)} ritual">Run</button></div><span class="s">${esc(r.description || '')}${r.steps ? ` · ${r.steps} steps` : ''}</span></li>`).join('')}</ul>` : '<p class="empty">None yet. Calvin may suggest one after a session goes well.</p>'}</div>`
+    }
+  } else if (p === 'history') {
+    const chips = (S.desk?.projects?.list || []).map((pr) => pr.name).slice(0, 4)
+    b += `<div class="psec"><div class="search"><label class="sr-only" for="hq"><span class="sr-only">Search sessions and decisions</span></label><input id="hq" placeholder="Search sessions and decisions" value="${esc(S.history.q)}" autocomplete="off" /></div>
+      ${chips.length ? `<div class="chips">${chips.map((q) => `<button class="chip" data-act="hq" data-v="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}</div>
+      <div class="psec" id="hres">${histResultsHTML()}</div>`
+  }
+  el.innerHTML = `<div class="tabs" role="tablist">${tab('context', 'Context')}${tab('offers', 'Offers', nOff ? ` <span class="count">${nOff}</span>` : '')}${tab('memory', 'Memory')}${tab('history', 'History')}<button class="x" data-act="closeDrawer" aria-label="Close panel">${ICON.x}</button></div><div class="pbody">${b}</div>`
+  el.classList.toggle('open', S.drawer)
+  $('scrim')?.classList.toggle('on', S.drawer)
+}
+
+function histResultsHTML() {
+  const h = S.history
+  if (!h.q.trim()) return '<p class="empty">Search past sessions, plans, hand-offs, explanations and decisions.</p>'
+  if (h.loading) return '<p class="empty">Searching…</p>'
+  if (!h.matches.length) return '<p class="empty">Nothing found. Try fewer words.</p>'
+  return `<span class="eyebrow">${h.matches.length} result${h.matches.length === 1 ? '' : 's'}</span>` + h.matches.map((m) => `<button class="hres" data-act="histOpen" data-v="${esc(h.q)}"><span class="eyebrow">${esc(m.kind)}${m.date ? ` · ${esc(m.date)}` : ''}</span><span class="t">${esc(m.text.slice(0, 140))}</span></button>`).join('')
+}
+
+async function searchHistory(q) {
+  S.history.q = q
+  if (!q.trim()) {
+    S.history.matches = []
+    renderPanel()
+    return
+  }
+  S.history.loading = true
+  try {
+    const res = await api(`/api/history?q=${encodeURIComponent(q)}&limit=10`)
+    S.history.matches = Array.isArray(res.matches) ? res.matches : []
+  } catch {
+    S.history.matches = []
+  }
+  S.history.loading = false
+  const box = $('hres')
+  if (box) box.innerHTML = histResultsHTML()
+}
+
+// ---------- render: all ----------
+function renderAll() {
+  renderTop()
+  renderDesk()
+  renderStage()
+  renderThread()
+  renderVoiceState()
+  renderPanel()
+  $('tSpeak')?.setAttribute('aria-pressed', String(S.speakOn))
+  $('tCards')?.setAttribute('aria-pressed', String(S.cardsOn))
+}
+
+// ---------- actions ----------
+const ACT = {
+  sugg: (v) => sendTurn(v, { modality: 'card', via: 'click' }),
+  review: (v) => {
+    const map = { approve: 'Approve it', changes: 'Request changes', comment: 'Comment on it', defer: 'Defer it until tomorrow', skip: 'Skip it' }
+    if (v === 'approve' && focusRunning()) return toast('Claude Code is still working on this — finish or stop it first')
+    if (map[v]) sendTurn(map[v], { modality: 'card', via: 'click' })
+  },
+  foreman: (v) => answerForeman(v),
+  tab: (v) => {
+    S.panel = v
+    renderPanel()
+  },
+  panel: (v) => {
+    S.panel = v
+    S.drawer = true
+    renderPanel()
+    if (v === 'history') setTimeout(() => $('hq')?.focus(), 30)
+  },
+  closeDrawer: () => {
+    S.drawer = false
+    renderPanel()
+  },
+  model: () => {
+    S.modelOpen = !S.modelOpen
+    renderTop()
+    if (S.modelOpen) loadModels()
+  },
+  autoModel: () => {
+    S.modelOpen = false
+    renderTop()
+  },
+  pickModel: (v) => pickModel(v),
+  settings: () => S.settingsUi?.openSettings(),
+  wizard: () => S.settingsUi?.openWizard(),
+  refresh: async () => {
+    if (!S.sessionId) return startSession()
+    await refreshDesk()
+    await refreshMemory()
+    renderAll()
+    toast(connections().codeplans === 'ok' ? 'Desk refreshed' : 'CodePlans is still not answering')
+  },
+  toggleOffers: async () => {
+    const next = !S.offersOpen
+    try {
+      const res = await api('/api/settings/foreman', { enabled: next }, 'PUT')
+      S.offersOpen = res.foreman?.enabled !== false
+      if (S.cfg) S.cfg.foreman = res.foreman || { ...(S.cfg.foreman || {}), enabled: S.offersOpen }
+      if (!S.offersOpen) S.foreman = null
+      renderAll()
+      pollForeman()
+    } catch (err) {
+      toast(err.message)
+    }
+  },
+  toggleSpeak: () => {
+    S.speakOn = !S.speakOn
+    if (S.voiceClient) {
+      S.voiceClient.muted = !S.speakOn
+      if (!S.speakOn) S.voiceClient.stopPlayback()
+    }
+    if (!S.speakOn && S.speakingTurnId) bargeIn()
+    renderAll()
+  },
+  toggleCards: () => {
+    S.cardsOn = !S.cardsOn
+    renderAll()
+  },
+  lens: (v) => sendTurn(`Look at this as ${v}`, { modality: 'card', via: 'click' }),
+  focusGate: () => {
+    const el = document.querySelector('.gate.pending') || document.querySelector('.igate')
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    el?.querySelector('.btn.yes')?.focus()
+  },
+  hq: (v) => {
+    searchHistory(v)
+    renderPanel()
+  },
+  histOpen: (q) => {
+    sendTurn(`Search past sessions for ${q}`, { modality: 'card', via: 'click' })
+  },
+  memEdit: (v) => {
+    S.memEditing = v
+    renderPanel()
+    setTimeout(() => $(`mem-edit-${v}`)?.focus(), 20)
+  },
+  memCancel: () => {
+    S.memEditing = null
+    renderPanel()
+  },
+  memSave: async (v) => {
+    const input = $(`mem-edit-${v}`)
+    const text = input?.value?.trim()
+    if (!text) return toast('A fact needs some text')
+    try {
+      await api(`/api/memory/${encodeURIComponent(v)}`, { text }, 'PATCH')
+      S.memEditing = null
+      await refreshMemory()
+      renderPanel()
+    } catch (err) {
+      toast(err.message)
+    }
+  },
+  memRemove: async (v) => {
+    try {
+      await api(`/api/memory/${encodeURIComponent(v)}`, undefined, 'DELETE')
+      await refreshMemory()
+      renderPanel()
+    } catch (err) {
+      toast(err.message)
+    }
+  },
+  memHist: (v) => {
+    S.openHist[v] = !S.openHist[v]
+    renderPanel()
+  },
+  memAddOpen: () => {
+    S.memAdding = true
+    renderPanel()
+    setTimeout(() => $('memText')?.focus(), 20)
+  },
+  memAddCancel: () => {
+    S.memAdding = false
+    renderPanel()
+  },
+  memAdd: async () => {
+    const text = $('memText')?.value?.trim()
+    const scope = $('memScope')?.value === 'project' ? 'project' : 'user'
+    if (!text) return toast('A fact needs some text')
+    try {
+      await api('/api/memory', { text, scope, projectId: S.desk?.projects?.active?.id || null })
+      S.memAdding = false
+      await refreshMemory()
+      renderPanel()
+      toast('Saved to memory')
+    } catch (err) {
+      toast(err.message)
+    }
+  },
+}
+
+async function loadModels() {
+  const inf = S.cfg?.inference
+  if (!inf) return
+  try {
+    const body = { provider: inf.provider, model: inf.model, enabled: true }
+    if (inf.preset) body.preset = inf.preset
+    if (inf.baseUrl) body.baseUrl = inf.baseUrl
+    const res = await api('/api/settings/inference/models', body)
+    S.models = Array.isArray(res.models) ? res.models : []
+  } catch {
+    S.models = []
+  }
+  renderTop()
+}
+
+async function pickModel(model) {
+  const inf = S.cfg?.inference
+  if (!inf) return
+  try {
+    const body = { provider: inf.provider, model, enabled: true }
+    if (inf.preset) body.preset = inf.preset
+    if (inf.baseUrl) body.baseUrl = inf.baseUrl
+    await api('/api/settings/inference', body, 'PUT')
+    S.cfg = await api('/api/config')
+    S.modelOpen = false
+    pushTurn({ t: 'sys', text: `Model set to ${model}` })
+    renderAll()
+  } catch (err) {
+    toast(err.message)
+  }
+}
+
+// ---------- voice ring ----------
+function draw(t) {
+  const c = $('vc')
+  if (!c) return
+  const x = c.getContext('2d')
+  const W = c.width
+  const cx = W / 2
+  const r = W * 0.31
+  const n = 40
+  const v = S.voice || 'idle'
+  x.clearRect(0, 0, W, W)
+  const css = getComputedStyle(document.documentElement)
+  x.strokeStyle = css.getPropertyValue(v === 'waiting' ? '--ask' : v === 'listening' || v === 'speaking' ? '--live' : v === 'thinking' ? '--muted' : '--line2').trim()
+  x.lineWidth = 2.4
+  x.lineCap = 'round'
+  const tt = reduceMotion ? 0 : t
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 - Math.PI / 2
+    let amp = 2
+    if (v === 'listening') amp = 2 + Math.abs(Math.sin(tt / 150 + i * 1.7)) * 6 * (0.55 + 0.45 * Math.sin(tt / 380 + i * 0.6))
+    else if (v === 'speaking') amp = 2 + (Math.sin(tt / 110 + i * 0.55) + 1) * 3.5
+    else if (v === 'thinking') {
+      const h = (tt / 40) % n
+      const d = Math.min(Math.abs(i - h), n - Math.abs(i - h))
+      amp = d < 6 ? 8 - d : 2
+    } else if (v === 'waiting') amp = 4 + Math.sin(tt / 480) * 1.2
+    x.beginPath()
+    x.moveTo(cx + Math.cos(a) * r, cx + Math.sin(a) * r)
+    x.lineTo(cx + Math.cos(a) * (r + amp), cx + Math.sin(a) * (r + amp))
+    x.stroke()
+  }
+  requestAnimationFrame(draw)
+}
+
+// ---------- events ----------
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]')
+  if (S.modelOpen && !e.target.closest('.mwrap')) {
+    S.modelOpen = false
+    renderTop()
+  }
+  if (!el) return
+  const act = ACT[el.dataset.act]
+  if (act) act(el.dataset.v)
+})
+
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'hq') {
+    const q = e.target.value
+    S.history.q = q
+    clearTimeout(S.histTimer)
+    S.histTimer = setTimeout(() => searchHistory(q), 180)
+  }
+  if (e.target.id === 'inp' && S.speakingTurnId) bargeIn()
+})
+
+document.addEventListener('submit', (e) => {
+  if (e.target.id !== 'form') return
+  e.preventDefault()
+  const i = $('inp')
+  const v = i.value
+  i.value = ''
+  sendTurn(v, { modality: 'text', via: 'typed' })
+})
+
+$('mic')?.addEventListener('click', micToggle)
+
+document.addEventListener('keydown', (e) => {
+  const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)
+  if (e.key === 'Escape') {
+    if (S.modelOpen) {
+      S.modelOpen = false
+      renderTop()
+      return
+    }
+    if (S.speakingTurnId) {
+      bargeIn()
+      e.preventDefault()
+      return
+    }
+    if (S.drawer && window.innerWidth <= 1180) {
+      S.drawer = false
+      renderPanel()
+    }
+    return
+  }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault()
+    ACT.panel('history')
+    return
+  }
+  if (inField || e.metaKey || e.ctrlKey || e.altKey) return
+  if (e.key === ' ') {
+    e.preventDefault()
+    if (!e.repeat) micToggle()
+    return
+  }
+  if (e.key === '/') {
+    e.preventDefault()
+    $('inp')?.focus()
+    return
+  }
+  const k = e.key.toLowerCase()
+  if (S.state?.pendingConfirmation) {
+    if (k === 'y') sendTurn('Yes', { modality: 'keyboard', via: 'keyboard' })
+    if (k === 'n') sendTurn('Cancel', { modality: 'keyboard', via: 'keyboard' })
+    return
+  }
+  if (walkActive() && S.state?.walkthrough?.phase === 'item') {
+    const map = { a: 'approve', r: 'changes', c: 'comment', d: 'defer', s: 'skip' }
+    if (map[k]) {
+      e.preventDefault()
+      ACT.review(map[k])
+    }
+  }
+})
+
+// ---------- init ----------
+async function init() {
+  renderAll()
+  try {
+    S.cfg = await api('/api/config')
+    S.offersOpen = S.cfg?.foreman?.enabled !== false
+  } catch (err) {
+    toast(`Config failed: ${err.message}`)
+  }
+  S.settingsUi = createSettingsUi({
+    api,
+    toast,
+    onSettingsChanged: async () => {
+      try {
+        S.cfg = await api('/api/config')
+        S.offersOpen = S.cfg?.foreman?.enabled !== false
+        if (!S.sessionId && !S.cfg.needsSetup) await startSession()
+        else await refreshDesk()
+        renderAll()
+      } catch (err) {
+        toast(`Config refresh failed: ${err.message}`)
+      }
+    },
+  })
+  window.calvinOpenSettings = () => S.settingsUi.openSettings()
+  window.calvinOpenWizard = () => S.settingsUi.openWizard()
+  requestAnimationFrame(draw)
+  renderAll()
+  if (S.cfg?.needsSetup) {
+    S.setupNeeded = true
+    S.thread.push({ t: 'setup', id: S.nextId++ })
+    renderAll()
+    S.settingsUi.maybeAutoWizard()
+    return
+  }
+  await startSession()
+  setInterval(pollForeman, 3000)
+  if (window.codeplansDesktop?.onToggleVoice) window.codeplansDesktop.onToggleVoice(micToggle)
+}
+
+init()

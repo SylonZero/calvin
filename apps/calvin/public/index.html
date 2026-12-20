@@ -1,108 +1,47 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Calvin — CodePlans voice assistant</title>
-    <link rel="stylesheet" href="/styles.css" />
-    <link rel="stylesheet" href="/calvin.css" />
-  </head>
-  <body data-app="calvin">
-    <div class="app">
-      <header class="top">
-        <div class="brand"><span class="dot" id="connDot" aria-hidden="true"></span>Calvin</div>
-        <nav class="crumbs" aria-label="Current context" id="crumbs"></nav>
-        <div class="status">
-          <span id="statusAccount">CodePlans</span>
-          <span id="statusInference">inference off</span>
-          <span id="statusVoice">voice</span>
-          <span class="ctl"><label><input type="checkbox" id="ttsToggle" checked /> replies aloud</label></span>
-          <span class="ctl"><label><input type="checkbox" id="cardToggle" checked /> cards</label></span>
-          <span class="ctl"><button id="settingsBtn" class="btn">Settings</button></span>
-          <span class="ctl"><button id="startBtn" class="btn primary">Start session</button></span>
-          <span class="ctl"><button id="resetBtn" class="btn" disabled>Reset</button></span>
-        </div>
-      </header>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calvin — the foreman for your software factory</title>
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/factory.css">
+</head>
+<body data-app="calvin">
+<div id="app">
+  <header class="top" id="top"></header>
 
-      <aside class="rail" aria-label="Session">
-        <section>
-          <h2 class="h">Session</h2>
-          <dl class="kv" id="ctx"></dl>
-        </section>
-        <section>
-          <h2 class="h">This session</h2>
-          <ol class="ritual" id="ritual"></ol>
-        </section>
-        <section>
-          <h2 class="h">Tool calls</h2>
-          <div class="trace mono" id="trace"><span class="empty">None yet this session.</span></div>
-        </section>
-      </aside>
-
-      <main class="stage" id="stage">
-        <div class="scene">
-          <div class="ringWrap">
-            <canvas id="ring" aria-hidden="true"></canvas>
-            <div class="ringLabel" role="status" aria-live="polite">
-              <span class="m" id="modeLabel">Ready</span>
-              <span class="s" id="modeSub">Start a session to begin</span>
-            </div>
-            <div class="pivotTag" id="pivotTag"></div>
-          </div>
-          <div class="card" id="card" aria-live="polite"><div class="cardIn" id="cardIn"></div></div>
-        </div>
-        <div class="captions">
-          <div class="you" id="you"></div>
-          <div class="says" id="says"></div>
-        </div>
-      </main>
-
-      <div class="dock" style="grid-column: 2;">
-        <button class="mic" id="talkBtn" aria-label="Talk to Calvin" disabled title="Start/stop voice (Pipecat: Silero VAD + Smart Turn + local STT + Kokoro TTS)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+  <div class="body">
+    <aside class="desk" id="desk" aria-label="Your desk"></aside>
+    <main class="center">
+      <div class="stage" id="stage"></div>
+      <div class="thread" id="thread" aria-label="Conversation with Calvin"></div>
+      <div class="sugg" id="sugg" aria-label="Suggested next steps"></div>
+      <div class="composer">
+        <button class="mic" id="mic" aria-label="Talk to Calvin. Hold Space to talk.">
+          <canvas id="vc" width="92" height="92" aria-hidden="true"></canvas>
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg>
         </button>
-        <form id="textForm" class="dock-form" style="display:flex;gap:10px;flex:1;min-width:0;">
-          <label for="textInput" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Type or paste a message</label>
-          <textarea id="textInput" rows="1" placeholder="Type or paste — “what needs me?”, an error message, a path…" autocomplete="off" spellcheck="false" disabled style="flex:1;min-width:0;resize:none;max-height:140px;overflow-y:auto;font:inherit;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)"></textarea>
-          <button type="submit" class="btn primary" id="sendBtn" disabled>Send</button>
-        </form>
-        <span class="hint"><kbd>Space</kbd> talk · <kbd>Esc</kbd> barge in</span>
+        <div class="field">
+          <div class="vstate" id="vstate"></div>
+          <form class="in" id="form">
+            <label class="sr-only" for="inp">Message Calvin</label>
+            <input id="inp" autocomplete="off" placeholder="Message Calvin, or hold Space to talk">
+            <button class="btn solid" type="submit" id="sendBtn">Send</button>
+          </form>
+        </div>
+        <div class="tog">
+          <button type="button" data-act="toggleSpeak" id="tSpeak" aria-pressed="true"><span class="box"></span>Speak replies</button>
+          <button type="button" data-act="toggleCards" id="tCards" aria-pressed="true"><span class="box"></span>Show cards</button>
+        </div>
       </div>
-
-      <aside class="next" aria-label="Up next and switch topic">
-        <div class="tabs" role="tablist">
-          <button role="tab" aria-selected="true" data-tab="next">Up next</button>
-          <button role="tab" aria-selected="false" data-tab="jump">Switch to</button>
-        </div>
-        <div class="panel" id="panelNext" role="tabpanel">
-          <section>
-            <h2 class="h">You could say</h2>
-            <div class="sugg" id="sugg"><span class="empty">Start a session to see suggestions.</span></div>
-          </section>
-          <section>
-            <h2 class="h" id="queueHead">This pass</h2>
-            <div class="grp" id="queue"><span class="empty">Ask “what needs me” or “review queue”.</span></div>
-          </section>
-        </div>
-        <div class="panel" id="panelJump" role="tabpanel" hidden>
-          <section>
-            <h2 class="h">Rituals</h2>
-            <div class="grp" id="rituals"><span class="empty">Ritual files appear after a session starts.</span></div>
-          </section>
-          <section>
-            <h2 class="h">Look through a lens</h2>
-            <div class="chips" id="lenses"><span class="empty">Available lenses appear after a session starts.</span></div>
-          </section>
-          <section>
-            <h2 class="h">Products</h2>
-            <div class="chips" id="products"><span class="empty">Products appear after a session starts.</span></div>
-          </section>
-        </div>
-        <div class="foot" id="foot">Type or speak; click a queue item to open it.</div>
-      </aside>
-    </div>
-
-    <div id="toast" class="toast" hidden></div>
-    <script type="module" src="/app.js"></script>
-  </body>
+    </main>
+    <div class="scrim" id="scrim" data-act="closeDrawer"></div>
+    <aside class="side" id="side" aria-label="Context, offers, memory and history"></aside>
+  </div>
+  <div class="sr-only" aria-live="polite" id="caption"></div>
+  <div id="toast" class="toast" hidden></div>
+</div>
+<script type="module" src="/factory.js"></script>
+</body>
 </html>

@@ -51,6 +51,9 @@ export function normalizeAgendaRow(row) {
     version: row.version ?? null,
     canDecide: Boolean(row.canDecide),
     canRatify: Boolean(row.canRatify),
+    // True while a harness session is still running for this subject (the
+    // review pass must not approve it until the session finishes).
+    running: Boolean(row.running),
     required: Boolean(row.required),
     rank: row.rank ?? null,
     productName: row.product || row.productName || null,
