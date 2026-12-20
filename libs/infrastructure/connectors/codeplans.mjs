@@ -43,6 +43,7 @@ export const CODEPLANS_REVIEW_TOOLS = [
  * CodePlans `author` scope and are added only when a write client is provided.
  */
 export const CODEPLANS_WRITE_TOOLS = [
+  { name: 'create_product', capability: 'write-product', title: 'Create a product' },
   { name: 'create_spec', capability: 'write-spec', title: 'Create a spec (draft)' },
   { name: 'update_spec', capability: 'write-spec', title: 'Update a spec' },
   { name: 'create_code_plan', capability: 'write-plan', title: 'Create a code plan (draft)' },
@@ -117,6 +118,7 @@ export const CODEPLANS_TOOL_SCHEMAS = {
   defer_review_item: { type: 'object', properties: { reviewId: { type: 'string' }, until: { type: 'string', description: 'ISO date or timestamp, in the future.' }, untilChanged: { type: 'boolean', description: 'Come back when the subject content changes.' } }, required: ['reviewId'] },
   mark_notifications_done: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' } } }, required: ['ids'] },
   snooze_notifications: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' } }, until: { type: 'string' } }, required: ['ids', 'until'] },
+  create_product: { type: 'object', properties: { name: { type: 'string' }, slug: { type: 'string' }, description: { type: 'string' } }, required: ['name'] },
   create_spec: { type: 'object', properties: { productId: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, specType: { type: 'string' } }, required: ['productId', 'title', 'body', 'specType'] },
   update_spec: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, specType: { type: 'string' }, area: { type: 'string' }, status: { type: 'string', enum: ['draft', 'in_review', 'active', 'archived'] }, expectedVersion: { type: 'integer' }, changeSummary: { type: 'string' } }, required: ['id'] },
   create_code_plan: { type: 'object', properties: { productId: { type: 'string' }, title: { type: 'string' }, type: { type: 'string', enum: ['refactor', 'feature', 'improvement', 'bugfix'] }, description: { type: 'string' }, targetAssetIds: { type: 'array', items: { type: 'string' } }, ownerEmail: { type: 'string' } }, required: ['productId', 'title', 'type'] },
@@ -167,7 +169,7 @@ export function createCodePlansRegistryConnector({ client, writeClient = null, i
     'review-decide',
     'search',
     'notifications',
-    ...(writeClient ? ['write-spec', 'write-plan', 'write-task', 'write-work-item', 'write-design-note'] : []),
+    ...(writeClient ? ['write-product', 'write-spec', 'write-plan', 'write-task', 'write-work-item', 'write-design-note'] : []),
   ]
   const connector = defineConnector({
     id,

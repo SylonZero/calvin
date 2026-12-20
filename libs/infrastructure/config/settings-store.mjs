@@ -32,9 +32,10 @@ export const DEFAULT_INFERENCE = {
   tier: null, // null = default tier for the provider/model (routed or model-led)
 }
 export const DEFAULT_VOICE = { voice: DEFAULT_KOKORO_VOICE, speed: 1.0, language: 'en' }
-// Proactive foreman: on by default (it only ever offers, never acts), with a
-// single switch to turn every watcher off and a local time for morning triage.
-export const DEFAULT_FOREMAN = { enabled: true, morningTriageAt: '08:30' }
+// Proactive offers (experimental): off by default and hidden in the UI; the
+// Settings toggle "Offers (experimental)" turns the watchers on. They only
+// ever offer, never act. morningTriageAt is the local time for the check-in.
+export const DEFAULT_FOREMAN = { enabled: false, morningTriageAt: '08:30' }
 export const DEFAULT_MCP_URL = 'http://localhost:4123/api/mcp/voice/mcp'
 export const VOICE_MCP_PATH = '/api/mcp/voice/mcp'
 const LEGACY_MCP_URL = 'http://localhost:4123/api/mcp/mcp'
@@ -107,7 +108,8 @@ export function normalizeForeman(raw = {}) {
   const at = typeof r.morningTriageAt === 'string' ? r.morningTriageAt.trim() : ''
   const valid = /^([01]\d|2[0-3]):[0-5]\d$/.test(at)
   return {
-    enabled: r.enabled !== false,
+    // Offers are experimental and off unless explicitly turned on.
+    enabled: r.enabled === true,
     morningTriageAt: valid ? at : DEFAULT_FOREMAN.morningTriageAt,
   }
 }

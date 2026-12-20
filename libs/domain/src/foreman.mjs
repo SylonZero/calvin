@@ -24,7 +24,7 @@
  * injected, so tests run on a fake clock with fake connectors.
  */
 
-export const DEFAULT_FOREMAN = { enabled: true, morningTriageAt: '08:30' }
+export const DEFAULT_FOREMAN = { enabled: false, morningTriageAt: '08:30' }
 export const FOREMAN_KINDS = {
   HANDOFF: 'handoff',
   HARNESS_FINISHED: 'harness_finished',
@@ -153,7 +153,8 @@ export class Foreman {
   /** One Settings switch turns every watcher off (default on). */
   enabled() {
     const s = typeof this.settings === 'function' ? this.settings() : this.settings
-    return !s || s.enabled !== false
+    // Offers are experimental and off unless explicitly turned on.
+    return Boolean(s && s.enabled === true)
   }
 
   // ---------- lifecycle ----------

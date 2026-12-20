@@ -57,6 +57,27 @@ function startFakeMcp() {
             }),
           }],
         }
+      } else if (msg.method === 'tools/call' && msg.params.name === 'list_products') {
+        result = { content: [{ type: 'text', text: JSON.stringify([{ id: 'p-tally', name: 'Tally', slug: 'tally', description: 'Invoicing' }, { id: 'p-fieldkit', name: 'Fieldkit', slug: 'fieldkit', description: 'Field service' }]) }] }
+      } else if (msg.method === 'tools/call' && msg.params.name === 'list_specs') {
+        const productId = msg.params.arguments?.productId
+        const all = productId === 'p-fieldkit'
+          ? [{ id: 'f1', title: 'Offline conflict resolution', version: 1, status: 'in_review', updatedAt: '2026-12-20T08:00:00Z' }]
+          : [
+              { id: 's1', title: 'Usage-based billing', version: 2, status: 'active', updatedAt: '2026-12-20T09:00:00Z' },
+              { id: 's2', title: 'Payment retries and dunning', version: 3, status: 'in_review', updatedAt: '2026-12-19T09:00:00Z' },
+              { id: 's3', title: 'Tax calculation provider', version: 2, status: 'in_review', updatedAt: '2026-12-18T09:00:00Z' },
+              { id: 's4', title: 'Invoice PDF redesign', version: 1, status: 'in_review', updatedAt: '2026-12-17T09:00:00Z' },
+              { id: 's5', title: 'Webhook signing v2', version: 1, status: 'in_review', updatedAt: '2026-12-16T09:00:00Z' },
+              { id: 's6', title: 'Audit log retention', version: 2, status: 'in_review', updatedAt: '2026-12-15T09:00:00Z' },
+            ]
+        result = { content: [{ type: 'text', text: JSON.stringify({ items: all, total: all.length }) }] }
+      } else if (msg.method === 'tools/call' && msg.params.name === 'list_code_plans') {
+        const productId = msg.params.arguments?.productId
+        const all = productId === 'p-fieldkit'
+          ? [{ id: 'p4', title: 'Offline conflict resolution', revision: 1, status: 'draft', updatedAt: '2026-12-20T08:00:00Z' }]
+          : [{ id: 'p1', title: 'Fix invoice PDF totals', revision: 1, status: 'draft', updatedAt: '2026-12-20T07:00:00Z' }]
+        result = { content: [{ type: 'text', text: JSON.stringify(all) }] }
       } else result = { content: [{ type: 'text', text: '[]' }] }
       res.writeHead(200, { 'Content-Type': 'text/event-stream' })
       res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result })}\n\n`)
@@ -178,7 +199,7 @@ test('/api/desk returns the queue with plain labels and running flags, sessions,
 
   // Connections, offers, projects.
   assert.deepEqual(d.connections, { codeplans: 'ok', agent: true, voice: false })
-  assert.equal(d.offers.enabled, true)
+  assert.equal(d.offers.enabled, false, 'offers are off by default (Offers experimental)')
   assert.equal(d.offers.pending, null)
   assert.equal(d.projects.active.name, 'Tally')
   assert.equal(d.projects.list.length, 1)
@@ -372,4 +393,34 @@ test('round 4: direct ritual actions over /api/turn — Run pauses the pass and 
   assert.equal(res.data.intent, 'exit_ritual')
   assert.equal(res.data.state.ritual, null)
   assert.equal(res.data.state.pausedWalkthrough.label, 'Review pass paused · item 2 of 3')
+})
+
+test('round 5 (B): /api/products lists the registry products with recent specs/plans and per-product folders; local projects migrate by name', async (t) => {
+  const db = openDatabase()
+  t.after(() => db.close())
+  // An existing local project named after a registry product attaches its folder;
+  // anything else stays an unattached setting (never a nav level).
+  upsertProject(db.db, { name: 'Tally', repoPath: '/Users/alex/code/tally', active: true })
+  upsertProject(db.db, { name: 'Wonderworks Task Manager', repoPath: '/Users/alex/code/wonderworks', active: false })
+  const { base } = await startApp(t, { db })
+  const res = await jsonReq(`${base}/api/products`, 'GET')
+  assert.equal(res.status, 200)
+  const products = res.data.products
+  assert.deepEqual(products.map((p) => p.name), ['Tally', 'Fieldkit'])
+  const tally = products.find((p) => p.name === 'Tally')
+  const fieldkit = products.find((p) => p.name === 'Fieldkit')
+  assert.equal(tally.folder, '/Users/alex/code/tally', 'the matching local project folder attaches to the product')
+  assert.equal(fieldkit.folder, '')
+  assert.deepEqual(res.data.unattached, [{ name: 'Wonderworks Task Manager', repoPath: '/Users/alex/code/wonderworks' }])
+  // 5 most recent specs and plans, newest first.
+  assert.equal(tally.specs.length, 5)
+  assert.equal(tally.specs[0].title, 'Usage-based billing')
+  assert.equal(tally.specs.some((x) => x.title === 'Audit log retention'), false, 'the 6th spec is left out')
+  assert.equal(tally.plans[0].title, 'Fix invoice PDF totals')
+  assert.deepEqual(fieldkit.specs.map((x) => x.title), ['Offline conflict resolution'])
+  // The folder is stored against the product id.
+  const put = await jsonReq(`${base}/api/products/folder`, 'PUT', { productId: 'p-fieldkit', repoPath: '/Users/alex/code/fieldkit' })
+  assert.equal(put.status, 200)
+  const again = await jsonReq(`${base}/api/products`, 'GET')
+  assert.equal(again.data.products.find((p) => p.name === 'Fieldkit').folder, '/Users/alex/code/fieldkit')
 })

@@ -39,7 +39,7 @@ import { normalizeAccountUrl, testAccountConnection } from './account.mjs'
 import { buildGreeting, buildSessionGreeting } from './greeting.mjs'
 import { loadRitualsFromDir } from '../rituals.mjs'
 import { createLearnedRitualStore, learnedRitualsDir } from '../learned-rituals.mjs'
-import { openDatabase, importLegacyConfig, recordDecision, startRitualRun, updateRitualRun, getRitualRun, upsertProject, listProjects, setActiveProject, getActiveProject, listForemanEvents, createMemoryStore, createSessionSearch, decisionSearchText, MEMORY_CAPS, MEMORY_SCOPES, createForemanStore, createMemoryForemanStore } from '../db/index.mjs'
+import { openDatabase, importLegacyConfig, recordDecision, startRitualRun, updateRitualRun, getRitualRun, upsertProject, listProjects, setActiveProject, getActiveProject, listForemanEvents, getSetting, setSetting, createMemoryStore, createSessionSearch, decisionSearchText, MEMORY_CAPS, MEMORY_SCOPES, createForemanStore, createMemoryForemanStore } from '../db/index.mjs'
 import { ConnectorRegistry, createCodePlansRegistryConnector, createClaudeCodeHarnessConnector, createGitHubCodeHostConnector, createClaudeRunner, createTranscriptAdapter } from '../connectors/index.mjs'
 import { annotateQueueRows, buildDesk, buildHistory, createRunningLabels, defaultSectionLabel } from './desk.mjs'
 import { effortMinutes, plainSectionLabel } from '../plain.mjs'
@@ -164,6 +164,37 @@ export function orchestratorState(orchestrator) {
 /**
  * Create the HTTP server (not yet listening). Returns { server, sessions, config }.
  */
+/**
+ * Local repository folders stored against registry product ids. Existing local
+ * projects (the old "Name your project" step) are migrated once: a project
+ * whose name matches a registry product attaches its folder to that product;
+ * anything else is kept as an unattached folder setting (never a nav level).
+ */
+function readProductFolders(db, products = []) {
+  if (!db) return { byProduct: {}, unattached: [] }
+  const byProduct = { ...(getSetting(db, 'productFolders') || {}) }
+  let unattached = Array.isArray(getSetting(db, 'unattachedFolders')) ? getSetting(db, 'unattachedFolders') : []
+  const migrated = getSetting(db, 'productFoldersMigrated') === true
+  if (!migrated) {
+    const projects = listProjects(db)
+    for (const pr of projects) {
+      const repoPath = String(pr.repoPath || '').trim()
+      if (!repoPath) continue
+      const name = String(pr.name || '').trim().toLowerCase()
+      const match = products.find((p) => String(p.name || '').toLowerCase() === name || (p.slug && String(p.slug).toLowerCase() === name) || (pr.registryProductId && p.id === pr.registryProductId))
+      if (match && match.id) {
+        if (!byProduct[match.id]) byProduct[match.id] = repoPath
+      } else if (!unattached.some((u) => u.repoPath === repoPath)) {
+        unattached.push({ name: pr.name || 'Project', repoPath })
+      }
+    }
+    setSetting(db, 'productFolders', byProduct)
+    setSetting(db, 'unattachedFolders', unattached)
+    setSetting(db, 'productFoldersMigrated', true)
+  }
+  return { byProduct, unattached }
+}
+
 export function createAppServer({
   appId = 'calvin-harness',
   appName = 'Calvin',
@@ -504,6 +535,74 @@ export function createAppServer({
       })
       if (project.active) setActiveProject(database.db, project.id)
       return sendJson(res, 200, { ok: true, project, active: getActiveProject(database.db) })
+    }
+
+    // Registry products for the "Pick a product" step and the product page:
+    // the registry's products with their 5 most recent specs and plans, plus
+    // the local repository folder stored against each product id.
+    if (req.method === 'GET' && url.pathname === '/api/products') {
+      const account = await resolvedAccount()
+      const key = String(account.apiKey || '').trim()
+      const mcpUrl = account.mcpUrl || MCP_URL
+      let products = []
+      if (key && (account.mcpUrl || account.url)) {
+        try {
+          const voice = new CodePlansClient({ url: mcpUrl, apiKey: key })
+          const raw = await voice.callTool('list_products', {})
+          const list = Array.isArray(raw) ? raw : raw?.items || raw?.products || []
+          const full = new CodePlansClient({ url: mcpUrl.replace(/\/api\/mcp\/voice\/mcp$/, '/api/mcp/mcp'), apiKey: key, timeoutMs: 8000 })
+          const recent = (arr, n = 5) =>
+            [...(Array.isArray(arr) ? arr : [])]
+              .sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')))
+              .slice(0, n)
+          for (const p of list) {
+            if (!p || !(p.id || p.slug)) continue
+            let specs = []
+            let plans = []
+            try {
+              const res = await full.callTool('list_specs', p.id ? { productId: p.id } : {})
+              specs = res?.items || res?.specs || (Array.isArray(res) ? res : [])
+            } catch {
+              specs = []
+            }
+            try {
+              const res = await full.callTool('list_code_plans', p.id ? { productId: p.id } : {})
+              plans = Array.isArray(res) ? res : res?.items || res?.plans || []
+            } catch {
+              plans = []
+            }
+            products.push({
+              id: p.id || null,
+              name: p.name || p.slug || 'Product',
+              slug: p.slug || null,
+              description: p.description || null,
+              specs: recent(specs).map((x) => ({ id: x.id || null, title: x.title || 'Untitled', version: x.version ?? null, status: x.status || null, updatedAt: x.updatedAt || null })),
+              plans: recent(plans).map((x) => ({ id: x.id || null, title: x.title || 'Untitled', revision: x.revision ?? null, status: x.status || null, updatedAt: x.updatedAt || null })),
+            })
+          }
+        } catch {
+          products = []
+        }
+      }
+      const folders = readProductFolders(database?.db || null, products)
+      return sendJson(res, 200, {
+        products: products.map((p) => ({ ...p, folder: (p.id && folders.byProduct[p.id]) || '' })),
+        folders: folders.byProduct,
+        unattached: folders.unattached,
+      })
+    }
+    if (req.method === 'PUT' && url.pathname === '/api/products/folder') {
+      if (!database) return sendJson(res, 503, { ok: false, error: 'No database is configured' })
+      const body = await readBody(req)
+      const productId = String(body.productId || '').trim()
+      if (!productId) return sendJson(res, 400, { ok: false, error: 'productId is required' })
+      const current = getSetting(database.db, 'productFolders') || {}
+      const next = { ...current }
+      const repoPath = String(body.repoPath || '').trim()
+      if (repoPath) next[productId] = repoPath
+      else delete next[productId]
+      setSetting(database.db, 'productFolders', next)
+      return sendJson(res, 200, { ok: true, folders: next })
     }
 
     // Desk snapshot for the v3 UI: the review queue with plain section labels
