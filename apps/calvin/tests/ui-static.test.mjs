@@ -169,12 +169,14 @@ test('round 2 fix 2: Approve and Request changes are hidden when the user cannot
 test('round 2 fix 4: cost per reply names the model and the cost; the top chip shows the session total', () => {
   const js = UI_FILES['libs/ui/public/factory.js']
   assert.match(js, /costUsd: Number\.isFinite\(Number\(inf\?\.costUsd\)\) \? Number\(inf\.costUsd\) : null/)
-  assert.match(js, /const cost = t\.costUsd != null \? `\$\$\{Number\(t\.costUsd\)\.toFixed\(3\)\}` : t\.model \? 'free' : ''/)
+  assert.match(js, /const cost = t\.model \? \(t\.costUsd != null \? formatCost\(t\.costUsd\) : 'free'\) : ''/)
   assert.match(js, /const meta = t\.model \? `\$\{esc\(friendlyModel\(t\.model\)\)\}\$\{where \? ` · \$\{esc\(where\)\}` : ''\}\$\{cost \? ` · \$\{esc\(cost\)\}` : ''\}` : ''/)
   assert.match(js, /const spent = sessionCost\(\)/)
-  assert.match(js, /const spentText = spent > 0 && spent < 0\.1 \? spent\.toFixed\(3\) : spent\.toFixed\(2\)/)
-  assert.match(js, /<span class="cost">\$\$\{spentText\}<\/span>/)
-  assert.match(js, /This session: \$\{turns\} repl\$\{turns === 1 \? 'y' : 'ies'\} · \$\$\{spentText\}/)
+  // One cost format everywhere: <$0.001, 3 decimals under $0.10, 2 above; hidden until the first priced reply.
+  assert.match(js, /function formatCost\(usd\) \{\n  const n = Number\(usd\)\n  if \(!Number\.isFinite\(n\) \|\| n <= 0\) return 'free'\n  if \(n < 0\.001\) return '<\$0\.001'\n  if \(n < 0\.1\) return `\$\$\{n\.toFixed\(3\)\}`\n  return `\$\$\{n\.toFixed\(2\)\}`/)
+  assert.match(js, /const spentText = spent > 0 \? formatCost\(spent\) : ''/)
+  assert.match(js, /\$\{spentText \? `<span class="cost">\$\{esc\(spentText\)\}<\/span>` : ''\}/)
+  assert.match(js, /This session: \$\{turns\} repl\$\{turns === 1 \? 'y' : 'ies'\}\$\{spentText \? ` · \$\{esc\(spentText\)\}` : ''\}/)
 })
 
 test('round 3: one confirmation said once, finished cards, kind in the segment strip, breadcrumb once', () => {

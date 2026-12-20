@@ -255,7 +255,8 @@ test('model-led tier: the model writes the spec and plan drafts; the cards show 
     'Test large and empty exports',
   ])
   assert.deepEqual(tasks.map((t) => t.args.priority), ['high', 'medium', 'high', 'low'])
-  assert.equal(res.spoken, "Saved the plan (4 tasks). Here's the hand-off. Yes to hand it off, or Not now.")
+  assert.match(res.spoken, /^Saved the plan \(4 tasks\)\. Confirm: hand off "Export invoices as CSV" to Claude Code/, 'speech reads the full read-back')
+  assert.equal(res.reply, "Saved the plan (4 tasks). Here's the hand-off. Yes to hand it off, or Not now.")
   assert.equal(res.card.draft, 'handoff')
 })
 
@@ -303,7 +304,8 @@ test('confirmations: the reply is one short line, the card and the spoken form c
   assert.equal(res.pending, true)
   assert.equal(res.reply, 'Approve "Refund rules"? Say yes to record it, or no to cancel.', 'the reply is one short line')
   assert.match(res.spoken, /^Confirm: Approve "Refund rules" — spec, version 1, Tally\. Calvin will save this in CodePlans as you, marked as done by Calvin\. Say yes to confirm, or no to cancel\.$/)
-  assert.equal(res.card.body, res.spoken, 'the card carries the read-back')
+  assert.equal(res.card.body, 'Calvin will save this in CodePlans as you, marked as done by Calvin.', 'the DRAFT card carries one line, never the read-back paragraph')
+  assert.equal(res.card.body.includes('Confirm:'), false)
   assert.equal(/API key|agent-recorded/.test(res.spoken + res.reply + res.card.body), false, 'plain words only')
   // The spoken form keeps the full read-back (voice reads it).
   assert.match(res.spoken, /Calvin will save this in CodePlans as you, marked as done by Calvin\./)
@@ -321,7 +323,7 @@ test('confirmations: the reply is one short line, the card and the spoken form c
   res = await say('Do it tomorrow')
   assert.match(res.reply, /^Defer "Usage metering pipeline" until .*\? Say yes to confirm, or no to cancel\.$/)
   assert.match(res.spoken, /^Confirm: defer "Usage metering pipeline" until /)
-  assert.equal(res.card.body, res.spoken)
+  assert.equal(res.card.body, 'Calvin will defer it in CodePlans for you.')
   assert.equal(fake.writes.filter((w) => w.name === 'defer_review_item').length, 0, 'nothing written before yes')
   res = await say('Yes')
   assert.match(res.spoken, /^Deferred\. "Usage metering pipeline" is out of your queue until /)
@@ -346,7 +348,8 @@ test('finished cards: a confirmed hand-off is reported as handed off, not as ano
   let res = await say('Yes')
   assert.equal(res.card.draft, 'handoff')
   assert.equal(res.reply, "Saved the plan (4 tasks). Here's the hand-off. Yes to hand it off, or Not now.")
-  assert.match(res.card.body, /^Confirm: hand off "Export invoices as CSV" to Claude Code — start a coding session with the spec "Export invoices as CSV" and the 4-task plan as its brief\. Say yes to confirm, or no to cancel\.$/)
+  assert.equal(res.card.body, 'Calvin will start a Claude Code session when you say yes.', 'the hand-off DRAFT carries one line')
+  assert.match(res.spoken, /^Saved the plan \(4 tasks\)\. Confirm: hand off "Export invoices as CSV" to Claude Code — start a coding session with the spec "Export invoices as CSV" and the 4-task plan as its brief\. Say yes to confirm, or no to cancel\.$/, 'the full read-back stays for speech')
   res = await say('Yes')
   assert.equal(harnessCalls.length, 1)
   assert.equal(res.spoken, 'Handed off. Claude Code is working on Export invoices as CSV.')

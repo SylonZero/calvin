@@ -106,7 +106,7 @@ function pendingCard(intent, out, ctx) {
     decision: pending.kind === 'review_deferral' ? 'defer' : pending.decision || 'write',
     version: pending.version || null,
     until: pending.until || null,
-    body: pending.readback || out.speech,
+    body: walkthrough.cardNoteFor(pending),
   }
 }
 
@@ -985,7 +985,7 @@ export class Orchestrator {
       // One confirmation, said once: the card (and the spoken form) carries the
       // full read-back; the reply text is one short line.
       shortReply = walkthrough.shortReadbackForProposal(shaped) || shortDescribeProposal(shaped)
-      card = { type: 'confirm', kindLabel: 'Write read-back', title: toolLabel(shaped.tool), meta: 'proposal', decision: 'write', body: readback }
+      card = { type: 'confirm', kindLabel: 'Write read-back', title: toolLabel(shaped.tool), meta: 'proposal', decision: 'write', body: walkthrough.cardNoteFor({ kind: 'write_proposal', proposal: shaped }) }
       pending = true
       }
     }
@@ -1651,7 +1651,7 @@ export class Orchestrator {
           { label: 'Done when', value: draft.doneWhen.join('; ') },
         ],
         actions: ['Yes', 'Edit', 'Not now'],
-        body: readback,
+        body: walkthrough.SAVE_WORDING,
       },
     }
   }
@@ -1704,7 +1704,7 @@ export class Orchestrator {
           ...plan.tasks.map((t, i) => ({ label: `Task ${i + 1}`, value: t.title })),
         ],
         actions: ['Yes', 'Edit', 'Not now'],
-        body: readback,
+        body: walkthrough.SAVE_WORDING,
       },
     }
   }
@@ -1736,10 +1736,10 @@ export class Orchestrator {
     }
     const next = await this.#runRitualActions(deps)
     const done = `Saved the spec "${draft.title}" (version ${f.spec.version}, draft) in ${product.name}.`
-    const said = `${done} ${next.reply || next.speech || ''}`.trim()
+    // Speech reads the full read-back of the next draft; the thread shows the short line.
     return {
-      speech: said,
-      reply: said,
+      speech: `${done} ${next.speech || next.reply || ''}`.trim(),
+      reply: `${done} ${next.reply || next.speech || ''}`.trim(),
       detail: done,
       card: next.card || this.#ritualCard(r),
       pending: Boolean(ctx.pendingConfirmation),
@@ -1792,8 +1792,14 @@ export class Orchestrator {
     if (!canHandOff) return { speech: done, reply: done, detail: done, card: null, pending: false, confirmationDone: doneCard }
     // Then the hand-off draft, as in the feature loop: spec → plan → hand off.
     const staged = this.#stageFeatureHandoff(f)
-    const said = `${done} ${staged.reply}`.trim()
-    return { speech: said, reply: said, detail: done, card: staged.card, pending: true, confirmationDone: doneCard }
+    return {
+      speech: `${done} ${staged.speech}`.trim(),
+      reply: `${done} ${staged.reply}`.trim(),
+      detail: done,
+      card: staged.card,
+      pending: true,
+      confirmationDone: doneCard,
+    }
   }
 
   #stageFeatureHandoff(f) {
@@ -1833,7 +1839,7 @@ export class Orchestrator {
           { label: 'Coding session', value: 'Claude Code · starts on yes' },
         ],
         actions: ['Yes', 'Not now'],
-        body: readback,
+        body: walkthrough.HANDOFF_WORDING,
       },
     }
   }
@@ -2585,7 +2591,7 @@ export class Orchestrator {
     }
     return {
       speech: `${readback} Say yes to confirm, or no to cancel.`,
-      card: { type: 'confirm', kindLabel: 'Write read-back', title: proposal.title || toolLabel(proposal.tool), meta: 'proposal', decision: 'write', body: readback },
+      card: { type: 'confirm', kindLabel: 'Write read-back', title: proposal.title || toolLabel(proposal.tool), meta: 'proposal', decision: 'write', body: walkthrough.cardNoteFor({ kind: 'write_proposal', proposal }) },
     }
   }
 

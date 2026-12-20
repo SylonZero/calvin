@@ -75,7 +75,8 @@ test('structured cards stay: queue/digest reads, plan summary, DRAFT write read-
   assert.equal(approve.pending, true)
   assert.equal(approve.card.type, 'confirm')
   assert.equal(approve.card.kindLabel, 'Write read-back')
-  assert.match(approve.card.body, /^Confirm: Approve "API Gateway v2 contract"/)
+  assert.equal(approve.card.body, 'Calvin will save this in CodePlans as you, marked as done by Calvin.', 'the approve DRAFT card carries one line, not the read-back paragraph')
+  assert.match(approve.speech, /^Confirm: Approve "API Gateway v2 contract"/, 'the full read-back stays for speech')
   assert.equal(JSON.stringify(approve.card).includes('Alex Chen'), false, 'no user name as card chrome')
 
   const work = await o.handle("What's on my plate?", { modality: 'text' })

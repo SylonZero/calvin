@@ -617,6 +617,18 @@ function friendlyModel(id) {
   if (MODEL_LABELS[slug]) return MODEL_LABELS[slug]
   return slug.replace(/[-_]+/g, ' ').replace(/\b(\d+)b\b/gi, '$1B').replace(/\b\w/g, (c) => c.toUpperCase()).trim()
 }
+/**
+ * One cost format everywhere (top chip, session line, per-reply label):
+ * "<$0.001" while above 0 and under a tenth of a cent, 3 decimals under
+ * $0.10, and 2 decimals above. Zero or no cost reads "free".
+ */
+function formatCost(usd) {
+  const n = Number(usd)
+  if (!Number.isFinite(n) || n <= 0) return 'free'
+  if (n < 0.001) return '<$0.001'
+  if (n < 0.1) return `$${n.toFixed(3)}`
+  return `$${n.toFixed(2)}`
+}
 function modelWhere(inf) {
   if (!inf) return ''
   if (inf.provider === 'anthropic') return 'Anthropic'
@@ -654,8 +666,8 @@ function renderTop() {
   const lastTurn = lastCalvinTurn()
   const openModels = S.modelOpen
   const spent = sessionCost()
-  // Small open-model replies cost fractions of a cent: show 3 decimals under $0.10.
-  const spentText = spent > 0 && spent < 0.1 ? spent.toFixed(3) : spent.toFixed(2)
+  // No cost is shown until the first priced reply.
+  const spentText = spent > 0 ? formatCost(spent) : ''
   const models = S.models.length ? S.models : inf?.model ? [inf.model] : []
   const autoDesc = inf?.enabled
     ? `Quick questions run on ${inf.locality === 'local' ? `${m.name} on this Mac` : 'the configured model'}. Planning, reviews and memory run on ${m.name} through ${inf.label || 'the configured provider'}${inf.locality === 'cloud' ? ' (open model, leaves this Mac)' : ''}.`
@@ -674,8 +686,8 @@ function renderTop() {
       <span class="dot ${c.agent ? '' : 'missing'}"></span><span class="lbl">Claude Code</span>
     </button>
     <div class="mwrap">
-      <button class="tbtn model" data-act="model" aria-expanded="${openModels}" aria-haspopup="dialog" aria-label="Model answering: ${esc(m.chip)}. Session cost $${spentText}">
-        <span>${esc(m.chip)}</span><span class="cost">$${spentText}</span>
+      <button class="tbtn model" data-act="model" aria-expanded="${openModels}" aria-haspopup="dialog" aria-label="Model answering: ${esc(m.chip)}${spentText ? `. Session cost ${esc(spentText)}` : ''}">
+        <span>${esc(m.chip)}</span>${spentText ? `<span class="cost">${esc(spentText)}</span>` : ''}
       </button>
       ${openModels ? `<div class="pop" role="dialog" aria-label="Who answers">
         <span class="eyebrow">Who answers</span>
@@ -686,7 +698,7 @@ function renderTop() {
           const desc = `${inf?.label || 'Model'} · ${inf?.locality === 'cloud' ? 'cloud (leaves this Mac)' : 'on this Mac'} · ${inf?.tier === 'model-led' ? 'model-led' : 'routed'}`
           return `<button class="opt" role="radio" aria-checked="${checked}" data-act="pickModel" data-v="${esc(id)}"><span class="radio"></span><span><b>${esc(name)}</b><span class="d">${esc(desc)}</span></span></button>`
         }).join('')}
-        <div class="usage">This session: ${turns} repl${turns === 1 ? 'y' : 'ies'} · $${spentText}${lastTurn?.model ? ` · last reply by ${esc(friendlyModel(lastTurn.model))}` : ''}. ${inf?.enabled ? 'Pick a model to change who answers.' : 'Open Settings to configure a model.'}</div>
+        <div class="usage">This session: ${turns} repl${turns === 1 ? 'y' : 'ies'}${spentText ? ` · ${esc(spentText)}` : ''}${lastTurn?.model ? ` · last reply by ${esc(friendlyModel(lastTurn.model))}` : ''}. ${inf?.enabled ? 'Pick a model to change who answers.' : 'Open Settings to configure a model.'}</div>
       </div>` : ''}
     </div>
     <button class="tbtn" data-act="panel" data-v="offers" aria-label="Offers, ${nOff} open">${ICON.bell}<span class="lbl">Offers</span>${nOff ? `<span class="count">${nOff}</span>` : ''}</button>
@@ -1002,7 +1014,7 @@ function turnHTML(t) {
   // Per-reply label, as in the mockup: "DeepSeek V4.1 Flash · Fireworks · $0.004".
   const infCfg = S.cfg?.inference || null
   const where = t.model ? modelWhere({ provider: t.provider || infCfg?.provider, locality: infCfg?.locality, label: infCfg?.label }) : ''
-  const cost = t.costUsd != null ? `$${Number(t.costUsd).toFixed(3)}` : t.model ? 'free' : ''
+  const cost = t.model ? (t.costUsd != null ? formatCost(t.costUsd) : 'free') : ''
   const meta = t.model ? `${esc(friendlyModel(t.model))}${where ? ` · ${esc(where)}` : ''}${cost ? ` · ${esc(cost)}` : ''}` : ''
   const looked = t.toolCalls?.length
     ? `<details class="looked"><summary>Looked at ${t.toolCalls.length} step${t.toolCalls.length === 1 ? '' : 's'}</summary><div class="raw mono"><span class="eyebrow">Developer detail</span>${t.toolCalls.map((c) => `<div>${esc(c.name)} · ${c.ok ? 'ok' : 'failed'} · ${esc(c.durationMs ?? 0)} ms${c.summary ? ` · ${esc(String(c.summary).slice(0, 120))}` : ''}</div>`).join('')}</div></details>`
