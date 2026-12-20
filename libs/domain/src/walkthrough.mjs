@@ -250,7 +250,7 @@ export function walkthroughModelContext(walk, ctx = {}) {
   return [
     'QUEUE WALKTHROUGH — you are guiding the user through their review queue, one item at a time. The application owns the agenda, the cursor, the outcomes and the next-item offer; you handle the conversation for the current item only.',
     '',
-    `Current item (${walk.cursor + 1} of ${walk.agenda.length}): "${item.title}" — ${item.subjectType === 'spec' ? 'spec' : 'code plan'}${item.productName ? `, ${item.productName}` : ''}, ${sectionLabel(item.section)}, version ${item.version ?? '?'}, reviewId ${item.reviewId || 'none'}.`,
+    `Current item (${walk.cursor + 1} of ${walk.agenda.length}): "${item.title}" — ${item.subjectType === 'spec' ? 'spec' : 'code plan'} (id ${item.subjectId})${item.productName ? `, ${item.productName}` : ''}, ${sectionLabel(item.section)}, version ${item.version ?? '?'}, reviewId ${item.reviewId || 'none'}.`,
     brief,
     `What is left after it: ${left.length ? `${left.length} item${left.length === 1 ? '' : 's'} — next: ${left.slice(0, 2).map((i) => i.headline).join('; ')}` : 'nothing, this is the last item.'}`,
     `Outcomes so far: ${outcomes.length ? outcomes.join('; ') : 'none yet'}.`,
@@ -259,7 +259,8 @@ export function walkthroughModelContext(walk, ctx = {}) {
     'How to handle this item:',
     '- Say the headline and summarise what changed from the item brief above. For specs rely on diff_spec (never read the whole body); for plans use get_code_plan. Surface open comments with list_comments. Read a section only when the user asks (get_spec_outline, get_spec_section).',
     '- Ask for a decision: approve, request changes, comment, defer, or skip.',
-    `- To record anything, call the write tool: decide_review (reviewId ${item.reviewId || '—'}, expectedVersion ${item.version ?? '?'}), approve_spec, add_comment, or defer_review_item (untilChanged: true for "not now"). The application reads it back and asks for an explicit yes; never claim it is recorded.`,
+    `- Use the right id: diff_spec, get_spec_outline, get_spec_section and list_comments (subjectType "${item.subjectType}") take the item id ${item.subjectId} — not the reviewId. decide_review (reviewId ${item.reviewId || '—'}, expectedVersion ${item.version ?? '?'}), add_comment and defer_review_item use the reviewId. approve_spec is for specs only.`,
+    '- To record anything, call the write tool: decide_review (reviewId, expectedVersion, decision), approve_spec, add_comment, or defer_review_item (untilChanged: true for "not now"). The application reads it back and asks for an explicit yes; never claim it is recorded.',
     '- Never record or propose anything the user did not state. Never offer a decision when the user cannot decide the item.',
     `- If the user asks something off-agenda, answer briefly from the tools, then bring them back to "${item.title}".`,
     '- Reply in 2 to 4 short spoken sentences. The application adds the closing question and the next-item offer itself.',

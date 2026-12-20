@@ -551,7 +551,7 @@ export class Orchestrator {
     const card = out.card || defaultCard(intent, out, ctx)
     ctx.lastIntent = { intent: intent.intent, args: intent.args || {} }
     if (!repeated) ctx.lastTurn = { key: repeatKey, intent: intent.intent, args: intent.args || {} }
-    ctx.history.push({ role: 'assistant', text: out.speech, modality: turnModality, at: new Date().toISOString() })
+    ctx.history.push({ role: 'assistant', text: out.speech, modality: turnModality, at: new Date().toISOString(), ...(modelLedTurn?.exchange?.length ? { exchange: modelLedTurn.exchange } : {}) })
     const actions = [...toolCalls.map((t) => ({ type: 'tool', name: t.name, ok: t.ok, durationMs: t.durationMs })), ...(out.extraActions || [])]
     return {
       utterance,
@@ -592,9 +592,14 @@ export class Orchestrator {
     // Same order on every request so Anthropic prompt caching hits: the cached
     // prefix is the tool list (then the stable system prompt), byte for byte.
     tools.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-    const history = (ctx.history || [])
-      .slice(-7, -1)
-      .map((h) => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: String(h.text || '').slice(0, 500) }))
+    // Earlier model-led turns go back as they were sent (tool rounds, the
+    // model's own content blocks included), so the reasoning and the cached
+    // prefix survive; other turns stay plain text.
+    const history = []
+    for (const h of (ctx.history || []).slice(-7, -1)) {
+      if (h.role === 'assistant' && Array.isArray(h.exchange) && h.exchange.length) history.push(...h.exchange)
+      else history.push({ role: h.role === 'assistant' ? 'assistant' : 'user', content: String(h.text || '').slice(0, 500) })
+    }
     let ack = null
     let result
     let error = null
@@ -695,7 +700,7 @@ export class Orchestrator {
       pending,
       extraActions,
     }
-    return { out, ack, error }
+    return { out, ack, error, exchange: result.exchange || [] }
   }
 
   /** Confirm a model-led write proposal: execute it now (and only now). */

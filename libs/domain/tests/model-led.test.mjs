@@ -299,3 +299,91 @@ test('author close-out writes (mark task done, resolve work item) are proposed, 
   assert.equal(writeCalls[0].name, 'update_task_status')
   assert.deepEqual(writeCalls[0].args, { id: 't1', status: 'done' })
 })
+
+test('model-led: a max_tokens cut-off never runs the half-formed tool call; retries once with more room, then falls back', async () => {
+  const { connectors, calls } = registry()
+  const seen = []
+  const cutOff = { content: 'Partial thought…', toolCalls: [{ id: 'c1', name: 'get_review_queue', args: {} }], stopReason: 'max_tokens' }
+  const provider = {
+    id: 'scripted',
+    model: 'scripted-model',
+    async chatWithTools(req) {
+      seen.push(req)
+      return cutOff
+    },
+  }
+  const res = await runModelLedTurn({
+    provider,
+    tools: connectors.tools('registry'),
+    messages: [{ role: 'user', content: 'What is waiting?' }],
+    callTool: async (name, args) => { calls.push({ name, args }); return {} },
+  })
+  assert.equal(seen.length, 2, 'retried once')
+  assert.equal(seen[0].maxTokens, undefined, 'first try uses the provider default (8000)')
+  assert.equal(seen[1].maxTokens, 16000, 'the retry asks for more room')
+  assert.equal(calls.length, 0, 'the cut-off tool call never ran')
+  assert.equal(res.proposals.length, 0)
+  assert.equal(res.reply, 'Sorry, let me try that again.')
+  assert.equal(res.stopReason, 'max_tokens')
+
+  // A retry that succeeds is used normally.
+  let n = 0
+  const good = { content: 'One review is waiting.', toolCalls: [], stopReason: 'end_turn' }
+  const flaky = { id: 'scripted', model: 'scripted-model', async chatWithTools() { n++; return n === 1 ? cutOff : good } }
+  const ran = []
+  const ok = await runModelLedTurn({ provider: flaky, tools: connectors.tools('registry'), messages: [{ role: 'user', content: 'hi' }], callTool: async (name) => { ran.push(name); return {} } })
+  assert.equal(ok.reply, 'One review is waiting.')
+  assert.equal(n, 2)
+  assert.equal(ran.length, 0, 'the cut-off tool call still never ran')
+})
+
+test('model-led: a refusal says so plainly and logs stop_details.category', async () => {
+  const { connectors } = registry()
+  const provider = { id: 'scripted', model: 'scripted-model', async chatWithTools() { return { content: '', toolCalls: [], stopReason: 'refusal', stopDetails: { category: 'cyber' } } } }
+  const logs = []
+  const origWarn = console.warn
+  console.warn = (...a) => logs.push(a.join(' '))
+  let res
+  try {
+    res = await runModelLedTurn({ provider, tools: connectors.tools('registry'), messages: [{ role: 'user', content: 'do something disallowed' }], callTool: async () => ({}) })
+  } finally {
+    console.warn = origWarn
+  }
+  assert.equal(res.reply, "I can't help with that request.")
+  assert.deepEqual(res.refusal, { category: 'cyber' })
+  assert.equal(res.stopReason, 'refusal')
+  assert.ok(logs.some((l) => /refusal/.test(l) && /cyber/.test(l)), `logged the category (got ${JSON.stringify(logs)})`)
+})
+
+test('model-led: the exchange (tool rounds, model content blocks, final reply) is kept for the next turn', async () => {
+  const { connectors } = registry()
+  const blocks = [{ type: 'thinking', thinking: '', signature: 'sig-1' }, { type: 'text', text: 'Checking.' }, { type: 'tool_use', id: 't1', name: 'get_review_queue', input: {} }]
+  const provider = scriptedProvider([
+    { content: 'Checking.', toolCalls: [{ id: 't1', name: 'get_review_queue', args: {} }], providerContent: blocks, stopReason: 'tool_use' },
+    { content: 'One review is waiting.', toolCalls: [], stopReason: 'end_turn' },
+  ])
+  const res = await runModelLedTurn({ provider, tools: connectors.tools('registry'), messages: [{ role: 'user', content: 'What is waiting?' }], callTool: async () => ({ total: 1 }) })
+  assert.equal(res.exchange.length, 3)
+  assert.equal(res.exchange[0].role, 'assistant')
+  assert.deepEqual(res.exchange[0].providerContent, blocks, 'the model content blocks are kept as received')
+  assert.equal(res.exchange[1].role, 'tool')
+  assert.deepEqual(res.exchange[2], { role: 'assistant', content: 'One review is waiting.' })
+})
+
+test('orchestrator: the next model-led turn sees the earlier tool rounds as they were sent', async () => {
+  const { connectors } = registry()
+  const provider = scriptedProvider([
+    { content: 'Checking.', toolCalls: [{ id: 't1', name: 'get_review_queue', args: {} }], providerContent: [{ type: 'text', text: 'Checking.' }, { type: 'tool_use', id: 't1', name: 'get_review_queue', input: {} }], stopReason: 'tool_use' },
+    { content: 'One review is waiting.', toolCalls: [], stopReason: 'end_turn' },
+    { content: 'Still one review.', toolCalls: [], stopReason: 'end_turn' },
+  ])
+  const o = new Orchestrator({ client: { callTool: async () => ({}) }, user: { name: 'Alex' }, inference: provider, connectors, tier: 'model-led' })
+  await o.handle('What is waiting?', { modality: 'text' })
+  await o.handle('Anything else?', { modality: 'text' })
+  const second = provider.seen[2].messages
+  // The first turn comes back with its assistant tool_calls message and its tool result, then the new user turn.
+  const assistantTool = second.find((m) => m.role === 'assistant' && Array.isArray(m.tool_calls))
+  assert.ok(assistantTool, 'the earlier tool round is in the history')
+  assert.ok(second.some((m) => m.role === 'tool' && m.tool_call_id === 't1'))
+  assert.equal(second.at(-1).content, 'Anything else?')
+})

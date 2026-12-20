@@ -351,3 +351,103 @@ test('anthropic prompt caching: stable/dynamic system blocks, last tool breakpoi
   await a.chatWithTools({ system: 'PLAIN', messages: [{ role: 'user', content: 'hi' }], tools })
   assert.equal(calls[2].body.system, 'PLAIN')
 })
+
+test('anthropic provider: request body carries effort, 8000 max_tokens, fallbacks and the fallback beta header', async () => {
+  const { AnthropicProvider } = await import('../inference/cloud.mjs')
+  const calls = []
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, headers: init.headers, body: JSON.parse(init.body) })
+    return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } }) }
+  }
+  const a = new AnthropicProvider({ apiKey: 'sk-ant', model: 'claude-sonnet-5-5', fetchImpl })
+  const r = await a.chatWithTools({ system: 'sys', messages: [{ role: 'user', content: 'hi' }], tools: [{ name: 'get_spec', description: 'Read', inputSchema: { type: 'object', properties: { id: { type: 'string' } } } }] })
+  const body = calls[0].body
+  assert.deepEqual(body.output_config, { effort: 'low' }, 'effort is set explicitly (low by default for spoken turns)')
+  assert.equal(body.max_tokens, 8000, 'max_tokens is a generous ceiling, not a target')
+  assert.equal(body.fallbacks, 'default')
+  assert.equal(calls[0].headers['anthropic-beta'], 'server-side-fallback-2026-07-01')
+  assert.equal(r.stopReason, 'end_turn')
+  assert.ok(Array.isArray(r.providerContent) && r.providerContent[0].type === 'text')
+  // effort is configurable, and the provider keeps it on the request
+  const medium = new AnthropicProvider({ apiKey: 'sk-ant', model: 'claude-sonnet-5-5', fetchImpl, effort: 'medium' })
+  await medium.chatWithTools({ system: 'sys', messages: [{ role: 'user', content: 'hi' }], tools: [] })
+  assert.deepEqual(calls[1].body.output_config, { effort: 'medium' })
+  // ping() (max_tokens 8) still succeeds even though it stops at max_tokens.
+  const probeFetch = async () => ({ ok: true, json: async () => ({ model: 'claude-sonnet-5-5', content: [], stop_reason: 'max_tokens' }) })
+  const p = new AnthropicProvider({ apiKey: 'sk-ant', model: 'claude-sonnet-5-5', fetchImpl: probeFetch })
+  const probe = await p.probe()
+  assert.equal(probe.ok, true)
+})
+
+test('anthropic provider: three-round tool loop sends earlier assistant content back exactly as received (thinking blocks included)', async () => {
+  const { AnthropicProvider } = await import('../inference/cloud.mjs')
+  const calls = []
+  const round1 = [
+    { type: 'thinking', thinking: '', signature: 'sig-round-1' },
+    { type: 'text', text: 'Let me look at the spec.' },
+    { type: 'tool_use', id: 'tu1', name: 'get_spec', input: { id: 's1' } },
+  ]
+  const round2 = [
+    { type: 'thinking', thinking: '', signature: 'sig-round-2' },
+    { type: 'tool_use', id: 'tu2', name: 'diff_spec', input: { id: 's1' } },
+  ]
+  const round3 = [{ type: 'text', text: 'Done.' }]
+  const responses = [
+    { content: round1, stop_reason: 'tool_use', usage: { input_tokens: 10 } },
+    { content: round2, stop_reason: 'tool_use', usage: { input_tokens: 10 } },
+    { content: round3, stop_reason: 'end_turn', usage: { input_tokens: 10 } },
+  ]
+  const fetchImpl = async (url, init) => {
+    calls.push(JSON.parse(init.body))
+    return { ok: true, json: async () => responses.shift() }
+  }
+  const a = new AnthropicProvider({ apiKey: 'sk-ant', model: 'claude-sonnet-5-5', fetchImpl })
+  const tools = [{ name: 'get_spec', description: 'Read', inputSchema: { type: 'object', properties: { id: { type: 'string' } } } }, { name: 'diff_spec', description: 'Diff', inputSchema: { type: 'object', properties: { id: { type: 'string' } } } }]
+  const messages = [{ role: 'user', content: 'Review s1' }]
+  // Round 1
+  const r1 = await a.chatWithTools({ system: 'sys', messages, tools })
+  assert.deepEqual(r1.providerContent, round1)
+  messages.push({ role: 'assistant', content: r1.content, tool_calls: r1.toolCalls, providerContent: r1.providerContent })
+  messages.push({ role: 'tool', tool_call_id: 'tu1', content: '{"title":"Spec"}' })
+  // Round 2: the assistant content sent back is the round-1 array, byte for byte.
+  const r2 = await a.chatWithTools({ system: 'sys', messages, tools })
+  assert.deepEqual(calls[1].messages[1], { role: 'assistant', content: round1 })
+  assert.deepEqual(calls[1].messages[1].content[0], round1[0], 'thinking block and its signature are intact')
+  messages.push({ role: 'assistant', content: r2.content, tool_calls: r2.toolCalls, providerContent: r2.providerContent })
+  messages.push({ role: 'tool', tool_call_id: 'tu2', content: '{"fromVersion":1}' })
+  // Round 3: both earlier assistant turns are untouched.
+  await a.chatWithTools({ system: 'sys', messages, tools })
+  assert.deepEqual(calls[2].messages[1].content, round1)
+  assert.deepEqual(calls[2].messages[3].content, round2)
+  // Without providerContent the provider falls back to rebuilt blocks.
+  const fallbackCalls = []
+  const b = new AnthropicProvider({ apiKey: 'sk-ant', model: 'claude-sonnet-5-5', fetchImpl: async (u, i) => { fallbackCalls.push(JSON.parse(i.body)); return { ok: true, json: async () => ({ content: round3, stop_reason: 'end_turn' }) } } })
+  await b.chatWithTools({ system: 'sys', messages: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'text', tool_calls: [{ id: 'x', name: 'get_spec', args: { id: 's1' } }] }, { role: 'tool', tool_call_id: 'x', content: '{}' }], tools })
+  assert.deepEqual(fallbackCalls[0].messages[1], { role: 'assistant', content: [{ type: 'text', text: 'text' }, { type: 'tool_use', id: 'x', name: 'get_spec', input: { id: 's1' } }] })
+})
+
+test('anthropic provider: parallel tool calls come back as one user message with is_error on the failed result', async () => {
+  const { AnthropicProvider } = await import('../inference/cloud.mjs')
+  const calls = []
+  const fetchImpl = async (url, init) => {
+    calls.push(JSON.parse(init.body))
+    return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn' }) }
+  }
+  const a = new AnthropicProvider({ apiKey: 'sk-ant', model: 'claude-sonnet-5-5', fetchImpl })
+  await a.chatWithTools({
+    system: 'sys',
+    messages: [
+      { role: 'user', content: 'Review s1' },
+      { role: 'assistant', content: '', tool_calls: [{ id: 'tu1', name: 'get_spec', args: { id: 's1' } }, { id: 'tu2', name: 'diff_spec', args: { id: 's1' } }] },
+      { role: 'tool', tool_call_id: 'tu1', content: '{"title":"Spec"}' },
+      { role: 'tool', tool_call_id: 'tu2', content: '{"error":"not allowed in this ritual"}' },
+    ],
+    tools: [],
+  })
+  const msgs = calls[0].messages
+  assert.equal(msgs.length, 3, 'user, assistant, ONE user message with both results')
+  assert.equal(msgs[2].role, 'user')
+  assert.deepEqual(msgs[2].content.map((b) => [b.type, b.tool_use_id, Boolean(b.is_error)]), [['tool_result', 'tu1', false], ['tool_result', 'tu2', true]])
+  assert.equal(msgs[2].content[0].is_error, undefined)
+  assert.equal(msgs[2].content[1].content, '{"error":"not allowed in this ritual"}')
+})

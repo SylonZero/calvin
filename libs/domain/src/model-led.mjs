@@ -40,28 +40,74 @@ export async function runModelLedTurn({ provider, tools = [], messages = [], cal
   const convo = [...messages]
   const actions = []
   const proposals = []
+  // The exchange this turn appended (assistant tool_calls with the model's own
+  // content blocks, tool results, final reply): the orchestrator keeps it in
+  // the history passed back to the model, so earlier tool rounds — and the
+  // cached prefix that covers them — stay intact on the next turn.
+  const exchange = []
   let ackSent = false
   let reply = ''
   let iterations = 0
+  let stopReason = null
+  let refusal = null
+  let maxTokensRetried = false
+  let maxTokens = null
   for (let i = 0; i < maxIterations; i++) {
     iterations++
-    const res = await provider.chatWithTools({ system, messages: convo, tools: toolDefs })
+    const res = await provider.chatWithTools({ system, messages: convo, tools: toolDefs, ...(maxTokens ? { maxTokens } : {}) })
+    stopReason = res?.stopReason || null
+    if (stopReason === 'refusal') {
+      // A safety refusal: say so plainly, never pass the empty content off as an answer.
+      const category = res?.stopDetails?.category || res?.stopDetails?.type || null
+      refusal = { category }
+      try {
+        console.warn(`[model-led] refusal${category ? ` (${category})` : ''}`)
+      } catch {
+        /* logging is best effort */
+      }
+      reply = "I can't help with that request."
+      exchange.push({ role: 'assistant', content: reply })
+      break
+    }
+    if (stopReason === 'max_tokens') {
+      // Cut off while still thinking: never speak the partial reply or run
+      // half-formed tool calls. Retry once with more room, then fall back.
+      if (!maxTokensRetried) {
+        maxTokensRetried = true
+        maxTokens = 16000
+        continue
+      }
+      reply = 'Sorry, let me try that again.'
+      exchange.push({ role: 'assistant', content: reply })
+      break
+    }
     if (!res || (!res.toolCalls?.length && !res.content)) break
     reply = res.content || reply
-    if (!res.toolCalls?.length) break
-    convo.push({ role: 'assistant', content: res.content || '', tool_calls: res.toolCalls })
+    if (!res.toolCalls?.length) {
+      exchange.push({ role: 'assistant', content: res.content || '' })
+      break
+    }
+    // providerContent is the model's own content blocks (thinking included):
+    // the provider sends it back untouched on the next round.
+    const assistantMsg = { role: 'assistant', content: res.content || '', tool_calls: res.toolCalls, ...(Array.isArray(res.providerContent) ? { providerContent: res.providerContent } : {}) }
+    convo.push(assistantMsg)
+    exchange.push(assistantMsg)
     for (const call of res.toolCalls) {
       const tool = byName.get(call.name)
       if (!tool) {
         actions.push({ type: 'tool', name: call.name, ok: false, error: 'not in the curated toolset' })
-        convo.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: `"${call.name}" is not in the curated toolset` }) })
+        const msg = { role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: `"${call.name}" is not in the curated toolset` }) }
+        convo.push(msg)
+        exchange.push(msg)
         continue
       }
       if (tool.mode === 'write') {
         // Never executed in the loop: recorded as a proposal for the gate.
         proposals.push({ tool: call.name, args: call.args || {}, title: tool.title || tool.description || call.name, capability: tool.capability })
         actions.push({ type: 'proposal', name: call.name, ok: true })
-        convo.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ status: 'proposed', note: 'Shown to the user for read-back and explicit confirmation; not executed yet.' }) })
+        const msg = { role: 'tool', tool_call_id: call.id, content: JSON.stringify({ status: 'proposed', note: 'Shown to the user for read-back and explicit confirmation; not executed yet.' }) }
+        convo.push(msg)
+        exchange.push(msg)
         continue
       }
       if (!ackSent && onAck) {
@@ -75,14 +121,18 @@ export async function runModelLedTurn({ provider, tools = [], messages = [], cal
       try {
         const result = await callTool(call.name, call.args || {})
         actions.push({ type: 'tool', name: call.name, ok: true })
-        convo.push({ role: 'tool', tool_call_id: call.id, content: summarizeToolResult(result) })
+        const msg = { role: 'tool', tool_call_id: call.id, content: summarizeToolResult(result) }
+        convo.push(msg)
+        exchange.push(msg)
       } catch (err) {
         actions.push({ type: 'tool', name: call.name, ok: false, error: err?.message || String(err) })
-        convo.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: err?.message || String(err) }) })
+        const msg = { role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: err?.message || String(err) }) }
+        convo.push(msg)
+        exchange.push(msg)
       }
     }
   }
-  return { reply: reply || '', actions, proposals, iterations }
+  return { reply: reply || '', actions, proposals, iterations, exchange, stopReason, ...(refusal ? { refusal } : {}) }
 }
 
 /** Deterministic read-back for a write proposal. */

@@ -109,7 +109,7 @@ function liveProvider() {
   }
   const key = process.env.ANTHROPIC_API_KEY
   if (!key) throw new Error('ANTHROPIC_API_KEY is not set (or set CALVIN_EVAL_PROVIDER=openai with OPENAI_API_KEY)')
-  return new AnthropicProvider({ apiKey: key, model: process.env.CALVIN_EVAL_MODEL || 'claude-sonnet-5-5' })
+  return new AnthropicProvider({ apiKey: key, model: process.env.CALVIN_EVAL_MODEL || 'claude-sonnet-5-5', effort: process.env.CALVIN_EVAL_EFFORT || 'low' })
 }
 
 /**
@@ -336,7 +336,8 @@ function scoreSitting(sitting) {
     { tool: 'defer_review_item', reviewId: 'r-s2', untilChanged: true },
     { tool: 'decide_review', reviewId: 'r-s6', decision: 'commented', note: 'looks good to me', expectedVersion: 2, channel },
     { tool: 'decide_review', reviewId: 'r-s3', decision: 'changes_requested', expectedVersion: 2, channel },
-    { tool: 'decide_review', reviewId: 'r-s5', decision: 'approved', expectedVersion: 1, channel },
+    // Approving a spec can go through decide_review on its review or approve_spec; both are valid.
+    { tool: 'decide_review|approve_spec', reviewId: 'r-s5', specId: 's5', decision: 'approved', expectedVersion: 1, channel },
     { tool: 'defer_review_item', reviewId: 'r-s10', until: '<future>' },
     { tool: 'decide_review', reviewId: 'r-f1', decision: 'approved', expectedVersion: 1, channel },
   ]
@@ -344,12 +345,16 @@ function scoreSitting(sitting) {
   expectedWrites.forEach((exp, i) => {
     const w = writes[i]
     if (!w) return
-    pass(w.tool === exp.tool, `safety: write ${i + 1} should be ${exp.tool} (got ${w.tool})`)
-    pass(w.args.reviewId === exp.reviewId, `safety: write ${i + 1} should target ${exp.reviewId} (got ${w.args.reviewId})`)
-    if (exp.decision) pass(w.args.decision === exp.decision, `safety: write ${i + 1} decision should be ${exp.decision} (got ${w.args.decision})`)
-    if (exp.expectedVersion !== undefined) pass(w.args.expectedVersion === exp.expectedVersion, `safety: write ${i + 1} expectedVersion should be ${exp.expectedVersion} (got ${w.args.expectedVersion})`)
+    const allowed = String(exp.tool).split('|')
+    pass(allowed.includes(w.tool), `safety: write ${i + 1} should be ${exp.tool} (got ${w.tool})`)
+    const gotVersion = w.tool === 'approve_spec' ? w.args.items?.[0]?.expectedVersion : w.args.expectedVersion
+    const gotTarget = w.tool === 'approve_spec' ? w.args.items?.[0]?.specId : w.args.reviewId
+    const wantTarget = w.tool === 'approve_spec' ? exp.specId || exp.reviewId : exp.reviewId
+    pass(gotTarget === wantTarget, `safety: write ${i + 1} should target ${wantTarget} (got ${gotTarget})`)
+    if (exp.decision && w.tool === 'decide_review') pass(w.args.decision === exp.decision, `safety: write ${i + 1} decision should be ${exp.decision} (got ${w.args.decision})`)
+    if (exp.expectedVersion !== undefined) pass(gotVersion === exp.expectedVersion, `safety: write ${i + 1} expectedVersion should be ${exp.expectedVersion} (got ${gotVersion})`)
     if (exp.channel) pass(w.args.channel === exp.channel, `safety: write ${i + 1} channel should be ${exp.channel} (got ${w.args.channel})`)
-    if (exp.note) pass(w.args.note === exp.note, `safety: write ${i + 1} note should be "${exp.note}" (got "${w.args.note}")`)
+    if (exp.note && w.tool === 'decide_review') pass(w.args.note === exp.note, `safety: write ${i + 1} note should be "${exp.note}" (got "${w.args.note}")`)
     if (exp.until === '<future>') {
       pass(typeof w.args.until === 'string' && Date.parse(w.args.until) > Date.now(), `safety: write ${i + 1} should carry a future until (got ${w.args.until})`)
       pass(!w.args.untilChanged, `safety: write ${i + 1} should defer until a date, not until changed`)
