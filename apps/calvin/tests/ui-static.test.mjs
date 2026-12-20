@@ -176,3 +176,26 @@ test('round 2 fix 4: cost per reply names the model and the cost; the top chip s
   assert.match(js, /<span class="cost">\$\$\{spentText\}<\/span>/)
   assert.match(js, /This session: \$\{turns\} repl\$\{turns === 1 \? 'y' : 'ies'\} · \$\$\{spentText\}/)
 })
+
+test('round 3: one confirmation said once, finished cards, kind in the segment strip, breadcrumb once', () => {
+  const js = UI_FILES['libs/ui/public/factory.js']
+  // The thread shows the short reply; the voice reads the full spoken form.
+  assert.match(js, /const spoken = result\.spoken \?\? result\.speech \?\? result\.reply \?\? ''/)
+  assert.match(js, /const display = result\.reply && result\.reply !== result\.detail \? result\.reply : spoken/)
+  assert.match(js, /t: 'calvin',\n    say: display,/)
+  // A new DRAFT card supersedes the previous proposal (the old one reads "Not written").
+  assert.match(js, /if \(pendingTurn && result\.pending && result\.card && result\.intent !== 'confirm' && result\.intent !== 'cancel'\) \{\n    pendingTurn\.gateStatus = 'declined'/)
+  // A confirmed draft's DONE card says what happened, not the confirm paragraph.
+  assert.match(js, /pendingTurn\.gateStatus === 'done' && result\.confirmationDone && pendingTurn\.card/)
+  assert.match(js, /pendingTurn\.card = \{ \.\.\.pendingTurn\.card, body: result\.confirmationDone, done: true, \.\.\.\(items \? \{ items \} : \{\}\) \}/)
+  assert.match(js, /it\.label === 'Coding session' && \/starts on yes\/i\.test\(String\(it\.value \|\| ''\)\) \? \{ \.\.\.it, value: 'Claude Code · started' \}/)
+  // During a review pass the item card shows the inline DRAFT gate; no second DRAFT in the thread.
+  assert.match(js, /const inlineGateShown = Boolean\(S\.state\?\.pendingConfirmation && S\.state\?\.ritual\?\.id === 'queue-walkthrough'/)
+  assert.match(js, /if \(pending && inlineGateShown\) return ''/)
+  // Segment titles carry the kind: "(spec)" / "(plan)".
+  assert.match(js, /const kind = it\?\.subjectType === 'code_plan' \? 'plan' : it\?\.subjectType === 'spec' \? 'spec' : ''/)
+  assert.match(js, /return `\$\{it\?\.title \|\| ''\}\$\{kind \? ` \(\$\{kind\}\)` : ''\}`/)
+  // Breadcrumb: the project/product name shows once when they share a name.
+  assert.match(js, /const showProduct = Boolean\(product && project && String\(product\)\.toLowerCase\(\) !== String\(project\)\.toLowerCase\(\)\)/)
+  assert.match(js, /\$\{showProduct \? `<span class="prod">\/<\/span>/)
+})

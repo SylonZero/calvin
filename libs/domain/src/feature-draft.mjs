@@ -92,7 +92,20 @@ function specBody({ goal, inScope, outOfScope, doneWhen }) {
   ].join('\n')
 }
 
-/** A draft spec: the four plain sections shown on the DRAFT card and written to CodePlans on yes. */
+/**
+ * Phrases that only the template fallback produces (never on the model-led
+ * tier). The template task titles ("Add tests for <feature>", ...) are checked
+ * whole in the eval, so a model task like "Add tests for CSV output" is fine.
+ */
+export const TEMPLATE_PHRASES = Object.freeze([
+  'The change needed for this',
+  'Anything not described here',
+  'Add the entry point for',
+  'Build the server side of',
+  'Handle edge cases for',
+])
+
+/** A draft spec (template fallback): the four plain sections on the DRAFT card, written on yes. */
 export function draftSpec({ title, feature, productName = null }) {
   const goal = outcomePhrase(feature)
   const inScope = [`The change needed for this${productName ? ` in ${productName}` : ''}, end to end`]
@@ -106,7 +119,171 @@ export function draftSpec({ title, feature, productName = null }) {
     inScope,
     outOfScope,
     doneWhen,
+    source: 'template',
     body: specBody({ goal, inScope, outOfScope, doneWhen }),
+  }
+}
+
+// ---------- model-written drafts (model-led tier) ----------
+
+const DRAFT_PLAIN_WORDS = 'Plain words only — never say "catch-up", "triage", "last required reviewer", "write-scoped key", "ratify", "API key" or "agent-recorded".'
+
+/** System prompt for the spec-draft call: JSON only. */
+export const SPEC_DRAFT_SYSTEM_PROMPT = `You are Calvin, drafting a short product spec for a solo builder's software factory. Reply with JSON only: no prose, no markdown fences, no comments. ${DRAFT_PLAIN_WORDS}`
+
+/** System prompt for the plan-draft call: JSON only. */
+export const PLAN_DRAFT_SYSTEM_PROMPT = `You are Calvin, drafting a short code plan for a solo builder's software factory. Reply with JSON only: no prose, no markdown fences, no comments. ${DRAFT_PLAIN_WORDS}`
+
+/** The user prompt for the spec draft: the builder's sentence + product context. */
+export function specDraftPrompt({ feature, title, productName = null, existingSpecs = [] }) {
+  const specs = Array.isArray(existingSpecs) ? existingSpecs.filter(Boolean).slice(0, 4) : []
+  return [
+    `The builder asked for: "${feature}"`,
+    `Title: ${title}`,
+    productName ? `Product: ${productName}` : null,
+    specs.length ? `Existing specs in this product (context only — do not copy them): ${specs.join('; ')}` : null,
+    '',
+    'Write the spec as JSON with exactly these fields:',
+    '{"goal":"one sentence saying what the user can do","inScope":["2 to 4 concrete bullets"],"outOfScope":["1 to 3 concrete bullets"],"doneWhen":["2 to 3 testable bullets"]}',
+    'Rules:',
+    '- Be concrete: name the screen, button, route or behaviour to build (for example "Export button on the invoices list", "Date-range filter").',
+    '- inScope has 2 to 4 bullets, outOfScope 1 to 3, doneWhen 2 to 3.',
+    '- outOfScope names real things that are deliberately not included (for example "PDF export").',
+    '- doneWhen bullets are testable checks (for example "A 50,000-row export finishes without timing out").',
+    '- Each bullet is one short phrase, at most 120 characters: no numbering, no markdown, no leading dashes.',
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+/** The user prompt for the plan draft: the spec's in-scope bullets + product context. */
+export function planDraftPrompt({ title, feature, productName = null, spec = null }) {
+  const inScope = Array.isArray(spec?.inScope) ? spec.inScope : []
+  const outOfScope = Array.isArray(spec?.outOfScope) ? spec.outOfScope : []
+  return [
+    `The builder asked for: "${feature}"`,
+    `Spec title: ${title}`,
+    productName ? `Product: ${productName}` : null,
+    spec?.goal ? `Spec goal: ${spec.goal}` : null,
+    inScope.length ? `Spec in scope: ${inScope.join('; ')}` : null,
+    outOfScope.length ? `Spec out of scope (do not plan these): ${outOfScope.join('; ')}` : null,
+    '',
+    'Write the code plan as JSON with exactly these fields:',
+    '{"description":"one sentence saying what the plan delivers","tasks":[{"title":"concrete piece of work","priority":"high|medium|low"}]}',
+    'Rules:',
+    '- 3 to 6 tasks that follow directly from the spec\'s in-scope bullets, in the order they should be built.',
+    '- Each task title is a concrete piece of work, at most 120 characters: no numbering, no markdown.',
+    '- priority is one of "high", "medium" or "low".',
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+/** Pull the first JSON object out of a model reply (tolerates fences and stray prose). */
+function extractJsonObject(text) {
+  const raw = String(text || '').trim()
+  if (!raw) return null
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  const candidate = fenced ? fenced[1].trim() : raw
+  const start = candidate.indexOf('{')
+  const end = candidate.lastIndexOf('}')
+  if (start < 0 || end <= start) return null
+  try {
+    const value = JSON.parse(candidate.slice(start, end + 1))
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+  } catch {
+    return null
+  }
+}
+
+function cleanBullet(value, maxLen = 160) {
+  if (typeof value !== 'string') return null
+  const s = value
+    .replace(/^[\s\-*•\d.)]+/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[.;]+$/, '')
+  if (!s || s.length > maxLen) return null
+  return s
+}
+
+/**
+ * A bullet list from the model: needs at least `min` valid bullets and no more
+ * than a sane hard cap; a slightly long list is trimmed to `max` (the card
+ * caps), a malformed one returns null so the caller falls back to the template.
+ */
+function bulletList(value, min, max, maxLen = 160) {
+  if (!Array.isArray(value) || value.length < min || value.length > max + 4) return null
+  const out = []
+  for (const item of value) {
+    const b = cleanBullet(item, maxLen)
+    if (!b) return null
+    out.push(b)
+  }
+  return out.slice(0, max)
+}
+
+/**
+ * Validate the model's spec JSON: goal (one sentence), inScope 2–4, outOfScope
+ * 1–3, doneWhen 2–3; non-empty and length-capped. Returns null on any failure
+ * so the caller falls back to the template.
+ */
+export function parseSpecDraftJson(text) {
+  const obj = extractJsonObject(text)
+  if (!obj) return null
+  const goal = typeof obj.goal === 'string' ? obj.goal.replace(/\s+/g, ' ').trim() : ''
+  if (!goal || goal.length > 240) return null
+  const inScope = bulletList(obj.inScope, 2, 4)
+  const outOfScope = bulletList(obj.outOfScope, 1, 3)
+  const doneWhen = bulletList(obj.doneWhen, 2, 3)
+  if (!inScope || !outOfScope || !doneWhen) return null
+  return { goal: sentence(goal), inScope, outOfScope, doneWhen }
+}
+
+/** Validate the model's plan JSON: 3–6 tasks with a title (≤140) and a priority. */
+export function parsePlanDraftJson(text) {
+  const obj = extractJsonObject(text)
+  if (!obj) return null
+  // 3 to 6 tasks; a list a little over is trimmed to 6, a malformed one falls back.
+  if (!Array.isArray(obj.tasks) || obj.tasks.length < 3 || obj.tasks.length > 9) return null
+  const tasks = []
+  for (const t of obj.tasks.slice(0, 6)) {
+    const rawTitle = typeof t === 'string' ? t : t && typeof t === 'object' ? t.title : null
+    const title = cleanBullet(rawTitle, 140)
+    if (!title) return null
+    const p = String((t && typeof t === 'object' && t.priority) || 'medium').toLowerCase()
+    const priority = ['low', 'medium', 'high', 'critical'].includes(p) ? p : 'medium'
+    tasks.push({ title: capitalize(title), priority })
+  }
+  const description =
+    typeof obj.description === 'string' && obj.description.trim() ? obj.description.replace(/\s+/g, ' ').trim().slice(0, 300) : null
+  return { tasks, description }
+}
+
+/** Build the spec draft from validated model output, or the template when there is none. */
+export function buildSpecDraft({ title, feature, productName = null, model = null }) {
+  if (!model) return draftSpec({ title, feature, productName })
+  const base = draftSpec({ title, feature, productName })
+  return {
+    ...base,
+    goal: model.goal,
+    inScope: model.inScope,
+    outOfScope: model.outOfScope,
+    doneWhen: model.doneWhen,
+    source: 'model',
+    body: specBody({ goal: model.goal, inScope: model.inScope, outOfScope: model.outOfScope, doneWhen: model.doneWhen }),
+  }
+}
+
+/** Build the plan draft from validated model output, or the template when there is none. */
+export function buildPlanDraft({ title, feature, productName = null, model = null }) {
+  const base = draftPlan({ title, feature, productName })
+  if (!model) return base
+  return {
+    ...base,
+    description: model.description || base.description,
+    tasks: model.tasks,
+    source: 'model',
   }
 }
 
@@ -133,5 +310,6 @@ export function draftPlan({ title, feature, productName = null }) {
     productName,
     description: `Implements the "${title}" spec: ${outcomePhrase(feature)}`,
     tasks,
+    source: 'template',
   }
 }

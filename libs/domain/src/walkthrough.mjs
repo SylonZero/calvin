@@ -414,6 +414,9 @@ export function deferWhen({ until = null, untilChanged = false } = {}) {
   return `until ${until}`
 }
 
+/** How a saved write is described in plain words (never "API key" or "agent-recorded"). */
+export const SAVE_WORDING = 'Calvin will save this in CodePlans as you, marked as done by Calvin.'
+
 /** Deterministic read-back for a walkthrough write proposal (null for other tools). */
 export function readbackForProposal(proposal) {
   const m = proposal?.meta
@@ -425,14 +428,28 @@ export function readbackForProposal(proposal) {
   if (proposal.tool === 'decide_review' || proposal.tool === 'approve_spec') {
     const d = m.decision || 'approved'
     const notePart = m.note ? ` with the note: "${m.note}"` : ''
-    return `Confirm: ${verb[d] || 'Approve'} "${item.title}" — ${where}${notePart}. This records it through your API key and will be shown as agent-recorded. Say yes to confirm, or no to cancel.`
+    return `Confirm: ${verb[d] || 'Approve'} "${item.title}" — ${where}${notePart}. ${SAVE_WORDING} Say yes to confirm, or no to cancel.`
   }
   if (proposal.tool === 'add_comment') {
-    return `Confirm: comment on "${item.title}" — ${where}${m.note ? ` with the note: "${m.note}"` : ''}. This records it through your API key and will be shown as agent-recorded. Say yes to confirm, or no to cancel.`
+    return `Confirm: comment on "${item.title}" — ${where}${m.note ? ` with the note: "${m.note}"` : ''}. ${SAVE_WORDING} Say yes to confirm, or no to cancel.`
   }
   if (proposal.tool === 'defer_review_item') {
     return `Confirm: defer "${item.title}" ${deferWhen(m)}. Say yes to confirm, or no to cancel.`
   }
+  return null
+}
+
+/** One short reply line for a walkthrough write proposal (the read-back lives on the card). */
+export function shortReadbackForProposal(proposal) {
+  const m = proposal?.meta
+  const item = m?.item
+  if (!item) return null
+  const verb = { approved: 'Approve', changes_requested: 'Request changes on', commented: 'Comment on' }
+  if (proposal.tool === 'decide_review' || proposal.tool === 'approve_spec') {
+    return `${verb[m.decision || 'approved'] || 'Approve'} "${item.title}"? Say yes to record it, or no to cancel.`
+  }
+  if (proposal.tool === 'add_comment') return `Comment on "${item.title}"? Say yes to record it, or no to cancel.`
+  if (proposal.tool === 'defer_review_item') return `Defer "${item.title}" ${deferWhen(m)}? Say yes to confirm, or no to cancel.`
   return null
 }
 

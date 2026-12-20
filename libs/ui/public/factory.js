@@ -207,9 +207,28 @@ function markPendingTurn(result, spoken) {
 
 function applyResult(result) {
   if (!result) return
+  // Spoken is what the voice reads (the full read-back for a confirmation);
+  // the reply is the one short line shown in the thread. A turn without an
+  // explicit reply (reply falls back to the developer detail) shows spoken.
   const spoken = result.spoken ?? result.speech ?? result.reply ?? ''
+  const display = result.reply && result.reply !== result.detail ? result.reply : spoken
   if (result.state) S.state = result.state
+  const pendingTurn = S.lastPendingTurn
+  // A new DRAFT card replaces the previous proposal on screen: the old one was
+  // not written (the server's reply says so once).
+  if (pendingTurn && result.pending && result.card && result.intent !== 'confirm' && result.intent !== 'cancel') {
+    pendingTurn.gateStatus = 'declined'
+    S.lastPendingTurn = null
+  }
   markPendingTurn(result, spoken)
+  // A confirmed draft reads as finished: its DONE card says what happened
+  // ("Handed off to Claude Code at 14:02.") instead of the confirm paragraph.
+  if (pendingTurn && pendingTurn.gateStatus === 'done' && result.confirmationDone && pendingTurn.card) {
+    const items = Array.isArray(pendingTurn.card.items)
+      ? pendingTurn.card.items.map((it) => (it.label === 'Coding session' && /starts on yes/i.test(String(it.value || '')) ? { ...it, value: 'Claude Code · started' } : it))
+      : pendingTurn.card.items
+    pendingTurn.card = { ...pendingTurn.card, body: result.confirmationDone, done: true, ...(items ? { items } : {}) }
+  }
   S.suggestions = Array.isArray(result.suggestions) ? result.suggestions : []
   S.offers = Array.isArray(result.offers) ? result.offers : []
   // A turn answered or cleared a proactive offer.
@@ -217,7 +236,7 @@ function applyResult(result) {
   const inf = result.inference || null
   const turn = pushTurn({
     t: 'calvin',
-    say: spoken,
+    say: display,
     model: inf?.model || null,
     provider: inf?.provider || null,
     costUsd: Number.isFinite(Number(inf?.costUsd)) ? Number(inf.costUsd) : null,
@@ -231,7 +250,9 @@ function applyResult(result) {
     spoken: 0,
   })
   if (result.pending) {
-    S.lastPendingTurn = turn
+    // A turn that keeps the same draft pending (e.g. "Edit — tell me what to change")
+    // has no new card: the last proposal on screen is still the pending one.
+    if (result.card || !S.lastPendingTurn) S.lastPendingTurn = turn
     setVoice('waiting')
     renderAll()
     return
@@ -625,6 +646,8 @@ function renderTop() {
   const nOff = (S.foreman ? 1 : 0) + (S.state?.pendingConfirmation ? 1 : 0)
   const product = S.state?.product?.name || null
   const project = S.desk?.projects?.active?.name || product || null
+  // When the project and the product share a name, show it once ("Tally / Tally" → "Tally").
+  const showProduct = Boolean(product && project && String(product).toLowerCase() !== String(project).toLowerCase())
   const focus = S.state?.focus?.title || null
   const inf = S.cfg?.inference || null
   const turns = S.thread.filter((t) => t.t === 'calvin').length
@@ -641,7 +664,7 @@ function renderTop() {
     <div class="brand"><span class="bdot ${S.voice === 'waiting' ? 'ask' : S.voice !== 'idle' ? 'live' : ''}" aria-hidden="true"></span>Calvin</div>
     <nav class="crumbs" aria-label="Where you are">
       <button data-act="panel" data-v="context" aria-label="Switch project">${esc(project || 'No project open')}</button>
-      ${product ? `<span class="prod">/</span><button class="prod" data-act="panel" data-v="context">${esc(product)}</button>` : ''}
+      ${showProduct ? `<span class="prod">/</span><button class="prod" data-act="panel" data-v="context">${esc(product)}</button>` : ''}
       ${focus ? `<span>/</span><b>${esc(focus)}</b>` : ''}
     </nav>
     <div class="spacer"></div>
@@ -751,10 +774,16 @@ function passHeader(w) {
 
 function passSegments(w) {
   const agenda = Array.isArray(w.agenda) ? w.agenda : []
+  // A spec and a plan can share a title: show the kind so the strip never
+  // shows the same name twice ("Offline conflict resolution (spec)" / "(plan)").
+  const segTitle = (it) => {
+    const kind = it?.subjectType === 'code_plan' ? 'plan' : it?.subjectType === 'spec' ? 'spec' : ''
+    return `${it?.title || ''}${kind ? ` (${kind})` : ''}`
+  }
   return `<ol class="segs" aria-label="Review progress">${agenda.map((it, i) => {
     const st = passItemState(w, i)
     const cls = st === 'Now' ? 'now' : st === 'Waiting' ? '' : 'out'
-    return `<li class="${cls}" data-state="${esc(st)}"><span class="seg"></span><span class="l">${esc(it.title || '')}</span><span class="s">${esc(st)}</span></li>`
+    return `<li class="${cls}" data-state="${esc(st)}"><span class="seg"></span><span class="l">${esc(segTitle(it))}</span><span class="s">${esc(st)}</span></li>`
   }).join('')}</ol>`
 }
 
@@ -904,6 +933,10 @@ function cardHTML(card, turn = null) {
       const decisionLabel = String(card.decision || '').replace(/_/g, ' ')
       const pending = turn ? turn.gateStatus === 'pending' : Boolean(S.state?.pendingConfirmation)
       const declined = turn ? turn.gateStatus === 'declined' : false
+      // During a review pass the item card shows the inline DRAFT gate; never
+      // show a second DRAFT confirmation in the thread at the same time.
+      const inlineGateShown = Boolean(S.state?.pendingConfirmation && S.state?.ritual?.id === 'queue-walkthrough' && !S.state.ritual.completed && S.state?.walkthrough?.phase === 'item')
+      if (pending && inlineGateShown) return ''
       const badge = pending ? 'Draft' : declined ? 'Not written' : 'Done'
       const badgeCls = pending ? 'ask' : declined ? 'err' : ''
       const items = Array.isArray(card.items) ? card.items : []

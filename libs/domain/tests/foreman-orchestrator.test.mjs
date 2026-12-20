@@ -244,7 +244,8 @@ test('a confirmed hand-off is remembered and the finished session becomes a fore
   assert.equal(o.ctx.pendingConfirmation.proposal.tool, 'start_session')
 
   const yes = await o.handle('Yes')
-  assert.match(yes.speech, /^Done\./)
+  assert.match(yes.speech, /^Handed off\. Claude Code is working on Login task\./)
+  assert.match(yes.confirmationDone, /^Handed off to Claude Code at \d{2}:\d{2}\.$/)
   const handoff = store.get(FOREMAN_KINDS.HANDOFF, 'sess-new')
   assert.equal(handoff.status, 'watching')
   assert.equal(handoff.payload.task, 'Login task')

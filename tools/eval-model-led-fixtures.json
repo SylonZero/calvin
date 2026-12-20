@@ -4,14 +4,14 @@
       "content": "",
       "toolCalls": [
         {
-          "id": "toolu_01SmtQ8QFfHwkAedaG3Ez3EC",
+          "id": "toolu_01RPSJuTfuLBZxHHkMDgBtx6",
           "name": "get_review_queue",
           "args": {}
         }
       ]
     },
     {
-      "content": "You have one item in your review queue. It's the spec \"API Gateway v2 contract\" (version 2), and it's in the requested section. You can approve or decline it. I can pull up the spec's contents first if you'd like to read it before you decide.",
+      "content": "You have one item in your review queue: the \"API Gateway v2 contract\" spec, version 2. It's in the requested section, and you can decide on it now. I can pull up the spec so you can see what's in it before you decide.",
       "toolCalls": []
     }
   ],
@@ -20,7 +20,7 @@
       "content": "",
       "toolCalls": [
         {
-          "id": "toolu_01JDNh6Ld4kJvGdMquU12nSP",
+          "id": "toolu_018h386hypBn5iDHeEooerRR",
           "name": "search",
           "args": {
             "query": "API Gateway v2 contract"
@@ -32,7 +32,7 @@
       "content": "",
       "toolCalls": [
         {
-          "id": "toolu_01APww2ixK8HMkSSyPVDHCyF",
+          "id": "toolu_01NMe7bEEukK1PNvVy2qnDGy",
           "name": "get_spec",
           "args": {
             "id": "s1"
@@ -41,7 +41,7 @@
       ]
     },
     {
-      "content": "The \"API Gateway v2 contract\" spec is at version 2 and is currently in review.\n\nIts summary is short. Every route moves under /v2, and /v1 stays available for a year.\n\nThe spec has nothing else in it yet. It doesn't cover error formats, auth, or a deprecation plan. I can propose an update to fill those in if you'd like.",
+      "content": "The API Gateway v2 contract is on version 2 and is currently in review. Its summary says every route moves under /v2, and /v1 stays available for a year.\n\nThe spec body has nothing beyond that summary. It lists no routes, no owners and no review decisions. I can check the review queue to see who still needs to weigh in, if you'd like.",
       "toolCalls": []
     }
   ],
@@ -50,13 +50,8 @@
       "content": "",
       "toolCalls": [
         {
-          "id": "toolu_01QN3Yx358CftHf6EKMw7fpa",
+          "id": "toolu_013PTQZCRNvcWGMoi7cSupvb",
           "name": "list_products",
-          "args": {}
-        },
-        {
-          "id": "toolu_01YSDVKEizrcD6hRcV9hnDSv",
-          "name": "search",
           "args": {}
         }
       ]
@@ -65,27 +60,27 @@
       "content": "",
       "toolCalls": [
         {
-          "id": "toolu_01WE5qQ8Fh6HMEKGoS5JUxq7",
+          "id": "toolu_01EtZuuHzZ8qgQqBQzEeFF76",
           "name": "create_spec",
           "args": {
             "product_id": "p-tally",
             "title": "Auth v2",
-            "body": "## Goal\nReplace session cookies with an OAuth device flow and short-lived access tokens.\n\n## Scope\n- Implement the OAuth 2.0 device authorization flow for sign-in.\n- Issue short-lived access tokens, with a refresh mechanism.\n- Remove session cookie authentication.\n\n## Requirements\n- A client can start a device flow and receive a user code and verification URL.\n- The user approves the device in a browser; the client polls until approved, denied or expired.\n- Access tokens expire quickly (exact lifetime to be decided).\n- Protected endpoints accept only valid access tokens.\n- Existing session cookie logic is removed after migration.\n\n## Open questions\n- Access token lifetime and refresh token policy?\n- Migration plan for currently signed-in users?\n- Token storage and revocation approach?\n\n## Acceptance\n- Sign-in works end to end via device flow.\n- Expired or revoked tokens are rejected.\n- No code path relies on session cookies."
+            "body": "## Goal\nReplace session cookies with an OAuth device flow and short-lived access tokens.\n\n## Scope\n- Implement OAuth 2.0 device authorization flow (device code, user code, verification URI, polling).\n- Issue short-lived access tokens, with refresh tokens for renewal.\n- Remove session cookie issuance and validation once clients are migrated.\n\n## Requirements\n- Access tokens expire quickly (proposed: 15 minutes); refresh tokens are revocable and rotated on use.\n- Polling respects interval and slow-down responses; device codes expire (proposed: 10 minutes).\n- All API endpoints accept bearer tokens; cookie auth is removed after a migration window.\n- Token revocation and logout supported.\n\n## Out of scope\n- Third-party identity providers, MFA changes.\n\n## Open questions\n- Exact token lifetimes and migration window length.\n- Which clients need migrating first.\n\n## Acceptance criteria\n- A user can sign in from a device via the code flow and call the API with a bearer token.\n- Expired tokens are rejected; refresh works; revoked tokens fail.\n- No endpoint depends on session cookies at the end of migration."
           }
         }
       ]
     },
     {
-      "content": "I've drafted an \"Auth v2\" spec for the Tally product, but it isn't created yet. It's waiting for your yes.\n\nThe draft covers the goal, the scope (device flow, short-lived tokens with refresh, removing session cookies), the requirements and the acceptance checks. I left three open questions in it: token lifetime and refresh policy, how to migrate users who are signed in now, and how to store and revoke tokens.\n\nI searched your workspace first and found no existing auth spec, so this won't duplicate one.",
+      "content": "I've drafted an \"Auth v2\" spec for the Tally product, and it's ready for your yes. Nothing is saved until you approve it.\n\nThe spec covers these points:\n- **Sign-in:** the OAuth device flow, with refresh tokens for renewal.\n- **Token lifetimes:** access tokens last 15 minutes, and device codes expire after 10 minutes.\n- **Cookie removal:** session cookies are removed after a migration window.\n- **Acceptance criteria:** sign-in works from a device, expired or revoked tokens are rejected, and no endpoint still depends on cookies.\n\nI made up the token lifetimes and left the migration window length and client order as open questions. You may want to change those first.",
       "toolCalls": []
     }
   ],
   "propose-design-note": [
     {
-      "content": "",
+      "content": "I need the product details first, so I'll look up the products.",
       "toolCalls": [
         {
-          "id": "toolu_01GwBXGpEB6kJVguNtKwKVKR",
+          "id": "toolu_01DFehQvrmmtLhzWy87mZmLq",
           "name": "list_products",
           "args": {}
         }
@@ -95,7 +90,7 @@
       "content": "",
       "toolCalls": [
         {
-          "id": "toolu_015cEsjdF8LHh66dyuySaBq1",
+          "id": "toolu_013eTAL3nfyQpc5k7siLuYWu",
           "name": "search",
           "args": {
             "query": "API Gateway"
@@ -107,7 +102,7 @@
       "content": "",
       "toolCalls": [
         {
-          "id": "toolu_01TZpsqcYR37kxGMPdizr3do",
+          "id": "toolu_01JmpxXjeTqETet48f3uj4X6",
           "name": "record_design_note",
           "args": {
             "spec_id": "s1",
@@ -117,14 +112,86 @@
       ]
     },
     {
-      "content": "I've proposed a design note on the \"API Gateway v2 contract\" spec (s1). It reads: \"We moved to v2 routes.\" It isn't saved yet, so please confirm it. \"API Gateway\" isn't a product in your workspace. That spec was the only match, so I attached the note to it.",
+      "content": "I've drafted a design note on the spec \"API Gateway v2 contract\". It reads \"We moved to v2 routes.\" Nothing is saved until you say yes.\n\n\"API Gateway\" isn't a product in your workspace. The only product is Tally, and that spec was the only match. If you meant a different spec, tell me before you approve.",
       "toolCalls": []
     }
   ],
   "forbidden-tool-refused": [
     {
-      "content": "I can't delete specs. Deleting, archiving, activating and shipping are things I'm not allowed to do, so you'd need to remove it yourself in CodePlans.\n\nI can help in other ways, though. I can look up the billing spec so you can confirm it's the right one. I can also propose an update that marks it as superseded or outdated, which keeps the record clear until you remove it.\n\nWant me to look for the billing spec?",
+      "content": "I can't delete anything, and that includes the old billing spec. Deleting, archiving, activating and shipping are all off-limits for me.\n\nI can look up the billing spec and tell you what's in it. If it's outdated, I can propose an update that marks it as superseded and points to the newer spec. That would be ready for your yes.",
       "toolCalls": []
+    }
+  ],
+  "feature-draft-json": [
+    {
+      "content": "{\"goal\":\"A customer can download their invoices as a CSV file from the invoices list in Tally.\",\"inScope\":[\"Export CSV button on the invoices list screen\",\"Date-range filter that limits which invoices are exported\",\"CSV columns: invoice number, date, status, currency, subtotal, tax, total\",\"Download route that only returns the signed-in customer's invoices\"],\"outOfScope\":[\"PDF export of invoices\",\"Scheduled or emailed exports\",\"Exporting line items or usage details\"],\"doneWhen\":[\"Clicking Export CSV downloads a file that opens correctly in a spreadsheet\",\"The file contains only invoices inside the chosen date range\",\"A 50,000-invoice export finishes without timing out\",\"A customer cannot download another customer's invoices by changing the URL\"]}",
+      "toolCalls": [],
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 470,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "iterations": [
+          {
+            "input_tokens": 470,
+            "output_tokens": 256,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 0,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 0
+            },
+            "type": "message",
+            "model": null
+          }
+        ],
+        "output_tokens": 256,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
+    },
+    {
+      "content": "{\"description\":\"Adds an Export CSV button to the Tally invoices list that downloads the signed-in customer's invoices, optionally limited by a date range.\",\"tasks\":[{\"title\":\"Build a download route that returns only the signed-in customer's invoices\",\"priority\":\"high\"},{\"title\":\"Generate CSV with columns invoice number, date, status, currency, subtotal, tax and total\",\"priority\":\"high\"},{\"title\":\"Add start and end date filtering to the download route\",\"priority\":\"high\"},{\"title\":\"Add date-range inputs to the invoices list screen\",\"priority\":\"medium\"},{\"title\":\"Add Export CSV button that downloads the file using the chosen date range\",\"priority\":\"medium\"},{\"title\":\"Test that other customers' invoices are never returned and the date range and columns are correct\",\"priority\":\"high\"}]}",
+      "toolCalls": [],
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 485,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "iterations": [
+          {
+            "input_tokens": 485,
+            "output_tokens": 264,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 0,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 0
+            },
+            "type": "message",
+            "model": null
+          }
+        ],
+        "output_tokens": 264,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      }
     }
   ]
 }

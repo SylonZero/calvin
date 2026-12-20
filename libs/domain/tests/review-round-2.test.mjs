@@ -209,8 +209,12 @@ test('mid-pass plan request pauses the review pass, drafts the spec → plan →
   assert.equal(res.card.draft, 'spec')
   assert.deepEqual(res.card.items.map((i) => i.label), ['Goal', 'In scope', 'Out of scope', 'Done when'])
   assert.deepEqual(res.card.actions, ['Yes', 'Edit', 'Not now'])
-  assert.match(res.spoken, /^Review pass paused at item 1 of 3\. Confirm: create the spec "Export invoices as CSV" \(version 1, draft\) in Tally\./)
+  assert.equal(/Review pass paused at item/.test(res.spoken), false, 'the paused note lives in the header, not the reply')
+  assert.match(res.spoken, /^Confirm: create the spec "Export invoices as CSV" \(version 1, draft\) in Tally\./)
   assert.match(res.spoken, /Goal: Customers can export their invoices as CSV\./)
+  assert.match(res.spoken, /Calvin will save this in CodePlans as you, marked as done by Calvin\./)
+  assert.equal(/API key|agent-recorded/.test(res.spoken), false, 'plain confirmation words')
+  assert.equal(res.reply, "Here's the draft spec. Yes to save it, Edit to change it.", 'one short reply line; the card carries the read-back')
   assert.equal(res.offers.length, 0, 'the paused review pass never appends its question')
   assert.ok(res.suggestions.includes('Resume review pass'), 'resuming is offered as a chip')
   assert.equal(/Back to .*\?/.test(res.spoken), false)
@@ -241,7 +245,9 @@ test('mid-pass plan request pauses the review pass, drafts the spec → plan →
   assert.equal(res.pending, true)
   assert.equal(res.card.draft, 'plan')
   assert.equal(res.card.actions[0], 'Yes')
-  assert.match(res.spoken, /^Done\. Created the spec "Export invoices as CSV" \(version 1, draft\) in Tally\. Confirm: create the code plan "Export invoices as CSV" in Tally with 4 tasks:/)
+  assert.equal(res.spoken, 'Saved the spec "Export invoices as CSV" (version 1, draft) in Tally. Here\'s the draft plan. Yes to save it, Edit to change it.')
+  assert.equal(res.reply, res.spoken)
+  assert.match(res.confirmationDone, /^Saved the spec at \d{2}:\d{2}\.$/)
   assert.equal(fake.writes.filter((w) => w.name === 'create_code_plan').length, 0, 'the plan is not created before its own yes')
 
   // Yes creates the plan and its tasks, then the hand-off draft.
@@ -253,7 +259,8 @@ test('mid-pass plan request pauses the review pass, drafts the spec → plan →
   assert.equal(res.pending, true)
   assert.equal(res.card.draft, 'handoff')
   assert.deepEqual(res.card.items.map((i) => i.label), ['Spec', 'Code plan', 'Coding session'])
-  assert.match(res.spoken, /^Done\. Created the code plan "Export invoices as CSV" in Tally with 4 tasks\. Confirm: hand off "Export invoices as CSV" to Claude Code/)
+  assert.equal(res.spoken, "Saved the plan (4 tasks). Here's the hand-off. Yes to hand it off, or Not now.")
+  assert.match(res.confirmationDone, /^Saved the plan \(4 tasks\) at \d{2}:\d{2}\.$/)
   assert.equal(harnessCalls.length, 0, 'nothing handed off before yes')
   assert.equal(o.ctx.ritual.completed, true, 'the Build a feature ritual is complete')
 
@@ -262,8 +269,10 @@ test('mid-pass plan request pauses the review pass, drafts the spec → plan →
   assert.equal(res.intent, 'confirm')
   assert.equal(harnessCalls.length, 1)
   assert.match(harnessCalls[0].prompt, /^Work on: Export invoices as CSV\. Read the spec "Export invoices as CSV"/)
-  assert.match(res.spoken, /^Done\. Hand off "Export invoices as CSV" to Claude Code — start a coding session with the spec "Export invoices as CSV" and the 4-task plan as its brief\.$/)
+  assert.equal(res.spoken, 'Handed off. Claude Code is working on Export invoices as CSV.')
+  assert.match(res.confirmationDone, /^Handed off to Claude Code at \d{2}:\d{2}\.$/)
   assert.equal(res.pending, false)
+  assert.equal(res.offers.some((o) => o.intent === 'save_ritual'), false, 'no "save as a ritual?" right after the hand-off')
   assert.ok(res.suggestions.includes('Resume review pass'))
 
   // Resume review pass returns to item 1 with its cursor and card intact.

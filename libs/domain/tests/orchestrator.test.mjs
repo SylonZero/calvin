@@ -155,7 +155,9 @@ test('review queue → blocking → read → approve needs confirmation → yes 
   assert.equal(res.intent, 'decide')
   assert.equal(res.pending, true)
   assert.match(res.speech, /Confirm: Approve "API Gateway v2 contract" — spec, version 2/)
-  assert.match(res.speech, /agent-recorded/)
+  assert.match(res.speech, /Calvin will save this in CodePlans as you, marked as done by Calvin\./)
+  assert.equal(/API key|agent-recorded/.test(res.speech), false, 'plain confirmation words')
+  assert.match(res.reply, /^Approve "API Gateway v2 contract"\? Say yes to record it, or no to cancel\.$/)
   assert.equal(client.calls.some((c) => c.name === 'decide_review'), false, 'must not mutate before confirmation')
 
   res = await o.handle('Yes')
