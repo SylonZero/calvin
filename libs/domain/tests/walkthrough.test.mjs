@@ -240,10 +240,15 @@ test('queue walkthrough end to end on the model-led tier: brief, momentum, diff,
   // 5. Model-led turn on the item: the model sees the walkthrough context and calls diff_spec.
   res = await o.handle('Summarise the changes for me', { modality: 'text' })
   assert.equal(res.intent, 'model_led')
-  assert.match(provider.seen[0].system, /QUEUE WALKTHROUGH/)
-  assert.match(provider.seen[0].system, /Current item \(2 of 12\): "Usage-based billing"/)
-  assert.match(provider.seen[0].system, /What is left after it: 10 items/)
-  assert.match(provider.seen[0].system, /Outcomes so far: Usage metering pipeline: decided \(approved\)/)
+  // The fixed prompt is the cacheable stable block; the per-item context is dynamic.
+  assert.match(provider.seen[0].system.stable, /curated tools/)
+  assert.match(provider.seen[0].system.dynamic, /QUEUE WALKTHROUGH/)
+  assert.match(provider.seen[0].system.dynamic, /Current item \(2 of 12\): "Usage-based billing"/)
+  assert.match(provider.seen[0].system.dynamic, /What is left after it: 10 items/)
+  assert.match(provider.seen[0].system.dynamic, /Outcomes so far: Usage metering pipeline: decided \(approved\)/)
+  // Tools are sorted by name so the cached tool prefix is identical on every request.
+  const toolNames = provider.seen[0].tools.map((t) => t.name)
+  assert.deepEqual(toolNames, [...toolNames].sort())
   assert.match(res.spoken, /two sections changed: Proration is now hourly/)
   assert.ok(res.toolCalls.some((c) => c.name === 'diff_spec' && c.ok))
   assert.ok(!res.toolCalls.some((c) => c.name === 'get_spec'))

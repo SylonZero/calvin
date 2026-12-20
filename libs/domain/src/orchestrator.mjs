@@ -589,6 +589,9 @@ export class Orchestrator {
     for (const kind of ['registry', 'code_host', 'harness']) {
       for (const t of this.connectors.tools(kind, { projectId: ctx.projectId || null })) tools.push(t)
     }
+    // Same order on every request so Anthropic prompt caching hits: the cached
+    // prefix is the tool list (then the stable system prompt), byte for byte.
+    tools.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     const history = (ctx.history || [])
       .slice(-7, -1)
       .map((h) => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: String(h.text || '').slice(0, 500) }))
@@ -597,11 +600,13 @@ export class Orchestrator {
     let error = null
     const toolResults = []
     // In a queue walkthrough the engine hands the model the current item, what
-    // is left, the outcomes so far and the walkthrough instructions.
+    // is left, the outcomes so far and the walkthrough instructions. The fixed
+    // prompt stays in `stable` (cached) and the per-item context in `dynamic`,
+    // so changing items never throws away the cached prefix.
     const walk = ctx.ritual?.walk
     const system =
       walk && walk.phase === 'item'
-        ? `${MODEL_LED_SYSTEM_PROMPT}\n\n${walkthrough.walkthroughModelContext(walk, ctx)}`
+        ? { stable: MODEL_LED_SYSTEM_PROMPT, dynamic: walkthrough.walkthroughModelContext(walk, ctx) }
         : MODEL_LED_SYSTEM_PROMPT
     try {
       result = await runModelLedTurn({
