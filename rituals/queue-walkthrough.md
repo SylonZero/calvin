@@ -2,7 +2,7 @@
 id: queue-walkthrough
 title: Queue walkthrough
 role: Chief of staff
-description: A guided sitting through your review queue — opening brief, one item at a time, decisions read back and recorded, next-item offers, closing summary
+description: A guided sitting through what's waiting for review — opening brief, one item at a time, decisions read back and recorded, next-item offers, closing summary
 allowedTools: get_review_queue, get_my_work, get_review, get_spec, get_spec_outline, get_spec_section, diff_spec, get_code_plan, list_comments, list_notifications, search, decide_review, approve_spec, add_comment, defer_review_item, resolve_comment, mark_notifications_done, snooze_notifications
 ---
 

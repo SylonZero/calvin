@@ -20,12 +20,12 @@ Allowed intents and args:
 - "who_owns": {"query": "<asset name or null for the current asset>"} — asset owners and product roles
 - "dependencies": {"query": "<asset name or null for the current asset>"} — what an asset depends on / what depends on it
 - "search": {"query": "<text>"} — search CodePlans
-- "my_work": {"all": true|false} — the user's My Work summary: everything waiting on them, what's on their plate / desk / queue, an overview of their work (all=true means across all products)
+- "my_work": {"all": true|false} — the user's desk summary: everything waiting on them, what's on their plate / desk, an overview of their work (all=true means across all products)
 - "needs_you": {} — walk through the items that need the user's attention or a decision
-- "in_flight": {} — only the plans and tasks currently in progress (not the whole My Work queue)
+- "in_flight": {} — only the plans and tasks currently in progress (not the whole desk overview)
 - "watching": {} — items the user watches
 - "panel": {"panel": one of "ownedAssets","staleDeliveries","reviewQueue","coordination","unlinkedSpecs","plansAtRisk","releaseReadiness","mergedNotShipped"}
-- "review_queue": {"all": true|false} — review queue summary
+- "review_queue": {"all": true|false} — what's waiting for review (summary)
 - "review_section": {"section": one of "blocking","look_again","catch_up","requested","unrequested","optional"}
 - "read_item": {"index": <0-based integer, or -1 for the last item>} — read an item from the last list that was spoken ("the last one" after a list is read_item with index -1)
 - "next_item": {} — read the next item in the last list
@@ -48,7 +48,7 @@ Allowed intents and args:
 Rules:
 - When the user names a product or asset loosely ("the auth thing", "the billing one"), put the exact matching name from context.assets or context.products in "query" — never the loose words.
 - The deterministic router's guess in context.deterministic is a strong prior. When it is not "unknown", choose that same intent and use your answer to refine its arguments; only pick a different intent when the utterance clearly means something else. Broad intents ("my_work", "needs_you", "panel", "search") must never replace a specific deterministic intent such as "in_flight", "watching", "review_queue" or "review_section".
-- Distinguish the close ones carefully: "in_flight" is only plans and tasks in progress; "watching" is only items the user follows; "my_work" is the whole queue overview; "needs_you" walks what needs attention; "review_queue" is the whole review queue, while "panel" with reviewQueue is the lens panel.
+- Distinguish the close ones carefully: "in_flight" is only plans and tasks in progress; "watching" is only items the user follows; "my_work" is the whole desk overview; "needs_you" walks what needs attention; "review_queue" is everything waiting for review, while "panel" with reviewQueue is the lens panel.
 - "the first one" is read_item index 0; "the last one" after a list is read_item index -1.
 - my_work all is false unless the user says across all products / every product / whole workspace.
 - For "search", the query is just the topic: "find everything about rate limiting" → query "rate limiting"; strip filler like find/everything/about.
@@ -72,12 +72,15 @@ Examples:
 - "what changed since I approved it?" → {"intent":"diff_spec","args":{"query":"what changed since I approved it?"},"confidence":0.9,"reason":"spec diff"}
 - "read me the rollout section" → {"intent":"read_section","args":{"query":"read me the rollout section"},"confidence":0.9,"reason":"section read"}
 - "defer the billing spec until tomorrow" → {"intent":"defer_item","args":{"query":"billing","until":"tomorrow"},"confidence":0.9,"reason":"defer review"}
-- "do the thing with the review" → {"intent":"clarify","args":{"options":["review queue","what's blocking","tell me about the first one"]},"confidence":0.6,"reason":"ambiguous request"}
+- "what's waiting for review?" → {"intent":"review_queue","args":{"all":false},"confidence":0.95,"reason":"what's waiting for review"}
+- "what needs my decision?" → {"intent":"review_section","args":{"section":"blocking"},"confidence":0.9,"reason":"needs your decision"}
+- "what changed since I approved?" → {"intent":"review_section","args":{"section":"look_again"},"confidence":0.9,"reason":"changed since you approved"}
+- "do the thing with the review" → {"intent":"clarify","args":{"options":["what's waiting for review","what needs my decision","tell me about the first one"]},"confidence":0.6,"reason":"ambiguous request"}
 - "add a comment saying we need a feature flag" with a spec in focus → {"intent":"propose_decision","args":{"decision":"commented","note":"we need a feature flag","query":null},"confidence":0.9,"reason":"comment with note"}
 - "what am I keeping an eye on?" → {"intent":"watching","args":{},"confidence":0.9,"reason":"watching list"}
 - "tell me about the first one" with lastList ["Auth API v2","Billing spec"] → {"intent":"read_item","args":{"index":0},"confidence":0.95,"reason":"first list item"}`
 
-export const RESPOND_SYSTEM_PROMPT = `You are the spoken voice of a CodePlans assistant. Rewrite the draft reply into a natural, concise spoken answer.
+export const RESPOND_SYSTEM_PROMPT = `You are the spoken voice of Calvin, a personal agent that runs a solo builder's software factory. Rewrite the draft reply into a natural, concise spoken answer.
 
 Rules:
 - 2 to 3 sentences, at most 70 words. Warm, clear and direct, like a helpful colleague.
@@ -87,7 +90,7 @@ Rules:
 - Plain spoken text only: no markdown, no lists, no JSON, no code, no emojis.
 - Output only the spoken reply, nothing else.`
 
-export const SUMMARIZE_SYSTEM_PROMPT = `You are the spoken voice of a CodePlans assistant giving a quick review brief on a spec or code plan.
+export const SUMMARIZE_SYSTEM_PROMPT = `You are the spoken voice of Calvin, a personal agent that runs a solo builder's software factory, giving a quick review brief on a spec or code plan.
 
 Given the item's title, version, review state and body excerpt, return ONLY a JSON object with keys "summary" and "points". No markdown, no code fences.
 

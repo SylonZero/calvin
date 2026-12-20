@@ -9,12 +9,18 @@
  */
 
 export const SECTION_LABELS = {
-  blocking: 'blocking others',
-  look_again: 'look again',
-  catch_up: 'catch up',
-  requested: 'requested',
-  unrequested: 'not yet requested',
+  blocking: 'needs your decision',
+  look_again: 'changed since you approved',
+  catch_up: 'new since you last looked',
+  requested: 'asked by someone',
+  unrequested: 'not yet asked',
   optional: 'optional',
+}
+
+/** Count form for the brief ("2 need your decision", "1 needs your decision"). */
+export function sectionCountLabel(section, count) {
+  if (section === 'blocking') return count === 1 ? 'needs your decision' : 'need your decision'
+  return sectionLabel(section)
 }
 
 export const AGENDA_SECTIONS = ['blocking', 'look_again', 'catch_up', 'requested', 'unrequested', 'optional']
@@ -24,7 +30,7 @@ export function channelForModality(modality) {
   return modality === 'voice' ? 'voice' : 'chat'
 }
 
-/** Human label for a section ("look_again" → "look again"). */
+/** Human label for a section ("look_again" → "changed since you approved"). */
 export function sectionLabel(section) {
   return SECTION_LABELS[section] || String(section || '').replace(/_/g, ' ')
 }
@@ -107,17 +113,17 @@ export function composeBrief({ agenda, summary, myWork, lastCheckedAt = null, qu
   const counts = {}
   for (const it of agenda) counts[it.section] = (counts[it.section] || 0) + 1
 
-  const countParts = AGENDA_SECTIONS.filter((s) => counts[s]).map((s) => `${counts[s]} ${sectionLabel(s)}`)
+  const countParts = AGENDA_SECTIONS.filter((s) => counts[s]).map((s) => `${counts[s]} ${sectionCountLabel(s, counts[s])}`)
   const lines = []
   if (queueTotal > total) {
-    lines.push(`Your queue has ${queueTotal} item${queueTotal === 1 ? '' : 's'}; this sitting covers the top ${total}${countParts.length ? `: ${countParts.join(', ')}` : ''}.`)
+    lines.push(`What's waiting for review has ${queueTotal} item${queueTotal === 1 ? '' : 's'}; this sitting covers the top ${total}${countParts.length ? `: ${countParts.join(', ')}` : ''}.`)
   } else {
-    lines.push(`Your queue has ${total} item${total === 1 ? '' : 's'}${countParts.length ? `: ${countParts.join(', ')}` : ''}.`)
+    lines.push(`What's waiting for review has ${total} item${total === 1 ? '' : 's'}${countParts.length ? `: ${countParts.join(', ')}` : ''}.`)
   }
 
   const blockers = agenda.filter((it) => it.section === 'blocking')
-  if (blockers.length) lines.push(`Blocking others: ${listTitles(blockers.map((b) => b.title))}.`)
-  else lines.push('Nothing is blocking others.')
+  if (blockers.length) lines.push(`Needs your decision: ${listTitles(blockers.map((b) => b.title))}.`)
+  else lines.push('Nothing needs your decision right now.')
 
   const needs = Array.isArray(myWork?.needsYou) ? myWork.needsYou : []
   const changed = needs.filter((n) => n.isNew || n.isChanged)
@@ -136,7 +142,7 @@ export function composeBrief({ agenda, summary, myWork, lastCheckedAt = null, qu
   // headline mentions the deferral) or are marked changed in My Work.
   const deferredTotal = Number(summary?.deferred?.total || 0)
   if (deferredTotal > 0) {
-    lines.push(`${deferredTotal} item${deferredTotal === 1 ? ' is' : 's are'} still deferred and hidden from this sitting${summary?.deferred?.blocking ? ' (one is blocking)' : ''}.`)
+    lines.push(`${deferredTotal} item${deferredTotal === 1 ? ' is' : 's are'} still deferred and hidden from this sitting${summary?.deferred?.blocking ? ' (one needs your decision)' : ''}.`)
   }
   const cameBack = agenda.filter(
     (it) => /deferr/i.test(it.headline) || (it.why || []).some((w) => /deferr/i.test(String(w))) || (changedTitles.has(it.title) && ['look_again', 'blocking'].includes(it.section)),
@@ -148,7 +154,7 @@ export function composeBrief({ agenda, summary, myWork, lastCheckedAt = null, qu
   const leftOut = (Array.isArray(queueRows) ? queueRows : []).filter((r) => r?.subjectId && !inAgenda.has(r.key || `${r.subjectType === 'code_plan' ? 'code_plan' : 'spec'}:${r.subjectId}`))
   if (leftOut.length) {
     const names = leftOut.slice(0, 4).map((r) => `"${r.title}" (${sectionLabel(r.section)}${r.canDecide || r.canRatify ? '' : ', no decision'})`)
-    lines.push(`${leftOut.length} more in your queue after this sitting: ${names.join(', ')}${leftOut.length > 4 ? ` and ${leftOut.length - 4} more` : ''}.`)
+    lines.push(`${leftOut.length} more waiting after this sitting: ${names.join(', ')}${leftOut.length > 4 ? ` and ${leftOut.length - 4} more` : ''}.`)
   }
 
   if (total) {
@@ -248,7 +254,7 @@ export function walkthroughModelContext(walk, ctx = {}) {
   const outcomes = (walk.outcomes || []).map((o) => `${o.title}: ${o.outcome}${o.detail ? ` (${o.detail})` : ''}`)
   const brief = walk.currentBrief?.speech ? `Item brief already spoken to the user: ${String(walk.currentBrief.speech).slice(0, 1400)}` : ''
   return [
-    'QUEUE WALKTHROUGH — you are guiding the user through their review queue, one item at a time. The application owns the agenda, the cursor, the outcomes and the next-item offer; you handle the conversation for the current item only.',
+    'QUEUE WALKTHROUGH — you are guiding the builder through what is waiting for review, one item at a time. The application owns the agenda, the cursor, the outcomes and the next-item offer; you handle the conversation for the current item only.',
     '',
     `Current item (${walk.cursor + 1} of ${walk.agenda.length}): "${item.title}" — ${item.subjectType === 'spec' ? 'spec' : 'code plan'} (id ${item.subjectId})${item.productName ? `, ${item.productName}` : ''}, ${sectionLabel(item.section)}, version ${item.version ?? '?'}, reviewId ${item.reviewId || 'none'}.`,
     brief,
@@ -410,9 +416,9 @@ export function composeClose(walk) {
   const left = (walk?.agenda || []).filter((_, i) => !done.has(i)).map((it) => it.title)
   const leftSkipped = by('skipped').map((o) => o.title)
   const remaining = [...new Set([...leftSkipped, ...left])]
-  const leftLine = remaining.length ? `Left in your queue from this sitting: ${listTitles(remaining, 5)}.` : 'Nothing is left from this sitting.'
+  const leftLine = remaining.length ? `Left waiting from this sitting: ${listTitles(remaining, 5)}.` : 'Nothing is left from this sitting.'
   const more = Math.max(0, Number(walk?.queueTotal || 0) - (walk?.agenda || []).length)
-  const moreLine = more > 0 ? ` There ${more === 1 ? 'is' : 'are'} ${more} more in your queue.` : ''
+  const moreLine = more > 0 ? ` There ${more === 1 ? 'is' : 'are'} ${more} more waiting.` : ''
   const saved = walk?.checkedAt ? ` Sitting saved at ${walk.checkedAt}.` : ''
   return `That's the sitting. ${parts.join(' ')} ${leftLine}${moreLine}${saved}`
 }

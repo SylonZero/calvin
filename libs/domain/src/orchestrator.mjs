@@ -949,7 +949,7 @@ export class Orchestrator {
         return this.#walkthroughSkip()
       case 'help':
         return {
-          speech: 'I can plan with you, hand work to your coding agent, explain what changed, help you review and decide, and remember how you and your project work. Try: "what\'s in flight", "plan a feature", "hand off to the harness", "what did we decide about auth?", "review queue", "tell me about the first one", "approve it".',
+          speech: 'I can plan with you, hand work to your coding agent, explain what changed, help you review and decide, and remember how you and your project work. Try: "what\'s in flight", "plan a feature", "hand off to the harness", "what did we decide about auth?", "what\'s waiting for review", "tell me about the first one", "approve it".',
           detail: [
             'Examples:',
             '  • what\'s in flight · what needs a decision · what am I watching',
@@ -957,7 +957,7 @@ export class Orchestrator {
             '  • what did we decide about auth? · search past sessions for billing',
             '  • remember that we use pnpm workspaces · save this as a ritual',
             '  • switch to Codeplans API · open API Gateway · where am I · who owns this · what depends on this',
-            '  • review queue · tell me about the first one · why is it ranked here',
+            '  • what\'s waiting for review · tell me about the first one · why is it ranked here',
             '  • approve it · request changes because … · comment on it saying … · yes / no',
             '  • switch to architect view · across all products · reset',
           ].join('\n'),
@@ -1091,7 +1091,7 @@ export class Orchestrator {
         }
         const snippet = trimmed.length > 80 ? `${trimmed.slice(0, 77)}…` : trimmed
         return {
-          speech: `I didn't understand "${snippet}". Say "help" to hear what I can do, or try "what needs me" or "review queue".`,
+          speech: `I didn't understand "${snippet}". Say "help" to hear what I can do, or try "what needs me" or "what's waiting for review".`,
         }
       }
     }
@@ -1185,17 +1185,17 @@ export class Orchestrator {
         const all = [...(queue.next || []), ...(queue.items || [])]
         const specs = all.filter((r) => r.subjectType === 'spec')
         const top = (specs.length ? specs : all).slice(0, 3)
-        if (!top.length) return { speech: 'Your review queue is empty right now.', completeStep: false, card: fallbackCard() }
+        if (!top.length) return { speech: 'Nothing is waiting for review right now.', completeStep: false, card: fallbackCard() }
         ctx.lastList = { kind: 'ritualChoices', items: top }
         const ordinals = ['first', 'second', 'third']
         const choices = top.map((r, i) => ({
           kind: 'item',
-          label: `${i + 1}. ${r.title}${r.section ? ` — ${String(r.section).replace(/_/g, ' ')}` : ''}`,
+          label: `${i + 1}. ${r.title}${r.section ? ` — ${work.lensLabel(r.section)}` : ''}`,
           utterance: `the ${ordinals[i] || i + 1} one`,
         }))
         ctx.ritual.choices = choices
         const speech = `Here are your top ${top.length} spec${top.length === 1 ? '' : 's'}: ${top
-          .map((r, i) => `${i + 1}. ${r.title}${r.verb ? `, ${String(r.verb).toLowerCase()}` : ''}${r.section ? ` (${String(r.section).replace(/_/g, ' ')})` : ''}`)
+          .map((r, i) => `${i + 1}. ${r.title}${r.verb ? `, ${String(r.verb).toLowerCase()}` : ''}${r.section ? ` (${work.lensLabel(r.section)})` : ''}`)
           .join('; ')}. ${step.prompt || 'Which one would you like to review?'}`
         return { speech, completeStep: false, card: this.#ritualCard(ctx.ritual, 'Ritual · pick one', choices) }
       }
@@ -1353,7 +1353,7 @@ export class Orchestrator {
     ctx.lastList = { kind: 'reviewQueue', items: agenda }
     if (!agenda.length) {
       walk.phase = 'closed'
-      return { speech: 'Your review queue is empty right now — nothing to walk through.', completeStep: true, card: this.#ritualCard(ctx.ritual, 'Ritual complete') }
+      return { speech: 'Nothing is waiting for review right now — nothing to walk through.', completeStep: true, card: this.#ritualCard(ctx.ritual, 'Ritual complete') }
     }
     walk.phase = 'brief'
     const brief = walkthrough.composeBrief({ agenda, summary, myWork, lastCheckedAt: ctx.walkthroughCheckedAt || null, queueRows })
@@ -1935,7 +1935,7 @@ export class Orchestrator {
     const ctx = this.ctx
     const list = ctx.lastList
     if (!list || !list.items?.length) {
-      return { speech: 'Nothing to open yet. Ask "what needs me", "review queue", or "list products" first.' }
+      return { speech: 'Nothing to open yet. Ask "what needs me", "what\'s waiting for review", or "list products" first.' }
     }
     const i = index === -1 ? list.items.length - 1 : index
     const item = list.items[i]
@@ -2083,6 +2083,6 @@ export class Orchestrator {
       const asset = await deps.callTool('get_asset', { id: ctx.activeAsset.id })
       return { speech: nav.describeAsset(asset, asset.productName), detail: `${asset.description || ''}\nRepo: ${asset.repositoryUrl || '—'}${asset.repoPath ? ' · ' + asset.repoPath : ''}` }
     }
-    return { speech: 'Nothing is in focus. Open an asset, or say "review queue" and pick an item.' }
+    return { speech: 'Nothing is in focus. Open an asset, or say "what\'s waiting for review" and pick an item.' }
   }
 }

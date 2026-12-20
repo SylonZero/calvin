@@ -94,7 +94,7 @@ test('my work summary calls get_my_work and reports bands', async () => {
   const res = await o.handle("What's on my plate?")
   assert.equal(res.intent, 'my_work')
   assert.deepEqual(res.toolCalls.map((c) => c.name), ['get_my_work'])
-  assert.match(res.speech, /My Work across all products/)
+  assert.match(res.speech, /what's waiting on you across all products/)
   assert.match(res.speech, /2 things need you/)
   assert.match(res.detail, /NEEDS YOU \(2\)/)
 })
@@ -137,8 +137,9 @@ test('review queue → blocking → read → approve needs confirmation → yes 
 
   let res = await o.handle('Review queue')
   assert.equal(res.intent, 'review_queue')
-  assert.match(res.speech, /review queue has 1 item/)
-  assert.match(res.speech, /blocking/)
+  assert.match(res.speech, /What's waiting for review has 1 item/)
+  assert.match(res.speech, /1 needs your decision/)
+  assert.match(res.speech, /Start here: 1, API Gateway v2 contract/)
 
   res = await o.handle("What's blocking?")
   assert.match(res.speech, /API Gateway v2 contract/)
@@ -339,7 +340,7 @@ test('bare yes or no with nothing pending asks a short clarifying question and n
   let res = await o.handle('Yes')
   assert.equal(res.intent, 'affirm')
   assert.match(res.speech, /^I don't have anything pending to say yes to\./)
-  assert.match(res.speech, /Want me to pull up your review queue\?$/)
+  assert.match(res.speech, /Want me to pull up what's waiting for review\?$/)
   assert.equal(client.calls.length, before, 'bare yes must not re-run get_review_queue')
   assert.deepEqual(res.toolCalls, [])
 
@@ -645,4 +646,67 @@ test('lenses and pattern cards: attributed lens critique and suggest-only patter
   assert.match(patterns.spoken, /I only suggest/)
   assert.equal(patterns.card.type, 'generic')
   assert.match(patterns.card.body, /Source:/)
+})
+
+test('wording: help text and review summaries never use CodePlans queue terms; new phrases route and old ones stay synonyms', async () => {
+  const client = makeClient()
+  const o = new Orchestrator({ client, user: USER })
+  const help = await o.handle('help')
+  const rq = await o.handle('Review queue')
+  const blocking = await o.handle("What's blocking?")
+  const mine = await o.handle("What's on my plate?")
+
+  const output = [
+    help.speech,
+    help.detail,
+    rq.speech,
+    rq.detail,
+    rq.card?.kindLabel,
+    rq.card?.meta,
+    ...(rq.card?.rows || []).map((r) => r.sectionLabel || ''),
+    blocking.speech,
+    blocking.detail,
+    blocking.card?.kindLabel,
+    ...(blocking.card?.rows || []).map((r) => r.sectionLabel || ''),
+    mine.speech,
+    mine.card?.kindLabel,
+    String(mine.detail || '').split('\n')[0],
+  ].join('\n')
+  for (const term of [/My Work/i, /review queue/i, /top of the queue/i, /blocking others/i, /look again/i, /catch up/i, /requested of you/i, /not yet requested/i, /\blook_again\b/, /\bcatch_up\b/]) {
+    assert.equal(term.test(output), false, `help/review wording must not contain ${term}`)
+  }
+
+  // The mockup labels are what Calvin says and shows instead.
+  assert.match(rq.speech, /What's waiting for review has 1 item/)
+  assert.match(rq.speech, /1 needs your decision/)
+  assert.match(rq.speech, /Start here: 1, API Gateway v2 contract/)
+  assert.match(rq.detail, /To review — /)
+  assert.match(rq.detail, /Needs your decision/)
+  assert.match(rq.detail, /\[Needs your decision\]/)
+  assert.match(blocking.speech, /under "Needs your decision"/)
+  assert.equal(rq.card.kindLabel, 'To review')
+  assert.equal(blocking.card.kindLabel, 'Needs your decision')
+  assert.equal(mine.card.kindLabel, 'Your desk')
+  assert.match(mine.speech, /what's waiting on you/)
+  assert.match(mine.speech, /what's waiting for review/)
+  assert.match(help.speech, /what's waiting for review/)
+  assert.match(help.detail, /what's waiting for review/)
+
+  // The new phrasings route, and the old ones still work as synonyms.
+  const routes = [
+    ["What's waiting for review?", 'review_queue', null],
+    ['what needs my decision?', 'review_section', 'blocking'],
+    ['what changed since I approved?', 'review_section', 'look_again'],
+    ["what's been asked of me?", 'review_section', 'requested'],
+    ['what did someone ask me for?', 'review_section', 'requested'],
+    ['review queue', 'review_queue', null],
+    ["what's blocking", 'review_section', 'blocking'],
+    ['catch up', 'review_section', 'catch_up'],
+    ['my work', 'my_work', null],
+  ]
+  for (const [utterance, intent, section] of routes) {
+    const res = await o.handle(utterance)
+    assert.equal(res.intent, intent, utterance)
+    if (section) assert.equal(o.ctx.lastIntent?.args?.section, section, utterance)
+  }
 })

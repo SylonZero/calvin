@@ -1,14 +1,36 @@
 /**
- * My Work skills: role-aware summaries of the CodePlans My Work bands and
- * lens panels (needsYou, inFlight, watching, ownedAssets, staleDeliveries,
- * reviewQueue, coordination, unlinkedSpecs, plansAtRisk, releaseReadiness,
- * mergedNotShipped).
+ * Desk skills: role-aware summaries of what is waiting on the builder
+ * (needsYou, inFlight, watching, ownedAssets, staleDeliveries, reviewQueue,
+ * coordination, unlinkedSpecs, plansAtRisk, releaseReadiness, mergedNotShipped).
  */
 
 import { effectiveLens } from '../context.mjs'
 
+/**
+ * Plain-language labels for the review sections (the redesign mockup's wording).
+ * Nothing Calvin says or shows uses the queue section ids or "My Work"/"review
+ * queue" — lensLabel is the one place these are mapped, and review.mjs reuses it.
+ */
+export const SECTION_LABELS = Object.freeze({
+  blocking: 'Needs your decision',
+  look_again: 'Changed since you approved',
+  catch_up: 'New since you last looked',
+  requested: 'Asked by someone',
+  unrequested: 'Not yet asked',
+  optional: 'Optional',
+})
+
+/** Lower-case form for running speech ("3 changed since you approved"). */
+export function sectionSpeechLabel(section) {
+  const label = SECTION_LABELS[section]
+  if (!label) return String(section || '').replace(/_/g, ' ')
+  return label === 'Optional' ? 'optional' : label.charAt(0).toLowerCase() + label.slice(1)
+}
+
 export function lensLabel(lens) {
-  return String(lens || '').replace(/_/g, ' ')
+  const key = String(lens || '')
+  if (SECTION_LABELS[key]) return SECTION_LABELS[key]
+  return key.replace(/_/g, ' ')
 }
 
 /** When the user explicitly chose a lens, keep items visible in that lens. */
@@ -55,10 +77,10 @@ export function summarizeWork(ctx, work, { all = false } = {}) {
       : 'nothing in flight'
 
   const lens = ` (${lensLabel(effectiveLens(ctx))} lens${ctx.lens ? '' : ', default'})`
-  const speech = `Here is your My Work ${scope}${lens}. ${needsPhrase.charAt(0).toUpperCase() + needsPhrase.slice(1)}; ${inFlightPhrase}; ${watching.length} item${watching.length === 1 ? '' : 's'} you're watching. Say "what needs me", "what's in flight", or "review queue".`
+  const speech = `Here is what's waiting on you ${scope}${lens}. ${needsPhrase.charAt(0).toUpperCase() + needsPhrase.slice(1)}; ${inFlightPhrase}; ${watching.length} item${watching.length === 1 ? '' : 's'} you're watching. Say "what needs me", "what's in flight", or "what's waiting for review".`
 
   const lines = []
-  lines.push(`My Work — ${ctx.user?.name || 'user'} · ${scope} · lens: ${effectiveLens(ctx)}${ctx.lens ? ' (chosen)' : ' (default)'}`)
+  lines.push(`What's waiting on you — ${ctx.user?.name || 'user'} · ${scope} · lens: ${effectiveLens(ctx)}${ctx.lens ? ' (chosen)' : ' (default)'}`)
   lines.push('')
   lines.push(`NEEDS YOU (${needs.length})`)
   needs.forEach((n, i) => lines.push(`  ${i + 1}. ${n.verb}: ${n.title} — ${n.detail || n.reason}${n.productName ? ' [' + n.productName + ']' : ''}${n.urgent ? ' · URGENT' : ''}`))
@@ -87,7 +109,7 @@ export function summarizeWork(ctx, work, { all = false } = {}) {
   if (!watching.length) lines.push('  —')
   lines.push('')
   lines.push('PANELS')
-  lines.push(`  Review queue: ${(panels.reviewQueue || []).length} open review(s)`)
+  lines.push(`  Waiting for review: ${(panels.reviewQueue || []).length} open review(s)`)
   lines.push(`  Owned assets: ${(panels.ownedAssets || []).length}`)
   lines.push(`  Plans at risk: ${(panels.plansAtRisk || []).length}`)
   lines.push(`  Stale deliveries: ${(panels.staleDeliveries || []).length}`)
@@ -115,10 +137,10 @@ export function summarizeWork(ctx, work, { all = false } = {}) {
   return {
     card: {
       type: 'queue',
-      kindLabel: 'My Work',
+      kindLabel: 'Your desk',
       title: `${needs.length} thing${needs.length === 1 ? '' : 's'} need you`,
       meta: `${inFlightGroups.length} plan${inFlightGroups.length === 1 ? '' : 's'} in flight · ${scope}`,
-      rows: needs.slice(0, 8).map((n) => ({ section: n.section || n.kind || '', sectionLabel: (n.section || n.verb || '').replace(/_/g, ' '), title: n.title, meta: n.detail || n.reason || '', why: n.headline || n.reason || '' })),
+      rows: needs.slice(0, 8).map((n) => ({ section: n.section || n.kind || '', sectionLabel: lensLabel(n.section || n.verb || ''), title: n.title, meta: n.detail || n.reason || '', why: n.headline || n.reason || '' })),
     },
     speech,
     detail: lines.join('\n'),
@@ -157,7 +179,7 @@ export async function needsYou(ctx, deps) {
   })
   const more = items.length > 5 ? ` And ${items.length - 5} more.` : ''
   return {
-    card: { type: 'queue', kindLabel: 'Needs you', title: `${items.length} thing${items.length === 1 ? '' : 's'} need you`, meta: 'Ranked by what is holding other people up', rows: items.slice(0, 8).map((n) => ({ section: n.section || n.kind || '', sectionLabel: (n.section || n.verb || '').replace(/_/g, ' '), title: n.title, meta: n.detail || n.reason || '', why: n.headline || n.reason || '' })) },
+    card: { type: 'queue', kindLabel: 'Needs you', title: `${items.length} thing${items.length === 1 ? '' : 's'} need you`, meta: 'Ranked by what is holding other people up', rows: items.slice(0, 8).map((n) => ({ section: n.section || n.kind || '', sectionLabel: lensLabel(n.section || n.verb || ''), title: n.title, meta: n.detail || n.reason || '', why: n.headline || n.reason || '' })) },
     speech: `${items.length} thing${items.length === 1 ? '' : 's'} need${items.length === 1 ? 's' : ''} you. ${spoken.join(' ')}${more} Say "tell me about the first one" to dig in.`,
     detail: items.map((n, i) => `${i + 1}. ${n.verb}: ${n.title}\n   ${n.detail || ''}\n   reason: ${n.reason}${n.section ? ` · section: ${n.section} · rank ${n.rank}` : ''}${n.productName ? ` · ${n.productName}` : ''}`).join('\n'),
   }
@@ -200,7 +222,7 @@ export async function watching(ctx, deps) {
 const PANEL_TITLES = {
   ownedAssets: 'Owned assets',
   staleDeliveries: 'Stale deliveries',
-  reviewQueue: 'Review queue',
+  reviewQueue: 'To review',
   coordination: 'Coordination',
   unlinkedSpecs: 'Unlinked specs',
   plansAtRisk: 'Plans at risk',

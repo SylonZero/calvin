@@ -1,11 +1,11 @@
 /**
- * Review queue skills: summary, section drilldown, reading a subject, and
+ * Review skills: what's waiting for review (summary, section drilldown), reading a subject, and
  * the only mutation in the MVP — recording a review decision behind an
  * explicit confirmation gate.
  */
 
 import { createPendingConfirmation, clearPending, pendingIsExpired } from '../context.mjs'
-import { lensLabel } from './my-work.mjs'
+import { lensLabel, sectionSpeechLabel } from './my-work.mjs'
 
 const SUBJECT_LABEL = { spec: 'spec', code_plan: 'code plan' }
 
@@ -37,31 +37,31 @@ export async function reviewQueue(ctx, { callTool }, { all = false } = {}) {
   if (!summary.total) {
     return {
       speech: productId
-        ? `Your review queue is empty ${scope}. Say "across all products" to widen the scope.`
-        : 'Your review queue is empty.',
+        ? `Nothing is waiting for review ${scope}. Say "across all products" to widen the scope.`
+        : 'Nothing is waiting for review right now.',
     }
   }
   const nonEmpty = (summary.sections || []).filter((s) => s.count > 0)
-  const sectionsSpeech = nonEmpty.map((s) => `${s.count} ${s.label.toLowerCase()}`).join(', ')
-  const pass = (summary.suggestedPass || []).map((p) => `${p.section.replace('_', ' ')} ${p.count}`).join(', ')
+  const sectionsSpeech = nonEmpty.map((s) => `${s.count} ${sectionSpeechLabel(s.section)}`).join(', ')
+  const pass = (summary.suggestedPass || []).map((p) => `${sectionSpeechLabel(p.section)} ${p.count}`).join(', ')
   const next = summary.next || []
   const nextSpeech = next.slice(0, 3).map((n, i) => `${i + 1}, ${n.title}, ${n.verb.toLowerCase()}${n.why?.length ? ' — ' + n.why.slice(0, 2).join(', ') : ''}`).join('; ')
   return {
     card: {
       type: 'queue',
-      kindLabel: 'Review queue',
+      kindLabel: 'To review',
       title: `${summary.total} thing${summary.total === 1 ? '' : 's'} need you`,
       meta: `${scope} · suggested pass ${pass || '—'}`,
       rows: next.slice(0, 8).map((n) => ({ section: n.section, sectionLabel: lensLabel(n.section), title: n.title, meta: `${SUBJECT_LABEL[n.subjectType] || n.subjectType} · v${n.version}`, why: n.headline || (n.why || []).join(', '), verb: n.verb, effort: n.effort })),
     },
-    speech: `Your review queue has ${summary.total} item${summary.total === 1 ? '' : 's'} ${scope}: ${sectionsSpeech}. Suggested pass: ${pass}. Top of the queue: ${nextSpeech}. Say "what's blocking", "catch up", or "tell me about the first one".`,
+    speech: `What's waiting for review has ${summary.total} item${summary.total === 1 ? '' : 's'} ${scope}: ${sectionsSpeech}. Suggested pass: ${pass}. Start here: ${nextSpeech}. Say "what needs my decision", "what changed since I approved", or "tell me about the first one".`,
     detail: [
-      `Review queue — ${scope} · ${summary.total} total (${summary.totals?.spec ?? 0} specs, ${summary.totals?.code_plan ?? 0} code plans)`,
+      `To review — ${scope} · ${summary.total} total (${summary.totals?.spec ?? 0} specs, ${summary.totals?.code_plan ?? 0} code plans)`,
       '',
-      ...(summary.sections || []).map((s) => `${s.section.padEnd(13)} ${String(s.count).padStart(2)}${s.top ? '  — ' + s.top : ''}`),
+      ...(summary.sections || []).map((s) => `${lensLabel(s.section).padEnd(28)} ${String(s.count).padStart(2)}${s.top ? '  — ' + s.top : ''}`),
       '',
-      'Next up:',
-      ...next.map((n) => `  ${n.rank}. [${n.section}] ${n.title} — ${n.verb} · ${n.subjectType === 'spec' ? 'spec' : 'code plan'} · v${n.version}${n.why?.length ? ' · ' + n.why.join(', ') : ''}${n.canDecide ? ' · you can decide' : ''}`),
+      'Start here:',
+      ...next.map((n) => `  ${n.rank}. [${lensLabel(n.section)}] ${n.title} — ${n.verb} · ${n.subjectType === 'spec' ? 'spec' : 'code plan'} · v${n.version}${n.why?.length ? ' · ' + n.why.join(', ') : ''}${n.canDecide ? ' · you can decide' : ''}`),
     ].join('\n'),
   }
 }
@@ -76,8 +76,8 @@ export async function reviewSection(ctx, { callTool }, { section }) {
   if (!items.length) {
     return {
       speech: productId
-        ? `Nothing in ${lensLabel(section)} ${scope}. Say "across all products" or "review queue" for the whole picture.`
-        : `Nothing in ${lensLabel(section)} right now.`,
+        ? `Nothing under "${lensLabel(section)}" ${scope}. Say "across all products" or "what's waiting for review" for the whole picture.`
+        : `Nothing under "${lensLabel(section)}" right now.`,
     }
   }
   const spoken = items.map((it, i) => {
@@ -94,12 +94,12 @@ export async function reviewSection(ctx, { callTool }, { section }) {
       meta: scope,
       rows: items.slice(0, 8).map((it) => ({ section: it.section || section, sectionLabel: lensLabel(it.section || section), title: it.title, meta: `${SUBJECT_LABEL[it.subjectType] || it.subjectType} · v${it.version}`, why: it.headline || (it.why || []).join(', '), verb: it.verb, effort: it.effort })),
     },
-    speech: `${res.total ?? items.length} item${(res.total ?? items.length) === 1 ? '' : 's'} in ${lensLabel(section)} ${scope}. ${spoken.join(' ')}${(res.total ?? items.length) > items.length ? ` And ${(res.total ?? items.length) - items.length} more.` : ''} Say "tell me about the first one".`,
-    detail: items.map((it) => `  ${it.rank}. ${it.title} — ${it.verb} · ${SUBJECT_LABEL[it.subjectType] || it.subjectType} v${it.version} · ${it.section} · effort ${it.effort || '—'}${it.why?.length ? '\n      why: ' + it.why.join(', ') : ''}${it.canDecide ? '\n      can decide' : ''}${it.canRatify ? ' · can ratify' : ''}`).join('\n'),
+    speech: `${res.total ?? items.length} item${(res.total ?? items.length) === 1 ? '' : 's'} under "${lensLabel(section)}" ${scope}. ${spoken.join(' ')}${(res.total ?? items.length) > items.length ? ` And ${(res.total ?? items.length) - items.length} more.` : ''} Say "tell me about the first one".`,
+    detail: items.map((it) => `  ${it.rank}. ${it.title} — ${it.verb} · ${SUBJECT_LABEL[it.subjectType] || it.subjectType} v${it.version} · ${lensLabel(it.section || section)} · effort ${it.effort || '—'}${it.why?.length ? '\n      why: ' + it.why.join(', ') : ''}${it.canDecide ? '\n      can decide' : ''}${it.canRatify ? ' · can ratify' : ''}`).join('\n'),
   }
 }
 
-/** Pull subject type/id out of a list item (review queue row, needsYou item, search result). */
+/** Pull subject type/id out of a list item (a waiting-for-review row, needsYou item, search result). */
 function subjectFromItem(item) {
   if (!item) return null
   if (item.subjectType && item.subjectId) return { subjectType: item.subjectType, subjectId: item.subjectId }
@@ -239,7 +239,7 @@ export async function readReply(ctx, { callTool }, { query = null, person = null
 export async function readItem(ctx, { callTool }, { index = 0 } = {}) {
   const list = ctx.lastList
   if (!list || !list.items?.length) {
-    return { speech: 'Nothing to read yet. Ask "what needs me" or "review queue" first, then say "tell me about the first one".' }
+    return { speech: 'Nothing to read yet. Ask "what needs me" or "what\'s waiting for review" first, then say "tell me about the first one".' }
   }
   const i = index === -1 ? list.items.length - 1 : index
   const item = list.items[i]
@@ -251,7 +251,7 @@ export async function readItem(ctx, { callTool }, { index = 0 } = {}) {
   // Review-queue rows and needsYou review items carry a spec/code_plan subject.
   const subject = subjectFromItem(item)
   if (!subject) {
-    return { speech: `"${item.title || item.name}" is not a review subject. Ask "what needs me" or "review queue" to pick something to review.` }
+    return { speech: `"${item.title || item.name}" is not a review subject. Ask "what needs me" or "what's waiting for review" to pick something to review.` }
   }
   return readSubject(ctx, { callTool }, { subject, item })
 }
@@ -334,7 +334,7 @@ export async function readSubject(ctx, { callTool }, { subject, item = {} }) {
 
 export async function explainWhy(ctx) {
   const f = ctx.focusReview
-  if (!f) return { speech: 'Focus on an item first — say "review queue" then "tell me about the first one".' }
+  if (!f) return { speech: 'Focus on an item first — say "what\'s waiting for review" then "tell me about the first one".' }
   if (!f.why?.length) return { speech: `"${f.title}" has no ranking reasons listed.` }
   return {
     speech: `"${f.title}" is in ${lensLabel(f.section || 'the queue')} at rank ${f.rank ?? '—'} because: ${f.why.join(', ')}.`,
@@ -351,10 +351,10 @@ const DECISION_VERB = {
 export function prepareDecision(ctx, { decision, note }) {
   const f = ctx.focusReview
   if (!f) {
-    return { speech: 'There is nothing in focus to decide on. Say "review queue", pick an item, and I will read it back first.' }
+    return { speech: 'There is nothing in focus to decide on. Say "what\'s waiting for review", pick an item, and I will read it back first.' }
   }
   if (f.decisionRecorded) {
-    return { speech: `A decision (${f.decisionRecorded.replace('_', ' ')}) was already recorded on "${f.title}" in this session. Say "review queue" to pick the next item.` }
+    return { speech: `A decision (${f.decisionRecorded.replace('_', ' ')}) was already recorded on "${f.title}" in this session. Say "what's waiting for review" to pick the next item.` }
   }
   if (decision !== 'commented' && !f.canDecide) {
     if (decision === 'approved' && f.subjectType === 'spec' && f.canRatify) {
@@ -467,7 +467,7 @@ export async function diffSpec(ctx, { callTool }, { query = null } = {}) {
 /** Read one spec section (by heading words or number) using the outline + section tools. */
 export async function readSection(ctx, { callTool }, { query = null } = {}) {
   const target = await resolveSpecTarget(ctx, { callTool }, null)
-  if (!target) return { speech: 'Open a spec first — say "tell me about the first one" from the review queue — then ask for a section.' }
+  if (!target) return { speech: 'Open a spec first — say "tell me about the first one" from what\'s waiting for review — then ask for a section.' }
   let outline
   try {
     outline = await callTool('get_spec_outline', { id: target.id })
