@@ -78,7 +78,7 @@ export function toForemanOffer(row) {
     title: p.title || 'Calvin',
     meta: p.meta || '',
     body: p.body || p.question || '',
-    kindLabel: p.kindLabel || 'Foreman',
+    kindLabel: p.kindLabel || 'Engineering assistant',
     firedAt: row.firedAt || null,
     snoozedUntil: row.snoozedUntil || null,
   }
@@ -247,7 +247,7 @@ export class Foreman {
       title: candidate.title || 'Calvin',
       meta: candidate.meta || '',
       body: candidate.body || candidate.question || '',
-      kindLabel: candidate.kindLabel || 'Foreman',
+      kindLabel: candidate.kindLabel || 'Engineering assistant',
     }
   }
 
