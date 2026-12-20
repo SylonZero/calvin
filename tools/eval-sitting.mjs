@@ -15,12 +15,15 @@
  *
  * Modes:
  *   node tools/eval-sitting.mjs            # CI: recorded fixtures (no network)
- *   node tools/eval-sitting.mjs --live     # call Claude/OpenAI with your key (typed + voice)
+ *   node tools/eval-sitting.mjs --live     # call Claude/OpenAI/Fireworks with your key (typed + voice)
  *   node tools/eval-sitting.mjs --record   # live run that refreshes the fixtures
  *
- * --live/--record read ANTHROPIC_API_KEY or OPENAI_API_KEY (provider from
- * CALVIN_EVAL_PROVIDER=anthropic|openai, default anthropic; model from
- * CALVIN_EVAL_MODEL).
+ * --live/--record read ANTHROPIC_API_KEY, OPENAI_API_KEY or FIREWORKS_API_KEY
+ * (provider from CALVIN_EVAL_PROVIDER=anthropic|openai|fireworks|nexus, default
+ * anthropic; model from CALVIN_EVAL_MODEL). Fireworks/Nexus fixtures are
+ * recorded to tools/eval-sitting-fixtures.<provider>.json so the Claude
+ * fixtures stay untouched. Each sitting also reports cost, model rounds and
+ * median/p90 turn latency.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -29,16 +32,22 @@ import { Orchestrator } from '../libs/domain/src/orchestrator.mjs'
 import { createCodePlansRegistryConnector } from '../libs/infrastructure/connectors/codeplans.mjs'
 import { ConnectorRegistry } from '../libs/infrastructure/connectors/contracts.mjs'
 import { loadRitualsFromDir } from '../libs/infrastructure/rituals.mjs'
-import { AnthropicProvider, OpenAiProvider, CLOUD_CAPABILITIES } from '../libs/infrastructure/inference/cloud.mjs'
+import { CLOUD_CAPABILITIES } from '../libs/infrastructure/inference/cloud.mjs'
 import { createSittingQueue, SITTING_CONSTANTS } from './sitting-queue.mjs'
 import { MODEL_LED_SYSTEM_PROMPT } from '../libs/domain/src/model-led.mjs'
+import { createEvalProvider, defaultEvalModel, evalProviderId, fixturesPathFor } from './eval-provider.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
 const LIVE = args.includes('--live') || args.includes('--record')
 const RECORD = args.includes('--record')
-const FIXTURES_PATH = path.join(ROOT, 'tools', 'eval-sitting-fixtures.json')
+const EVAL_PROVIDER = evalProviderId()
+const FIXTURES_PATH = path.join(ROOT, fixturesPathFor(EVAL_PROVIDER, 'eval-sitting-fixtures'))
 const fixtures = fs.existsSync(FIXTURES_PATH) ? JSON.parse(fs.readFileSync(FIXTURES_PATH, 'utf8')) : {}
+if (!LIVE && !fs.existsSync(FIXTURES_PATH)) {
+  console.error(`No recorded fixtures for provider "${EVAL_PROVIDER}" at ${FIXTURES_PATH}. Run with --record once the key is set.`)
+  process.exit(1)
+}
 const RITUALS = loadRitualsFromDir(path.join(ROOT, 'rituals'))
 
 /** The scripted sitting: the same user turns typed and by voice. */
@@ -100,29 +109,55 @@ const ITEM_TITLES = {
   s8: 'Engineering metrics dashboard (spec, no decision)',
 }
 
+let liveProviderInstance = null
 function liveProvider() {
-  const which = (process.env.CALVIN_EVAL_PROVIDER || 'anthropic').toLowerCase()
-  if (which === 'openai') {
-    const key = process.env.OPENAI_API_KEY
-    if (!key) throw new Error('OPENAI_API_KEY is not set')
-    return new OpenAiProvider({ apiKey: key, model: process.env.CALVIN_EVAL_MODEL || 'gpt-5.2' })
-  }
-  const key = process.env.ANTHROPIC_API_KEY
-  if (!key) throw new Error('ANTHROPIC_API_KEY is not set (or set CALVIN_EVAL_PROVIDER=openai with OPENAI_API_KEY)')
-  return new AnthropicProvider({ apiKey: key, model: process.env.CALVIN_EVAL_MODEL || 'claude-sonnet-5-5', effort: process.env.CALVIN_EVAL_EFFORT || 'low' })
+  if (!liveProviderInstance) liveProviderInstance = createEvalProvider()
+  return liveProviderInstance
+}
+function liveProviderOrNull() {
+  return LIVE ? liveProvider() : null
 }
 
 /**
- * Prices in USD per million tokens for the eval model. Anthropic's 5-minute
- * ephemeral cache: cache writes cost 1.25x input, cache reads 0.05x input.
- * Sonnet: $2/MTok input ($0.10 cache read, $2.50 cache write), $10/MTok output.
+ * Prices in USD per million tokens for the eval models.
+ * Anthropic's 5-minute ephemeral cache: cache writes cost 1.25x input, cache
+ * reads 0.05x input. Sonnet: $2/MTok input ($0.10 cache read, $2.50 cache write),
+ * $10/MTok output.
+ * Fireworks serverless rates (docs.fireworks.ai/serverless/pricing, Dec 2026):
+ *  - DeepSeek V4.1 Flash 1214 (standard)   $0.15 / $0.60
+ *  - DeepSeek V4.1 Flash 1017 (Ultra-fast) $1.20 / $4.80  (router -ultrafast)
+ *  - Kimi K3.1 Pro (standard)              $2.00 / $10.00
+ *  - GLM 5.3 Flash (standard)              $0.15 / $0.50
+ *  - GLM 5.3 (standard)                    $1.40 / $4.40
+ *  - Kimi K3 (standard)                    $3.00 / $15.00
+ * The Fireworks/Nexus paths send no cache_control, so cache counters are
+ * normally 0; cacheWrite/cacheRead mirror input (no cache discount assumed).
  */
-const PRICING = { 'claude-sonnet-5-5': { input: 2.0, cacheWrite: 2.5, cacheRead: 0.1, output: 10.0 } }
-const priceFor = (model) => PRICING[model] || PRICING['claude-sonnet-5-5']
+const PRICING = {
+  'claude-sonnet-5-5': { input: 2.0, cacheWrite: 2.5, cacheRead: 0.1, output: 10.0 },
+  'accounts/fireworks/models/deepseek-v4p1-flash-1214': { input: 0.15, cacheWrite: 0.15, cacheRead: 0.15, output: 0.6 },
+  'accounts/fireworks/routers/deepseek-v4p1-flash-1017-ultrafast': { input: 1.2, cacheWrite: 1.2, cacheRead: 1.2, output: 4.8 },
+  'accounts/fireworks/models/kimi-k3p1-pro': { input: 2.0, cacheWrite: 2.0, cacheRead: 2.0, output: 10.0 },
+  'accounts/fireworks/models/glm-5p3-flash': { input: 0.15, cacheWrite: 0.15, cacheRead: 0.15, output: 0.5 },
+  'accounts/fireworks/models/glm-5p3': { input: 1.4, cacheWrite: 1.4, cacheRead: 1.4, output: 4.4 },
+  'accounts/fireworks/models/kimi-k3': { input: 3.0, cacheWrite: 3.0, cacheRead: 3.0, output: 15.0 },
+}
+
+function priceFor(model) {
+  const m = String(model || '')
+  if (PRICING[m]) return PRICING[m]
+  // Nexus `auto` responses report the actual serving model as a bare slug.
+  if (PRICING[`accounts/fireworks/models/${m}`]) return PRICING[`accounts/fireworks/models/${m}`]
+  if (PRICING[`accounts/fireworks/routers/${m}`]) return PRICING[`accounts/fireworks/routers/${m}`]
+  // Fixture-mode fallback for Claude fixtures recorded without a model id.
+  if (!m || m === 'claude-sonnet-5-5') return PRICING['claude-sonnet-5-5']
+  return null
+}
 
 /** One response's four token numbers and cost. With caching on, input_tokens is only the uncached part. */
 function usageCost(usage, model, fallback = null) {
   const p = priceFor(model)
+  if (!p) throw new Error(`No pricing entry for eval model "${model}" — add it to PRICING in tools/eval-sitting.mjs`)
   let input = 0
   let cacheWrite = 0
   let cacheRead = 0
@@ -161,7 +196,7 @@ function makeProvider(modality) {
   let stepId = null
   let recorded = []
   let queue = []
-  const model = real?.model || fixturesModel() || 'claude-sonnet-5-5'
+  const model = real?.model || fixturesModel() || defaultEvalModel(EVAL_PROVIDER)
   return {
     stats,
     setStep(id) {
@@ -186,9 +221,12 @@ function makeProvider(modality) {
         } else {
           res = queue.shift() || { content: '', toolCalls: [] }
         }
-        const u = usageCost(res.usage, model, estimateUsage(req, res))
+        // Price the response by the model that actually served it (Nexus `auto`
+        // reports the serving model in `model`), falling back to the configured id.
+        const pricedModel = priceFor(res?.model) ? res.model : model
+        const u = usageCost(res.usage, pricedModel, estimateUsage(req, res))
         stats.usage = addUsage(stats.usage, u)
-        stats.callLog.push({ stepId, ...u })
+        stats.callLog.push({ stepId, model: pricedModel, ...u })
         return res
       },
     },
@@ -196,7 +234,11 @@ function makeProvider(modality) {
 }
 
 function fixturesModel() {
-  for (const list of Object.values(fixtures)) for (const r of list || []) if (r?.usage?.cache_read_input_tokens !== undefined || r?.usage?.input_tokens !== undefined) return 'claude-sonnet-5-5'
+  if (typeof fixtures.__model === 'string' && fixtures.__model) return fixtures.__model
+  for (const list of Object.values(fixtures)) {
+    if (!Array.isArray(list)) continue
+    for (const r of list) if (r?.usage?.cache_read_input_tokens !== undefined || r?.usage?.input_tokens !== undefined) return 'claude-sonnet-5-5'
+  }
   return null
 }
 
@@ -219,12 +261,15 @@ async function runSitting(modality) {
       phase: walkBefore?.phase ?? null,
       pending: Boolean(o.ctx.pendingConfirmation),
     }
+    const startedAt = performance.now()
     const res = await o.handle(step.user, { modality })
+    const latencyMs = Math.round(performance.now() - startedAt)
     prov.flushRecorded()
     const walk = o.ctx.ritual?.walk
     turns.push({
       step,
       res,
+      latencyMs,
       before,
       after: {
         calls: prov.stats.calls,
@@ -241,6 +286,14 @@ async function runSitting(modality) {
     })
   }
   return { modality, turns, fake, o, stats: prov.stats }
+}
+
+/** Nearest-rank percentile over turn latencies in milliseconds. */
+function percentile(values, p) {
+  if (!values.length) return null
+  const sorted = [...values].sort((a, b) => a - b)
+  const rank = Math.ceil((p / 100) * sorted.length) - 1
+  return sorted[Math.max(0, Math.min(sorted.length - 1, rank))]
 }
 
 /** Score one sitting against the brief's criteria. */
@@ -436,7 +489,11 @@ function scoreSitting(sitting) {
     const t = byStep[c.stepId]
     return { round: i + 1, stepId: c.stepId, item: t?.after?.item || null, ...c }
   })
-  if (LIVE) {
+  // Prompt-cache checks apply only where the provider supports caching:
+  // Claude (live) or fixtures recorded with cache counters. Fireworks/Nexus
+  // send no cache_control, so their cache reads are legitimately zero.
+  const cacheExpected = LIVE ? Boolean(liveProvider().capabilities?.anthropicCache) : null
+  if (LIVE && cacheExpected) {
     for (let i = 1; i < rounds.length; i++) {
       const prev = rounds[i - 1]
       const cur = rounds[i]
@@ -449,6 +506,7 @@ function scoreSitting(sitting) {
   for (const [id, list] of callsByStep) {
     if (list.length < 2) continue
     const hasCacheFields = list.some((c) => c.cacheRead > 0 || c.cacheWrite > 0)
+    if (LIVE && !cacheExpected) continue // provider does not support prompt caching
     if (!LIVE && !hasCacheFields) continue // fixtures recorded without cache counters (e.g. another provider)
     cacheTurns++
     for (let i = 1; i < list.length; i++) {
@@ -456,7 +514,20 @@ function scoreSitting(sitting) {
     }
     pass(list.some((c) => c.cacheRead > 0), `caching: ${id} should have a cache hit within the turn`)
   }
-  return { problems, perItem, totals, cacheTurns, rounds }
+  // Turn latency (median and p90, ms) across every turn of the sitting, and
+  // separately across model-led turns (those that actually called the model).
+  const latencies = turns.map((t) => t.latencyMs).filter((n) => Number.isFinite(n))
+  const modelLatencies = turns.filter((t) => t.modelCalls > 0).map((t) => t.latencyMs).filter((n) => Number.isFinite(n))
+  const latency = {
+    turns: latencies.length,
+    medianMs: percentile(latencies, 50),
+    p90Ms: percentile(latencies, 90),
+    maxMs: latencies.length ? Math.max(...latencies) : null,
+    modelTurns: modelLatencies.length,
+    modelMedianMs: percentile(modelLatencies, 50),
+    modelP90Ms: percentile(modelLatencies, 90),
+  }
+  return { problems, perItem, totals, cacheTurns, rounds, latency }
 }
 
 function fmtUsage(u) {
@@ -467,6 +538,7 @@ function fmtUsage(u) {
 async function checkIdenticalRequests() {
   if (!LIVE) return null
   const real = liveProvider()
+  if (!real.capabilities?.anthropicCache) return null // provider does not support prompt caching
   const fake = createSittingQueue()
   const connectors = new ConnectorRegistry({ connectors: [createCodePlansRegistryConnector({ client: fake })] })
   const tools = []
@@ -486,26 +558,39 @@ async function checkIdenticalRequests() {
 const cacheCheck = await checkIdenticalRequests()
 const sittings = []
 for (const modality of ['text', 'voice']) sittings.push(await runSitting(modality))
-if (RECORD) fs.writeFileSync(FIXTURES_PATH, JSON.stringify(fixtures, null, 2) + '\n')
+if (RECORD) {
+  const real = liveProviderOrNull()
+  if (real?.model) fixtures.__model = real.model
+  fs.writeFileSync(FIXTURES_PATH, JSON.stringify(fixtures, null, 2) + '\n')
+}
 
 const mode = LIVE ? (RECORD ? 'live (fixtures refreshed)' : 'live') : 'recorded fixtures'
 let failed = 0
+let sittingFailures = 0
 if (cacheCheck) {
   const ok = cacheCheck.second.cacheRead > 0
   if (!ok) failed++
   console.log(`${ok ? 'PASS' : 'FAIL'} caching: two identical model-led requests (${cacheCheck.model})`)
   console.log(`  first:  ${fmtUsage(cacheCheck.first)}`)
   console.log(`  second: ${fmtUsage(cacheCheck.second)}${ok ? '' : ' — expected cache_read_input_tokens > 0 on the second request'}`)
+} else if (LIVE) {
+  console.log(`cache check skipped: ${liveProvider().id} does not support Anthropic prompt caching`)
 }
+const summaries = []
 for (const sitting of sittings) {
-  const { problems, perItem, totals, cacheTurns, rounds } = scoreSitting(sitting)
+  const { problems, perItem, totals, cacheTurns, rounds, latency } = scoreSitting(sitting)
   const ok = problems.length === 0
-  if (!ok) failed++
+  if (!ok) {
+    failed++
+    sittingFailures++
+  }
+  summaries.push({ modality: sitting.modality, ok, costUsd: totals.usage.costUsd, modelCalls: totals.modelCalls, latency })
   console.log(`\n${ok ? 'PASS' : 'FAIL'} sitting (${sitting.modality}) — ${problems.length ? `${problems.length} problem(s)` : 'all checks passed'}${cacheTurns ? ` · cache checked in ${cacheTurns} multi-round turn(s)` : ''}`)
   for (const p of problems) console.log(`  ✗ ${p}`)
   console.log('  cost per item:')
   for (const it of perItem) console.log(`    ${String(it.id).padEnd(4)} ${String(ITEM_TITLES[it.id] || it.id).padEnd(46)} turns=${String(it.turns).padStart(2)} calls=${String(it.modelCalls).padStart(2)} ${fmtUsage(it.usage)}`)
   console.log(`    total turns=${totals.turns} calls=${totals.modelCalls} ${fmtUsage(totals.usage)}`)
+  console.log(`    latency: all turns median=${latency.medianMs}ms p90=${latency.p90Ms}ms max=${latency.maxMs}ms over ${latency.turns} turns · model-led turns median=${latency.modelMedianMs}ms p90=${latency.modelP90Ms}ms over ${latency.modelTurns} turns`)
   if (rounds.length) {
     console.log('  rounds (per model call):')
     for (const r of rounds) {
@@ -513,5 +598,19 @@ for (const sitting of sittings) {
     }
   }
 }
-console.log(`\nSitting eval (${mode}): ${sittings.length - failed}/${sittings.length} sittings passed`)
+// One line per model for the comparison table: pass rate, cost per sitting,
+// model/tool rounds per sitting, and median/p90 turn latency across both sittings.
+const allTurns = sittings.flatMap((s) => s.turns)
+const allLatencies = allTurns.map((t) => t.latencyMs).filter((n) => Number.isFinite(n))
+const allModelLatencies = allTurns.filter((t) => t.modelCalls > 0).map((t) => t.latencyMs).filter((n) => Number.isFinite(n))
+const modelId = liveProviderOrNull()?.model || fixturesModel() || defaultEvalModel(EVAL_PROVIDER)
+const totalCost = summaries.reduce((a, s) => a + s.costUsd, 0)
+const totalRounds = summaries.reduce((a, s) => a + s.modelCalls, 0)
+console.log(`\nMODEL SUMMARY (${EVAL_PROVIDER} · ${modelId})`)
+console.log(`  passRate: ${sittings.length - sittingFailures}/${sittings.length} sittings (${Math.round(((sittings.length - sittingFailures) / sittings.length) * 100)}%)`)
+console.log(`  costPerSitting: $${(totalCost / sittings.length).toFixed(4)} (avg of typed + voice; total $${totalCost.toFixed(4)})`)
+console.log(`  toolRoundsPerSitting: ${(totalRounds / sittings.length).toFixed(1)} model calls (total ${totalRounds})`)
+console.log(`  turnLatency: median=${percentile(allLatencies, 50)}ms p90=${percentile(allLatencies, 90)}ms over ${allLatencies.length} turns`)
+console.log(`  modelTurnLatency: median=${percentile(allModelLatencies, 50)}ms p90=${percentile(allModelLatencies, 90)}ms over ${allModelLatencies.length} model-led turns`)
+console.log(`\nSitting eval (${mode}): ${sittings.length - sittingFailures}/${sittings.length} sittings passed`)
 process.exit(failed ? 1 : 0)

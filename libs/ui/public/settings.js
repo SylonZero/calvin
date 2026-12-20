@@ -473,19 +473,37 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     { value: 'openai-compatible', label: 'OpenAI-compatible (llama.cpp / custom)', desc: 'Any local OpenAI-compatible server — llama.cpp server (:8080) or a custom URL.' },
     { value: 'anthropic', label: 'Claude (Anthropic API key)', desc: 'Your own Anthropic API key. Project content is sent to Anthropic and leaves this Mac.' },
     { value: 'openai', label: 'OpenAI (API key)', desc: 'Your own OpenAI API key. Project content is sent to OpenAI and leaves this Mac.' },
+    { value: 'fireworks', label: 'Fireworks (API key)', desc: 'Fireworks open models via the OpenAI-compatible API. Project content is sent to Fireworks and leaves this Mac.' },
+    { value: 'nexus', label: 'Fireworks Nexus (Anthropic format)', desc: 'Fireworks Nexus endpoint speaking the Anthropic Messages API, with your Fireworks key. Project content is sent to Fireworks and leaves this Mac.' },
   ]
   const CLOUD_MODELS = {
     anthropic: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'],
     openai: ['gpt-5.2', 'gpt-5-mini'],
+    fireworks: [
+      'accounts/fireworks/models/deepseek-v4p1-flash-1214',
+      'accounts/fireworks/routers/deepseek-v4p1-flash-1017-ultrafast',
+      'accounts/fireworks/models/glm-5p3-flash',
+      'accounts/fireworks/models/kimi-k3p1-pro',
+      'accounts/fireworks/models/glm-5p3',
+      'accounts/fireworks/models/kimi-k3',
+    ],
+    nexus: [
+      'auto',
+      'accounts/fireworks/models/deepseek-v4p1-flash-1214',
+      'accounts/fireworks/models/kimi-k3p1-pro',
+      'accounts/fireworks/models/glm-5p3',
+    ],
   }
-  const isCloudChoice = (c) => c === 'anthropic' || c === 'openai'
+  const CLOUD_CHOICES = new Set(['anthropic', 'openai', 'fireworks', 'nexus'])
+  const isCloudChoice = (c) => CLOUD_CHOICES.has(c)
+  const CLOUD_LABELS = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks', nexus: 'Fireworks (Nexus)' }
   const PRESET_BASE = {
     ollama: 'http://localhost:11434/v1',
     lmstudio: 'http://localhost:1234/v1',
     'openai-compatible': 'http://localhost:8080/v1',
   }
   function choiceFromSettings(inf = {}) {
-    if (inf.provider === 'anthropic' || inf.provider === 'openai') return inf.provider
+    if (isCloudChoice(inf.provider)) return inf.provider
     if (inf.provider !== 'openai-compatible') return 'bundled-mlx'
     if (inf.preset === 'ollama') return 'ollama'
     if (inf.preset === 'lmstudio') return 'lmstudio'
@@ -497,7 +515,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     const initialChoice = choiceFromSettings(inf)
     el.innerHTML = `
       <h3>Inference</h3>
-      <p class="hint">Optional local inference for free-form routing and natural spoken replies. Everything runs on your machine — when off or unreachable, Calvin falls back to its deterministic router and template replies.</p>
+      <p class="hint">Optional model inference for free-form routing and natural spoken replies. Local providers run on your machine; cloud providers send project content to the provider. When off or unreachable, Calvin falls back to its deterministic router and template replies.</p>
       <label class="radio-card"><input type="checkbox" id="infEnabled" ${inf.enabled ? 'checked' : ''} /><span><strong>Use local inference</strong><small>Leave off to always use the deterministic router.</small></span></label>
       <div class="radio-list" id="infProviders" role="radiogroup" aria-label="Inference provider">
         ${INFERENCE_CHOICES.map((c) => `<label class="radio-card"><input type="radio" name="infProvider" value="${c.value}" ${c.value === initialChoice ? 'checked' : ''} /><span><strong>${esc(c.label)}</strong><small>${esc(c.desc)}</small></span></label>`).join('')}
@@ -569,19 +587,26 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
       if (notice) {
         notice.hidden = !cloud
         notice.textContent = cloud
-          ? `Cloud provider: project content (specs, plans, diffs, paths, tool results) is sent to ${choice === 'anthropic' ? 'Anthropic' : 'OpenAI'} and leaves this Mac. Cloud models always run model-led.`
+          ? `Cloud provider: project content (specs, plans, diffs, paths, tool results) is sent to ${CLOUD_LABELS[choice] || 'the provider'} and leaves this Mac. Cloud models always run model-led.`
           : ''
       }
-      // Claude and OpenAI are always model-led: no routed override is offered.
+      // Cloud providers are always model-led: no routed override is offered.
       const tierEl = q('infTier')
       if (tierEl) {
         tierEl.disabled = cloud
         if (cloud) tierEl.value = 'model-led'
         else if (tierEl.value === 'model-led' && !inf.tier) tierEl.value = ''
       }
-      if (isBundled || cloud) {
+      if (isBundled) {
         baseUrlEl.value = ''
         inputEl.value = BUNDLED_MODELS.some((m) => m.id === (inputEl.value || inf.model)) ? inputEl.value || inf.model : BUNDLED_MODELS[0].id
+      } else if (cloud) {
+        // Cloud providers never take a base URL; keep the model when it belongs
+        // to the chosen provider, otherwise default to that provider's first model.
+        baseUrlEl.value = ''
+        const models = CLOUD_MODELS[choice] || []
+        const cur = inputEl.value.trim() || inf.model || ''
+        if (!models.includes(cur)) inputEl.value = models[0] || ''
       } else if (!baseUrlEl.value || Object.values(PRESET_BASE).includes(baseUrlEl.value)) {
         baseUrlEl.value = PRESET_BASE[choice] || ''
       }
