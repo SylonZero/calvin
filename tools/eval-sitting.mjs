@@ -135,6 +135,9 @@ function liveProviderOrNull() {
  */
 const PRICING = {
   'claude-sonnet-5-5': { input: 2.0, cacheWrite: 2.5, cacheRead: 0.1, output: 10.0 },
+  // Fireworks `auto` routes to whichever open-weight model serves the request and
+  // reports the real cost in usage.cost; this entry is only a fallback estimate.
+  auto: { input: 0.15, cacheWrite: 0.15, cacheRead: 0.15, output: 0.6 },
   'accounts/fireworks/models/deepseek-v4p1-flash-1214': { input: 0.15, cacheWrite: 0.15, cacheRead: 0.15, output: 0.6 },
   'accounts/fireworks/routers/deepseek-v4p1-flash-1017-ultrafast': { input: 1.2, cacheWrite: 1.2, cacheRead: 1.2, output: 4.8 },
   'accounts/fireworks/models/kimi-k3p1-pro': { input: 2.0, cacheWrite: 2.0, cacheRead: 2.0, output: 10.0 },
@@ -156,8 +159,6 @@ function priceFor(model) {
 
 /** One response's four token numbers and cost. With caching on, input_tokens is only the uncached part. */
 function usageCost(usage, model, fallback = null) {
-  const p = priceFor(model)
-  if (!p) throw new Error(`No pricing entry for eval model "${model}" — add it to PRICING in tools/eval-sitting.mjs`)
   let input = 0
   let cacheWrite = 0
   let cacheRead = 0
@@ -171,6 +172,13 @@ function usageCost(usage, model, fallback = null) {
     input = fallback.input
     output = fallback.output
   }
+  // Fireworks reports the actual cost of the request (routers like `auto` pick
+  // the serving model per request); prefer it when present.
+  if (usage && typeof usage === 'object' && usage.cost !== undefined && usage.cost !== null && Number.isFinite(Number(usage.cost))) {
+    return { input, cacheWrite, cacheRead, output, costUsd: Number(usage.cost) }
+  }
+  const p = priceFor(model)
+  if (!p) throw new Error(`No pricing entry for eval model "${model}" — add it to PRICING in tools/eval-sitting.mjs`)
   const costUsd = (input * p.input + cacheWrite * p.cacheWrite + cacheRead * p.cacheRead + output * p.output) / 1e6
   return { input, cacheWrite, cacheRead, output, costUsd }
 }
