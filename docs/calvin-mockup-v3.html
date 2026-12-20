@@ -1,0 +1,1168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calvin — the foreman for your software factory</title>
+<style>
+:root{
+  --bg:#0D1013; --panel:#11151A; --raised:#171C22; --hover:#1D232A;
+  --line:#222930; --line2:#2E363F;
+  --text:#E8ECEF; --muted:#919BA5; --dim:#5F6872;
+  --live:#5ED3BE; --ask:#F0B44C; --err:#EE7B6B;
+  --r:10px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:clip;background:var(--bg);color:var(--text);font-family:Geist,system-ui,sans-serif;font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--live);outline-offset:2px;border-radius:6px}
+a{color:inherit}
+ul,ol{list-style:none}
+.mono{font-family:"Geist Mono",ui-monospace,monospace}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.eyebrow{font-family:"Geist Mono",monospace;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.muted{color:var(--muted)}
+kbd{font-family:"Geist Mono",monospace;font-size:10.5px;padding:0 5px;border:1px solid currentColor;border-radius:4px;opacity:.7;margin-left:6px}
+svg.i{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+#app{display:flex;flex-direction:column;height:100vh}
+
+/* prototype controls (not product UI) */
+.proto{display:flex;align-items:center;gap:6px;padding:6px 12px;background:#090B0D;border-bottom:1px dashed var(--line2);overflow-x:auto;white-space:nowrap;font-size:12px;flex:none}
+.proto .eyebrow{margin-right:4px}
+.proto button{padding:2px 9px;border:1px solid var(--line2);border-radius:999px;color:var(--muted)}
+.proto button:hover{color:var(--text)}
+.proto button[aria-pressed="true"]{color:var(--bg);background:var(--text);border-color:var(--text)}
+.proto .sep{width:1px;height:16px;background:var(--line2);margin:0 6px;flex:none}
+
+/* top bar */
+.top{height:48px;display:flex;align-items:center;gap:10px;padding:0 12px 0 14px;border-bottom:1px solid var(--line);background:var(--panel);flex:none;min-width:0}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600;letter-spacing:-.01em}
+.bdot{width:8px;height:8px;border-radius:50%;background:var(--dim);transition:background .2s}
+.bdot.live{background:var(--live)} .bdot.ask{background:var(--ask)}
+.crumbs{display:flex;align-items:center;gap:6px;color:var(--muted);min-width:0;overflow:hidden;white-space:nowrap}
+.crumbs button{padding:2px 4px;border-radius:5px}.crumbs button:hover{color:var(--text);background:var(--hover)}
+.crumbs b{color:var(--text);font-weight:500;overflow:hidden;text-overflow:ellipsis}
+.spacer{flex:1}
+.tbtn{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:1px solid var(--line2);border-radius:8px;color:var(--muted);white-space:nowrap;font-size:13px}
+.tbtn:hover{color:var(--text);background:var(--hover)}
+.tbtn .count{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--ask);color:var(--bg);font-size:11px;font-weight:600;display:inline-flex;align-items:center;justify-content:center}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--live);flex:none}
+.dot.down{background:var(--err)} .dot.missing{background:transparent;border:1.5px solid var(--dim)}
+.conn .lbl{color:var(--muted)}
+.model{color:var(--text)}
+.model .tier{color:var(--muted)}
+.model .cost{color:var(--muted);border-left:1px solid var(--line2);padding-left:8px}
+.mwrap{position:relative}
+.pop{position:absolute;right:0;top:36px;width:320px;background:var(--raised);border:1px solid var(--line2);border-radius:12px;padding:12px;z-index:40;box-shadow:0 20px 50px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:6px}
+.opt{display:flex;gap:10px;text-align:left;padding:9px 10px;border-radius:8px;border:1px solid transparent}
+.opt:hover{background:var(--hover)}
+.opt[aria-checked="true"]{border-color:var(--line2);background:var(--panel)}
+.opt .radio{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--dim);margin-top:3px;flex:none}
+.opt[aria-checked="true"] .radio{border:4px solid var(--text)}
+.opt b{font-weight:500;display:block}
+.opt span.d{color:var(--muted);font-size:12.5px;line-height:1.4}
+.usage{border-top:1px solid var(--line);padding-top:10px;margin-top:4px;font-size:12.5px;color:var(--muted)}
+
+/* body */
+.body{flex:1;display:flex;min-height:0;position:relative}
+.desk{width:256px;flex:none;border-right:1px solid var(--line);background:var(--panel);overflow-y:auto;display:flex;flex-direction:column}
+.center{flex:1;min-width:0;display:flex;flex-direction:column}
+.side{width:320px;flex:none;border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}
+
+/* desk */
+.dsec{padding:14px 14px 6px;display:flex;flex-direction:column;gap:6px}
+.dsec-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px}
+.dsec-h .n{font-family:"Geist Mono",monospace;font-size:11px;color:var(--muted)}
+.dsec-h .n.ask{color:var(--ask)}
+.ditem{display:flex;flex-direction:column;gap:2px;text-align:left;padding:8px 10px;border-radius:8px;background:var(--raised);border:1px solid var(--line)}
+button.ditem:hover{border-color:var(--line2);background:var(--hover)}
+.ditem .t{font-size:13px;line-height:1.35}
+.ditem .s{font-size:12px;color:var(--muted);line-height:1.35}
+.ditem.ask{border-color:rgba(240,180,76,.45)}
+.ditem.ask .k{color:var(--ask)}
+.ditem.queued{border-style:dashed}
+.ditem .k{font-family:"Geist Mono",monospace;font-size:10px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.bar{height:4px;border-radius:2px;background:var(--line2);overflow:hidden;margin-top:4px}
+.bar i{display:block;height:100%;background:var(--live);transition:width .6s}
+.qrow{display:flex;justify-content:space-between;font-size:13px;padding:3px 2px;color:var(--muted)}
+.qrow b{font-weight:500;color:var(--text);font-family:"Geist Mono",monospace;font-size:12px}
+.qrow.blk span{color:var(--text)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);font-size:13px;white-space:nowrap;color:var(--text)}
+.btn:hover{background:var(--hover)}
+.btn.yes{background:var(--ask);border-color:var(--ask);color:#15110A;font-weight:600}
+.btn.yes:hover{filter:brightness(1.08);background:var(--ask)}
+.btn.solid{background:var(--text);color:var(--bg);border-color:var(--text);font-weight:500}
+.btn.ghost{border-color:transparent;color:var(--muted)} .btn.ghost:hover{color:var(--text)}
+.btn.full{width:100%}
+.rec{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;padding:3px 2px}
+.rec svg{color:var(--live);margin-top:3px}
+.rec .rk{color:var(--muted)}
+.empty{font-size:12.5px;color:var(--dim);padding:2px 2px 6px}
+.dfoot{margin-top:auto;padding:12px 14px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.switch{width:30px;height:18px;border-radius:9px;background:var(--line2);position:relative;flex:none}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--muted);transition:transform .15s}
+.switch[aria-checked="true"]{background:var(--live)} .switch[aria-checked="true"]::after{transform:translateX(12px);background:var(--bg)}
+
+/* stage bar: loop + walkthrough + banners */
+.stage{flex:none;display:flex;flex-direction:column}
+.loop{padding:12px 20px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+.loop-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.loop-h b{font-weight:600}
+.loop-h .next{color:var(--muted);font-size:13px}
+.stages{display:flex;gap:4px}
+.stages li{flex:1;display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--dim);min-width:0}
+.stages li .seg{height:3px;border-radius:2px;background:var(--line2)}
+.stages li.done{color:var(--muted)} .stages li.done .seg{background:var(--text)}
+.stages li.now{color:var(--text)} .stages li.now .seg{background:var(--ask)}
+.stages li .l{display:flex;gap:5px;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stages li.done svg{color:var(--text)}
+
+.walk{padding:12px 20px 14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:10px;background:linear-gradient(var(--panel),var(--bg))}
+.walk-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.walk-h b{font-weight:600}
+.segs{display:flex;gap:4px}
+.segs li{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:var(--dim)}
+.segs li .seg{height:3px;border-radius:2px;background:var(--line2)}
+.segs li.now{color:var(--text)} .segs li.now .seg{background:var(--ask)}
+.segs li.out{color:var(--muted)} .segs li.out .seg{background:var(--text)}
+.segs li.def .seg{background:repeating-linear-gradient(90deg,var(--muted) 0 4px,transparent 4px 7px)}
+.segs .st{display:flex;gap:4px;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.segs .st button{text-decoration:underline;color:var(--text)}
+.item{background:var(--raised);border:1px solid var(--line2);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.item-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.item-h h2{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.sec{font-family:"Geist Mono",monospace;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;padding:2px 7px;border-radius:5px;border:1px solid var(--line2);color:var(--muted)}
+.sec.blocking{border-color:var(--ask);color:var(--ask)}
+.item-cols{display:flex;gap:20px}
+.item-cols>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.item-cols li{font-size:13px;color:var(--muted);line-height:1.45;padding-left:12px;position:relative}
+.item-cols li::before{content:"";position:absolute;left:0;top:8px;width:4px;height:4px;border-radius:50%;background:var(--dim)}
+.decide{display:flex;gap:6px;flex-wrap:wrap}
+.igate{border:1.5px dashed var(--ask);border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.igate p{flex:1;min-width:200px;font-size:13px}
+.igate p b{font-weight:500}
+
+.banner{display:flex;align-items:center;gap:12px;padding:10px 20px;border-bottom:1px solid var(--line);font-size:13px;flex-wrap:wrap}
+.banner>div{flex:1;min-width:220px;display:flex;flex-direction:column}
+.banner b{font-weight:500}
+.banner.offer{background:rgba(240,180,76,.06)}
+.banner.err{background:rgba(238,123,107,.08)}
+.banner.err>svg{color:var(--err)}
+.badge{display:inline-flex;align-items:center;gap:5px;font-family:"Geist Mono",monospace;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;padding:2px 7px;border-radius:5px;border:1px solid var(--line2);color:var(--muted);white-space:nowrap}
+.badge.ask{border-color:var(--ask);color:var(--ask)}
+.badge.done{border-color:var(--text);color:var(--text)}
+.badge.err{border-color:var(--err);color:var(--err)}
+
+/* thread */
+.thread{flex:1;overflow-y:auto;min-height:0}
+.thread-in{max-width:760px;margin:0 auto;padding:20px 24px 12px;display:flex;flex-direction:column;gap:18px}
+.turn.user{align-self:flex-end;max-width:80%;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.bubble{background:var(--raised);border:1px solid var(--line2);padding:8px 13px;border-radius:14px 14px 4px 14px}
+.via{font-size:11px;color:var(--dim);display:flex;gap:5px;align-items:center}
+.turn.sys{align-self:center;font-size:12px;color:var(--dim);display:flex;align-items:center;gap:8px}
+.turn.sys::before,.turn.sys::after{content:"";width:28px;height:1px;background:var(--line2)}
+.turn.calvin{display:flex;flex-direction:column;gap:8px}
+.who{display:flex;align-items:center;gap:10px;font-size:12.5px}
+.who b{font-weight:600}
+.who .state{font-family:"Geist Mono",monospace;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.who .state.live{color:var(--live)}
+.who .meta{margin-left:auto;color:var(--dim);font-size:11.5px;display:flex;align-items:center;gap:6px}
+.say{font-size:15.5px;line-height:1.6;text-wrap:pretty}
+.say .w{color:var(--dim);transition:color .15s}
+.say .w.on{color:var(--text)}
+.note{font-size:12px;color:var(--muted);display:flex;gap:8px;align-items:center}
+.note.err{color:var(--err)}
+.link{text-decoration:underline;text-underline-offset:2px;color:var(--text);font-size:12.5px}
+.ack{color:var(--muted)}
+.steps{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--dim)}
+.steps li{display:flex;gap:8px;align-items:center}
+.steps li.ok{color:var(--muted)} .steps li.ok svg{color:var(--live)}
+.steps li.go{color:var(--text)}
+.spin{width:10px;height:10px;border-radius:50%;border:1.5px solid var(--line2);border-top-color:var(--muted);flex:none;margin:0 2px}
+.steps li.go .spin{animation:sp .8s linear infinite;border-top-color:var(--text)}
+@keyframes sp{to{transform:rotate(360deg)}}
+.looked summary{font-size:12px;color:var(--dim);cursor:pointer;list-style:none;display:inline-flex;gap:6px;align-items:center}
+.looked summary::-webkit-details-marker{display:none}
+.looked summary::before{content:"+";font-family:"Geist Mono",monospace}
+.looked[open] summary::before{content:"−"}
+.raw{margin-top:6px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:11.5px;color:var(--muted);display:flex;flex-direction:column;gap:2px}
+
+/* cards */
+.card{background:var(--raised);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.card-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.rows{display:flex;flex-direction:column}
+.rows li{display:flex;gap:12px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line);font-size:13.5px}
+.rows li:first-child{border-top:0;padding-top:0}
+.rows .tag{font-family:"Geist Mono",monospace;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);width:104px;flex:none}
+.rows .tag.ask{color:var(--ask)}
+.cols{display:flex;gap:16px}
+.cols>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.cols h4{font-size:13px;font-weight:600}
+.slist li{font-size:13px;color:var(--muted);padding:5px 0;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:8px}
+.slist li:first-child{border-top:0}
+.slist li b{font-weight:400;color:var(--text)}
+.slist .sz{font-family:"Geist Mono",monospace;font-size:11px;color:var(--dim)}
+.slist li.added b::after{content:" · new";color:var(--ask);font-size:11px}
+.plain{display:flex;flex-direction:column;gap:6px}
+.plain li{font-size:13.5px;display:flex;gap:8px}
+.plain li svg{margin-top:4px;color:var(--live)}
+.kv{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+.kv b{color:var(--text);font-weight:500}
+
+/* gate */
+.gate{border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.gate.pending{border:1.5px dashed var(--ask);background:rgba(240,180,76,.04)}
+.gate.done{border:1px solid var(--line2);background:var(--raised)}
+.gate.closed{border:1px solid var(--line);opacity:.7}
+.gate-h{display:flex;align-items:center;gap:10px;font-size:12px;flex-wrap:wrap}
+.gate-h .target{margin-left:auto;color:var(--muted);display:flex;align-items:center;gap:5px}
+.gate h3{font-size:15px;font-weight:600}
+.gate .lead{font-size:13px;color:var(--muted)}
+.readback{counter-reset:r;display:flex;flex-direction:column;gap:6px}
+.readback li{counter-increment:r;display:flex;gap:10px;font-size:13.5px;line-height:1.45}
+.readback li::before{content:counter(r);font-family:"Geist Mono",monospace;font-size:11px;color:var(--ask);width:18px;height:18px;border:1px solid rgba(240,180,76,.5);border-radius:5px;display:flex;align-items:center;justify-content:center;flex:none;margin-top:1px}
+.gate .foot{font-size:12.5px;color:var(--muted)}
+.gate-actions{display:flex;gap:8px;flex-wrap:wrap}
+.results{display:flex;flex-direction:column;gap:4px}
+.results li{display:flex;gap:10px;align-items:center;font-size:13.5px}
+.results li svg{color:var(--live)}
+.results .rk{color:var(--muted);width:104px;flex:none;font-size:12.5px}
+.results .link{margin-left:auto;font-size:12px;color:var(--muted)}
+.errcard{border:1px solid rgba(238,123,107,.55);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;background:rgba(238,123,107,.04)}
+.errcard h3{font-size:15px;font-weight:600}
+.errcard p{font-size:13.5px;color:var(--muted)}
+
+/* setup */
+.setup li{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.setup li:first-child{border-top:0;padding-top:0}
+.setup .num{width:22px;height:22px;border-radius:6px;border:1px solid var(--line2);display:flex;align-items:center;justify-content:center;font-family:"Geist Mono",monospace;font-size:11px;color:var(--muted);flex:none}
+.setup .num.ok{border-color:var(--live);color:var(--live)}
+.setup .c{flex:1;display:flex;flex-direction:column;gap:8px}
+.setup .c p{font-size:13px;color:var(--muted)}
+.keys{display:flex;gap:8px;flex-wrap:wrap}
+.keys input,.search input{background:var(--bg);border:1px solid var(--line2);border-radius:8px;height:32px;padding:0 10px;color:var(--text);font:inherit;font-size:13px;flex:1;min-width:130px}
+
+/* suggestions + composer */
+.sugg{flex:none;display:flex;gap:6px;padding:8px 24px 0;overflow-x:auto;max-width:808px;width:100%;margin:0 auto}
+.sugg .eyebrow{align-self:center;margin-right:4px;white-space:nowrap}
+.chip{height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--line2);white-space:nowrap;font-size:13px;color:var(--text);display:flex;align-items:center;gap:6px;flex:none}
+.chip:hover{background:var(--hover)}
+.chip svg{color:var(--muted)}
+.composer{flex:none;display:flex;align-items:center;gap:10px;padding:10px 24px 14px;max-width:808px;width:100%;margin:0 auto}
+.mic{width:46px;height:46px;border-radius:50%;border:1px solid var(--line2);display:flex;align-items:center;justify-content:center;flex:none;position:relative;background:var(--panel)}
+.mic:hover{background:var(--hover)}
+.mic canvas{width:46px;height:46px;position:absolute;inset:-1px}
+.mic svg{width:15px;height:15px;color:var(--muted)}
+.mic.on svg{color:var(--live)}
+.field{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.vstate{font-size:12px;color:var(--dim);display:flex;gap:8px;align-items:center;min-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vstate b{font-weight:500}
+.vstate.live b{color:var(--live)} .vstate.ask b{color:var(--ask)} .vstate.think b{color:var(--text)}
+.vstate .keys2{margin-left:auto;display:flex;gap:10px;color:var(--dim)}
+form.in{display:flex;gap:8px}
+form.in input{flex:1;min-width:0;height:40px;border-radius:10px;border:1px solid var(--line2);background:var(--panel);color:var(--text);padding:0 14px;font:inherit;font-size:14px}
+form.in input::placeholder{color:var(--dim)}
+form.in .btn{height:40px}
+.tog{display:flex;flex-direction:column;gap:4px;flex:none}
+.tog button{font-size:11.5px;color:var(--muted);display:flex;gap:6px;align-items:center;padding:1px 4px;border-radius:5px}
+.tog button:hover{color:var(--text)}
+.tog .box{width:12px;height:12px;border-radius:3px;border:1.5px solid var(--dim)}
+.tog button[aria-pressed="true"] .box{background:var(--text);border-color:var(--text)}
+
+/* side panel */
+.tabs{display:flex;border-bottom:1px solid var(--line);flex:none;padding:0 6px}
+.tabs button{flex:1;height:44px;font-size:13px;color:var(--muted);border-bottom:2px solid transparent;display:flex;align-items:center;justify-content:center;gap:6px}
+.tabs button[aria-selected="true"]{color:var(--text);border-bottom-color:var(--text)}
+.tabs .count{min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--ask);color:var(--bg);font-size:10.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center}
+.tabs .x{flex:none;width:36px;display:none}
+.pbody{flex:1;overflow-y:auto;padding:4px 0 20px}
+.psec{padding:14px 16px 4px;display:flex;flex-direction:column;gap:8px}
+.kvl{display:grid;grid-template-columns:76px 1fr;gap:4px 10px;font-size:13px}
+.kvl dt{color:var(--muted)} .kvl dd{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rsteps li{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--dim);padding:4px 0}
+.rsteps li .n{width:18px;height:18px;border-radius:50%;border:1px solid var(--line2);display:flex;align-items:center;justify-content:center;font-size:10.5px;font-family:"Geist Mono",monospace;flex:none}
+.rsteps li.done{color:var(--muted)} .rsteps li.done .n{border-color:var(--muted)}
+.rsteps li.now{color:var(--text)} .rsteps li.now .n{border-color:var(--ask);color:var(--ask)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.plist{display:flex;flex-direction:column}
+.plist>li{display:flex;flex-direction:column;gap:3px;padding:9px 0;border-top:1px solid var(--line)}
+.plist>li:first-child{border-top:0}
+.plist .row{display:flex;align-items:center;gap:8px}
+.plist .row .t{flex:1;font-size:13px;line-height:1.4}
+.plist .s{font-size:12px;color:var(--muted);line-height:1.4}
+.plist .acts{display:flex;gap:10px;margin-top:3px}
+.plist .acts button{font-size:12px;color:var(--muted);text-decoration:underline;text-underline-offset:2px}
+.plist .acts button:hover{color:var(--text)}
+.plist li.prop{border:1.5px dashed var(--ask);border-radius:8px;padding:9px 10px;margin:4px 0}
+.plist li.prop .s{color:var(--ask)}
+.plist li.gone .t{text-decoration:line-through;color:var(--dim)}
+.prev{font-size:12px;color:var(--muted);border-left:1px solid var(--line2);padding-left:10px;margin-top:4px}
+.prev s{color:var(--dim)}
+.newtag{font-family:"Geist Mono",monospace;font-size:10px;color:var(--live);letter-spacing:.06em;text-transform:uppercase}
+.search{display:flex;gap:8px}
+.hres{text-align:left;width:100%;display:flex;flex-direction:column;gap:3px;padding:10px 0;border-top:1px solid var(--line)}
+.hres:hover .t{text-decoration:underline}
+.hres .t{font-size:13.5px}
+.hres .s{font-size:12px;color:var(--muted)}
+.scrim{display:none}
+
+@media (max-width:1180px){
+  .side{position:absolute;right:0;top:0;bottom:0;z-index:30;transform:translateX(100%);transition:transform .2s;box-shadow:-20px 0 50px rgba(0,0,0,.45)}
+  .side.open{transform:none}
+  .tabs .x{display:flex;align-items:center;justify-content:center}
+  .scrim.on{display:block;position:absolute;inset:0;z-index:25;background:rgba(0,0,0,.35)}
+}
+@media (min-width:1181px){ .only-narrow{display:none} }
+@media (max-width:1060px){ .conn .lbl{display:none} .model .tier{display:none} }
+@media (max-width:900px){ .desk{width:224px} .crumbs .prod{display:none} .tog{display:none} .vstate .keys2{display:none} }
+@media (prefers-reduced-motion:reduce){ *{transition:none!important;animation:none!important} }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="proto" role="toolbar" aria-label="Prototype controls">
+    <span class="eyebrow">Demo story</span>
+    <button data-act="beat" data-v="1">1 · Where things stand</button>
+    <button data-act="beat" data-v="2">2 · Plan &amp; hand off</button>
+    <button data-act="beat" data-v="3">3 · Offer arrives</button>
+    <button data-act="beat" data-v="4">4 · Understand &amp; record</button>
+    <button data-act="beat" data-v="5">5 · Reviews by voice</button>
+    <button data-act="beat" data-v="6">6 · What Calvin learned</button>
+    <span class="sep"></span>
+    <span class="eyebrow">States</span>
+    <button data-act="beat" data-v="first">First run</button>
+    <button data-act="beat" data-v="busy">Offer while waiting for a yes</button>
+    <button data-act="beat" data-v="errors">Errors</button>
+  </div>
+
+  <header class="top" id="top"></header>
+
+  <div class="body">
+    <aside class="desk" id="desk" aria-label="Your desk"></aside>
+    <main class="center">
+      <div class="stage" id="stage"></div>
+      <div class="thread" id="thread" aria-label="Conversation with Calvin"></div>
+      <div class="sugg" id="sugg" aria-label="Suggested next steps"></div>
+      <div class="composer">
+        <button class="mic" id="mic" aria-label="Talk to Calvin. Hold Space to talk.">
+          <canvas id="vc" width="92" height="92" aria-hidden="true"></canvas>
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg>
+        </button>
+        <div class="field">
+          <div class="vstate" id="vstate"></div>
+          <form class="in" id="form">
+            <label class="sr-only" for="inp">Message Calvin</label>
+            <input id="inp" autocomplete="off" placeholder="Message Calvin, or hold Space to talk">
+            <button class="btn solid" type="submit">Send</button>
+          </form>
+        </div>
+        <div class="tog">
+          <button data-act="toggleSpeak" id="tSpeak" aria-pressed="true"><span class="box"></span>Speak replies</button>
+          <button data-act="toggleCards" id="tCards" aria-pressed="true"><span class="box"></span>Show cards</button>
+        </div>
+      </div>
+    </main>
+    <div class="scrim" id="scrim" data-act="closeDrawer"></div>
+    <aside class="side" id="side" aria-label="Context, offers, memory and history"></aside>
+  </div>
+  <div class="sr-only" aria-live="polite" id="caption"></div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const I=p=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+const ICON={
+  check:I('<path d="M20 6 9 17l-5-5"/>'),
+  arrow:I('<path d="M5 12h14M13 6l6 6-6 6"/>'),
+  alert:I('<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>'),
+  key:I('<rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'),
+  mic:I('<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/>'),
+  type:I('<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>'),
+  click:I('<path d="m9 9 5 12 1.8-5.2L21 14Z"/><path d="M7.2 2.2 8 5.1M5.1 8l-2.9-.8M14 4.1 12 6.2M6.2 12l-2.1 2"/>'),
+  search:I('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+  panel:I('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>'),
+  x:I('<path d="M18 6 6 18M6 6l12 12"/>'),
+  bell:I('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/>'),
+};
+const VIA={typed:`${ICON.type} typed`,voice:`${ICON.mic} said`,click:`${ICON.click} clicked`,key:`${ICON.type} keyboard`};
+
+const MODELS={
+  qwen:{name:'Gemma 4 12B',where:'on this Mac',tier:'Local',d:'Runs on this Mac. Private and free. Good for quick questions.'},
+  kimi:{name:'Kimi K3.1 Pro',where:'Fireworks',tier:'Open model · Fireworks Nexus',d:'Open model for planning and reviews. About $0.004 a reply.'},
+  glm:{name:'GLM 5.3',where:'Fireworks',tier:'Open model · Fireworks Nexus',d:'Open model, strong at reading code changes. About $0.005 a reply.'},
+  ds:{name:'DeepSeek V4.1 Flash',where:'Fireworks',tier:'Open model · Fireworks Nexus',d:'Very fast open model for short answers. About $0.001 a reply.'},
+  claude:{name:'Claude Sonnet 5.5',where:'Anthropic',tier:'Closed model · your choice',d:'Add it if you want it. About $0.03 a reply.'},
+};
+
+/* ---------- data ---------- */
+const Q=()=>[
+  {id:'bl',title:'Billing Ledger v2',kind:'Spec',ver:'v2',section:'Blocking',effort:8,
+   why:['Payments can’t go live until you decide','You’re the last approval it needs'],
+   changed:['Every charge is recorded twice (double-entry), so totals always balance','Retries can’t double-charge a customer','A nightly job checks the ledger against Stripe'],
+   say:'It’s blocking: payments can’t go live until you decide. It adds double-entry bookkeeping, safe retries, and a nightly check against Stripe.'},
+  {id:'au',title:'Auth sessions',kind:'Spec',ver:'v5',section:'Look again',effort:5,
+   why:['Changed twice since you approved v3'],
+   changed:['Refresh tokens now rotate every time they’re used','Logging out signs you out on every device'],
+   say:'You approved version 3, and it has changed twice since. Refresh tokens now rotate, and logout clears every device.'},
+  {id:'pd',title:'Fix invoice PDF totals',kind:'Code plan',ver:'v1',section:'Catch up',effort:4,
+   why:['Claude Code is already working on it','Nobody approved the plan'],
+   changed:['Five tasks: rounding, tax lines, currency format, tests, docs','Three are done'],
+   say:'Claude Code is already working on this, but nobody approved the plan. Five tasks, three done.'},
+  {id:'on',title:'Onboarding emails',kind:'Spec',ver:'v1',section:'Requested',effort:3,
+   why:['Priya asked for your review','She mentioned you on the timing section'],
+   changed:['A welcome series of three emails','Sent on day 0, day 2 and day 7'],
+   say:'Priya asked for your review and mentioned you on timing. It’s a three-email welcome series.'},
+];
+const SEC={'Blocking':'Needs your decision','Look again':'Changed since you approved','Catch up':'New since you last looked','Requested':'Asked by someone'};
+const MEM=()=>[
+  {id:'m1',about:'you',text:'Likes a plain-language summary before seeing any code',when:'Today',src:'CSV export walkthrough',pending:true},
+  {id:'m2',about:'you',text:'Plans with open models through Fireworks, quick questions on this Mac',when:'Dec 15',src:'A conversation about cost',prev:[['Use Claude for everything','Dec 9 – Dec 15']]},
+  {id:'m3',about:'you',text:'Does reviews in the afternoon, not first thing',when:'Dec 18',src:'Declined morning reviews twice'},
+  {id:'p1',about:'project',text:'CSV exports stream from the server',when:'Today',src:'Design note · Invoice CSV export',pending:true},
+  {id:'p2',about:'project',text:'Sessions use signed cookies, not JWTs',when:'Dec 12',src:'Auth sessions spec · v3',prev:[['Sessions use JWTs','Dec 3 – Dec 12']]},
+  {id:'p3',about:'project',text:'Priya reviews anything that touches payments',when:'Dec 10',src:'Billing Ledger v1 review'},
+];
+const RITUALS=()=>[
+  {id:'triage',name:'Morning check-in',by:'built-in',d:'What changed, what’s waiting, what’s running'},
+  {id:'build',name:'Build a feature',by:'built-in',d:'Idea to plan to hand-off to design note'},
+  {id:'review',name:'Review pass',by:'built-in',d:'Go through what’s waiting for your review and decide'},
+];
+const RSTEPS={
+  triage:['What changed since yesterday','What’s waiting on you','What’s running','Pick a first thing'],
+  build:['Describe the idea','Draft the spec','Draft the code plan','Hand off to Claude Code','Follow progress','Understand the change','Record a design note'],
+  review:['See what’s waiting','Say why it matters','Show what changed','Decide','Record and move on'],
+};
+const STAGES=['Idea','Plan','Hand off','Build','Understand','Note'];
+const NEXT=['Describe what you want','Look over the draft','Say yes to hand it off','Claude Code is building · carry on with anything','Understand what changed','Record the design note','Closed · every decision is on record'];
+const HIST=[
+  {kind:'Decision',title:'Sessions use signed cookies, not JWTs',when:'Dec 12',where:'Auth sessions spec · v3',text:'Chosen so logout can cut off a session instantly. JWTs were considered and rejected.',tags:'auth session jwt cookie decide'},
+  {kind:'Conversation',title:'Planning rotating refresh tokens',when:'Dec 14',where:'Voice session · 18 min',text:'You agreed refresh tokens should rotate on every use.',tags:'auth refresh token'},
+  {kind:'Review',title:'Approved Auth sessions v3',when:'Dec 12',where:'CodePlans review',text:'Approved with one comment about logout.',tags:'auth review approve'},
+  {kind:'Design note',title:'Stream CSV rows from the server',when:'Today',where:'Invoice CSV export spec',text:'Keeps memory flat for big accounts.',tags:'csv export stream',from:5},
+  {kind:'Coding session',title:'Claude Code: Fix invoice PDF totals',when:'Today',where:'5 tasks · in progress',text:'Rounding now happens once, at the end.',tags:'pdf invoice claude code'},
+  {kind:'Decision',title:'Priya reviews anything that touches payments',when:'Dec 10',where:'Billing Ledger v1',text:'A standing rule for review requests.',tags:'billing payments priya'},
+];
+const STOP=new Set(['what','did','we','decide','about','last','week','the','a','on','for','when','i','my']);
+
+/* ---------- state ---------- */
+let S, N=0;
+const nid=()=>++N;
+function base(){
+  return {beat:1,n:1,voice:'idle',vdetail:'',voiceMode:false,speakOn:true,cardsOn:true,offersOn:true,
+    panel:'context',drawer:false,modelPref:'auto',modelOpen:false,cost:0.06,
+    thread:[],gate:null,speaking:null,micBusy:false,
+    offers:[],queuedOffers:[],pastOffers:[{title:'Morning check-in is due',outcome:'Snoozed, then accepted',when:'9:02 am'},{title:'Auth sessions changed since you approved it',outcome:'Declined',when:'Yesterday'}],
+    sessions:[{id:'pdf',title:'Fix invoice PDF totals',status:'running',done:3,total:5}],
+    queue:{items:Q(),idx:0,out:{},active:false,finished:false},
+    records:[],loop:null,ritual:'triage',focus:null,
+    mem:MEM(),rituals:RITUALS(),openHist:{},hq:'',
+    conn:{codeplans:'ok',agent:'ok',voice:'ok'},firstRun:false,setup:{cp:false,voice:null},
+    awaitIdea:false,timers:[]};
+}
+function later(fn,ms){const id=setTimeout(fn,ms);S.timers.push(id);return id;}
+const clock=()=>new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}).toLowerCase();
+function push(it){it.id=it.id||nid();S.thread.push(it);renderThread();return it;}
+const sys=text=>push({t:'sys',text});
+const user=(text,via)=>push({t:'user',text,via});
+const cur=()=>S.queue.items[S.queue.idx];
+const open=()=>S.queue.items.filter(i=>!S.queue.out[i.id]);
+function addRecord(kind,title){S.records.unshift({kind,title,at:clock()});renderDesk();}
+
+/* ---------- Calvin turns ---------- */
+function calvin(o){
+  const m=S.modelPref==='auto'?(o.m||'qwen'):S.modelPref;
+  const turn={t:'calvin',say:o.say,card:o.card||'',m,cost:o.cost||0,looked:o.looked||'',raw:o.raw||[],spoken:0,cutModel:o.cutModel,chosen:o.chosen};
+  if(o.instant){turn.spoken=1e9;push(turn);S.cost+=turn.cost;o.then&&o.then();return;}
+  const th=push({t:'thinking',ack:o.ack||'One moment.',steps:o.steps||[],done:0});
+  setVoice('thinking',o.ack||'');
+  let i=0;
+  const step=()=>{
+    if(i<th.steps.length){th.done=++i;renderThread();later(step,360);return;}
+    turn.id=nid();S.thread[S.thread.indexOf(th)]=turn;S.cost+=turn.cost;
+    renderTop();renderThread();$('#caption').textContent='Calvin: '+turn.say;
+    speakTurn(turn,o.then);
+  };
+  later(step,th.steps.length?360:450);
+}
+const cv=o=>calvin({...o,instant:true});
+function speakTurn(turn,then){
+  const words=turn.say.split(' ');
+  if(!S.speakOn){turn.spoken=1e9;renderThread();settle();then&&then();return;}
+  S.speaking={turn,then};setVoice('speaking');renderThread();
+  const tick=()=>{
+    if(!S.speaking||S.speaking.turn!==turn)return;
+    turn.spoken++;
+    const sp=document.querySelector(`#say-${turn.id} .w:nth-child(${turn.spoken})`);if(sp)sp.classList.add('on');
+    if(turn.spoken>=words.length){S.speaking=null;renderThread();settle();then&&then();return;}
+    later(tick,80);
+  };
+  later(tick,80);
+}
+function bargeIn(){
+  if(!S.speaking)return;
+  const {turn,then}=S.speaking;S.speaking=null;turn.spoken=1e9;turn.cut=true;renderThread();settle();then&&then();
+}
+function settle(){setVoice(S.gate?'waiting':(S.voiceMode?'listening':'idle'));}
+function setVoice(v,d){S.voice=v;S.vdetail=d||'';renderVState();}
+
+/* ---------- gate ---------- */
+function gate(g){
+  g.t='gate';g.status='pending';
+  if(g.inline)g.id=nid();else push(g);
+  S.gate=g;renderDesk();renderStage();renderSugg();
+  if(S.voice!=='speaking'&&S.voice!=='thinking')setVoice('waiting');
+  if(!g.inline)later(()=>{const el=document.getElementById('g-'+g.id);el&&el.scrollIntoView({block:'nearest'});},50);
+}
+function answerGate(yes){
+  const g=S.gate;if(!g)return;
+  S.gate=null;
+  if(yes){g.status='done';g.at=clock();g.yes&&g.yes(g);}else{g.status='declined';g.no&&g.no(g);}
+  renderThread();renderStage();renderDesk();renderSugg();renderPanel();
+  if(S.voice==='waiting')settle();
+  later(flushOffers,1200);
+}
+function doneGate(g){push({...g,t:'gate',status:'done',at:g.at||'1:52 pm'});}
+
+/* ---------- offers ---------- */
+function arriveOffer(o){
+  o.id=nid();o.when=clock();
+  if(!S.offersOn){S.pastOffers.unshift({title:o.title,outcome:'Held · offers are off',when:o.when});renderPanel();return;}
+  if(S.gate)S.queuedOffers.push(o);else S.offers.push(o);
+  renderAll();
+}
+function flushOffers(){
+  if(S.gate||!S.queuedOffers.length)return;
+  S.offers.push(...S.queuedOffers);S.queuedOffers=[];renderAll();
+}
+function closeOffer(outcome){
+  const o=S.offers.shift();if(!o)return null;
+  S.pastOffers.unshift({title:o.title,outcome,when:clock()});renderAll();return o;
+}
+
+/* ---------- flows ---------- */
+const DIGEST=()=>({ack:'Checking your desk.',steps:['Checking what changed since yesterday','Reading what’s waiting for your review','Checking on Claude Code'],m:'qwen',
+  say:'Good afternoon, Sam. One thing is blocking: Billing Ledger v2 is waiting on your approval. Claude Code is three tasks into the PDF fix, and four reviews are queued.',
+  card:digestCard(),looked:'what changed, what’s waiting for review and Claude Code',raw:['get_my_work · 66 ms','get_review_queue · 45 ms','agent.sessions.list · 12 ms']});
+
+function startPlan(text){
+  if(!/csv|export/.test(text)){S.awaitIdea=true;renderSugg();return calvin({ack:'Sure.',m:'qwen',say:'What should people be able to do? One sentence is enough. I’ll turn it into a spec and a plan.'});}
+  S.awaitIdea=false;S.loop={title:'Invoice CSV export',stage:1};S.ritual='build';S.focus='Invoice CSV export';renderAll();
+  calvin({ack:'Good idea. Drafting it now.',steps:['Looking at the Invoices page','Checking related specs and decisions','Drafting the spec','Splitting it into tasks'],m:'kimi',cost:0.004,
+    say:'Here’s a first draft. The spec says what export does and doesn’t do, and the plan breaks it into four tasks for Claude Code.',
+    card:draftCard(4),looked:'the Invoices page and 2 related specs',raw:['get_asset(invoices-page) · 28 ms','search(“export”) · 40 ms','draft_spec · local','draft_code_plan · local'],
+    then:()=>handoffGate(4)});
+}
+function handoffGate(n){
+  S.loop.stage=2;renderStage();renderPanel();
+  gate({kind:'handoff',title:'Save the plan and hand it off',target:'CodePlans and Claude Code',
+    lines:['Create the spec “Invoice CSV export” (version 1) in Ledgerly › Web app',`Create a code plan with ${n} tasks, linked to that spec`,'Start a Claude Code session with the plan as its brief'],
+    foot:'You can pause or stop the coding session at any time.',
+    yes:g=>{
+      g.results=[['Spec','Invoice CSV export · v1'],['Code plan',`Invoice CSV export · ${n} tasks`],['Coding session','Claude Code · started']];
+      addRecord('Spec','Invoice CSV export v1');addRecord('Code plan','Invoice CSV export');
+      S.sessions.unshift({id:'csv',title:'Invoice CSV export',status:'running',done:0,total:n});S.loop.stage=3;renderAll();
+      calvin({ack:'Handing off.',m:'qwen',say:'Done. Claude Code has started. I’ll let you know when it finishes, so carry on with anything else.',then:()=>runSession()});
+    },
+    no:()=>calvin({ack:'Okay.',m:'qwen',say:'Nothing saved. The draft is still here if you want to change it.'})});
+}
+function revisePlan(){
+  const old=S.gate;old.status='replaced';S.gate=null;renderThread();
+  calvin({ack:'Adding it.',steps:['Updating the spec','Adding a task'],m:'kimi',cost:0.002,say:'Added a date range filter to the spec and a fifth task to the plan. Here’s the updated proposal.',card:draftCard(5),then:()=>handoffGate(5)});
+}
+function runSession(){
+  const s=S.sessions.find(x=>x.id==='csv');if(!s)return;
+  const tick=()=>{s.done++;renderDesk();renderStage();
+    if(s.done<s.total){later(tick,1300);return;}
+    s.status='finished';renderDesk();arriveOffer(csvOffer());};
+  later(tick,1300);
+}
+const csvOffer=()=>({title:'Claude Code finished “Invoice CSV export”',body:'All tasks done and the tests pass. Want a short walkthrough of what changed?',accept:'Walk me through it',run:walkThrough});
+const pdfOffer=()=>({title:'Claude Code finished “Fix invoice PDF totals”',body:'5 of 5 tasks done. Want a summary?',accept:'Summarise the PDF fix',run:pdfSummary});
+
+function walkThrough(){
+  if(!S.loop)S.loop={title:'Invoice CSV export',stage:4};
+  S.loop.stage=4;S.focus='Invoice CSV export';S.ritual='build';renderAll();
+  calvin({ack:'Reading what Claude Code did.',steps:['Reading the coding session','Checking each task against the plan','Reading the test run'],m:'glm',cost:0.005,
+    say:'Here’s what Claude Code built. There’s a new Export CSV button above the invoices table, and a server route that sends the file row by row. All four plan tasks match what was built, and the tests pass, including a 50,000-row export. One choice is worth keeping on record: it streams rows instead of building the whole file in memory.',
+    card:changeCard(),looked:'the coding session, the plan and the test run',raw:['agent.session.get(csv-export) · 18 ms','get_code_plan · 30 ms','git diff --stat main...cc/csv-export'],
+    then:noteGate});
+}
+function noteGate(){
+  S.loop.stage=5;renderStage();renderPanel();
+  gate({kind:'note',title:'Record a design note',target:'CodePlans',
+    lines:['Add a design note to the spec “Invoice CSV export”','Decision: stream CSV rows from the server instead of building the file in memory','Why: some accounts have over 50,000 invoices, and memory use stays flat','Considered: building the file in the browser (too slow for big accounts)'],
+    yes:g=>{g.results=[['Design note','Stream CSV rows from the server']];addRecord('Design note','Stream CSV rows from the server');S.loop.stage=6;renderAll();
+      calvin({ack:'Recording.',m:'qwen',say:'Recorded. CSV export went from idea to working code with its decisions on file. Reviews are next whenever you’re ready.'});},
+    no:()=>calvin({m:'qwen',ack:'Okay.',say:'Nothing recorded. I’ll leave the suggestion in the walkthrough.'})});
+}
+function pdfSummary(){
+  const s=S.sessions.find(x=>x.id==='pdf');if(s){s.status='finished';s.done=s.total;}
+  S.focus='Fix invoice PDF totals';renderAll();
+  calvin({ack:'Reading the session.',steps:['Reading the coding session','Checking the tests'],m:'ds',cost:0.001,
+    say:'The PDF fix is done. Totals now round once at the end, tax shows one line per rate, and currencies format for the customer’s country. All five tasks match the plan and the tests pass.'});
+}
+function pdfStatus(){
+  const s=S.sessions.find(x=>x.id==='pdf');
+  calvin({ack:'Checking.',steps:['Checking on Claude Code'],m:'qwen',say:`Claude Code is on task ${Math.min(s.done+1,s.total)} of ${s.total} for the PDF fix: currency formatting. No problems so far.`,card:sessionCard(s)});
+}
+
+/* review pass */
+function startPass(){
+  if(S.queue.active)return calvin({m:'qwen',ack:'Sure.',say:`We’re already in the pass. ${cur().title} is up.`});
+  const q=S.queue;q.active=true;q.finished=false;q.idx=S.queue.items.indexOf(open()[0]);S.ritual='review';S.loop=null;S.focus=cur().title;renderAll();
+  const it=cur(),mins=open().reduce((a,b)=>a+b.effort,0);
+  calvin({ack:'Opening what’s waiting for you.',steps:['Reading what’s waiting for your review','Putting what holds others up first'],m:'kimi',cost:0.003,
+    say:`${open().length} things, about ${mins} minutes. First: ${it.title}. ${it.say} Approve, ask for changes, or leave it for tomorrow?`,
+    looked:'what’s waiting for review and the first spec',raw:['get_review_queue · 45 ms','get_spec(billing-ledger) · 31 ms']});
+}
+function decide(k){
+  const it=cur();if(!it)return;
+  if(k==='approve'||k==='changes'||k==='comment'){
+    const verb={approve:'your approval of',changes:'a request for changes on',comment:'a comment on'}[k];
+    const label={approve:'Approval',changes:'Request for changes',comment:'Comment'}[k];
+    const detail={approve:`${it.title} · ${it.kind.toLowerCase()} ${it.ver}`,changes:`On ${it.title}: “Give the nightly check its own section before I approve.”`,comment:`On ${it.title}: “Looks right. Check the retry window with Priya.”`}[k];
+    calvin({ack:'Reading it back.',m:'qwen',say:`I’ll record ${verb} ${it.title}, ${it.ver}. Yes?`,
+      then:()=>gate({inline:true,label,detail,target:'CodePlans',
+        yes:()=>{S.queue.out[it.id]={k,recorded:true};addRecord(label,it.title);advance(`Recorded.`);},
+        no:()=>calvin({m:'qwen',ack:'Okay.',say:`Nothing recorded. Still on ${it.title}.`})})});
+    return;
+  }
+  if(k==='defer'){S.queue.out[it.id]={k};renderStage();return advance('Moved to tomorrow morning. You can undo that.');}
+  if(k==='skip'){S.queue.out[it.id]={k};renderStage();return advance('Skipped.');}
+}
+function advance(prefix){
+  const q=S.queue,items=q.items;let next=-1;
+  for(let j=1;j<=items.length;j++){const c=(q.idx+j)%items.length;if(!q.out[items[c].id]){next=c;break;}}
+  renderDesk();
+  if(next<0)return finishPass(prefix);
+  q.idx=next;S.focus=cur().title;renderAll();
+  const it=cur(),pos=items.indexOf(it)+1;
+  calvin({ack:'Next one.',steps:['Opening it','Comparing with your last decision'],m:'kimi',cost:0.002,say:`${prefix} Next, item ${pos} of ${items.length}: ${it.title}. ${it.say}`,looked:it.title,raw:[`get_spec(${it.id}) · 24 ms`,'get_review · 21 ms']});
+}
+function finishPass(prefix){
+  const q=S.queue;q.active=false;q.finished=true;S.focus=null;renderAll();
+  const o=Object.values(q.out),rec=o.filter(x=>x.recorded).length,def=o.filter(x=>x.k==='defer').length,sk=o.filter(x=>x.k==='skip').length;
+  calvin({ack:'Wrapping up.',m:'qwen',say:`${prefix} That’s the pass: ${rec} saved to CodePlans, ${def} moved to tomorrow, ${sk} skipped. Nothing is blocking anyone now.`});
+}
+function undoDefer(id){
+  const q=S.queue,it=q.items.find(x=>x.id===id);delete q.out[id];
+  if(!q.active){q.active=true;q.finished=false;q.idx=q.items.indexOf(it);S.focus=it.title;}
+  sys(`Undone · ${it.title} is back on today’s list`);renderAll();
+}
+function explainItem(){
+  const it=cur();
+  calvin({ack:'Looking closer.',steps:['Reading the changes'],m:'kimi',cost:0.002,say:`In detail: ${it.changed.join('. ')}.`});
+}
+function offAgenda(t){
+  const it=cur(),pos=S.queue.items.indexOf(it)+1;
+  const a=/who|own/.test(t)?'You own billing overall, and Priya reviews anything that touches payments.':/stripe/.test(t)?'Stripe stays the source of truth; the ledger is checked against it every night.':'Good question. I’ve saved it to look at after the pass.';
+  calvin({ack:'Quick answer.',steps:['Checking project notes'],m:'qwen',say:`${a} Back to your reviews: ${it.title}, item ${pos} of ${S.queue.items.length}.`,then:()=>sys(`Back to the walkthrough · item ${pos} of ${S.queue.items.length}`)});
+}
+
+/* learning */
+function showLearned(){
+  S.panel='memory';S.drawer=true;S.focus=null;S.loop=null;renderAll();
+  sys('You chose Claude Sonnet 5.5 for looking back at the day · Auto handles everything else');
+  calvin({ack:'Looking back at today.',steps:['Reading today’s sessions','Comparing with what I already know'],m:'claude',cost:0.012,chosen:true,
+    say:'Two new things, and one routine worth keeping. You like a plain summary before code, and CSV exports stream from the server. Today’s build went well, so I drafted a “Ship check” ritual from it.',
+    card:learnedCard(),looked:'today’s sessions and your memory',raw:['memory.search(since=today) · 9 ms','sessions.list(today) · 14 ms'],
+    then:()=>{
+      S.mem.filter(f=>f.pending).forEach(f=>f.proposed=true);
+      S.rituals.push({id:'ship',name:'Ship check',by:'Calvin',d:'Written today · used 0 times',proposed:true});
+      renderPanel();
+      gate({kind:'memory',title:'Remember 2 things and save a ritual',target:'Calvin’s memory',lead:'If you say yes, Calvin will:',
+        lines:['Remember about you: likes a plain-language summary before any code','Remember about Ledgerly: CSV exports stream from the server','Save a ritual “Ship check”: read the summary, check tasks against the plan, confirm tests, record a design note, clear anything blocking'],
+        foot:'You can edit or remove any of these from Memory at any time.',
+        yes:g=>{g.results=[['Memory','2 facts saved'],['Ritual','Ship check · 5 steps · written by Calvin']];
+          S.mem.forEach(f=>{if(f.proposed){f.pending=false;f.proposed=false;f.isNew=true;}});S.rituals.forEach(r=>{if(r.proposed){r.proposed=false;r.isNew=true;}});renderPanel();
+          calvin({m:'qwen',ack:'Saving.',say:'Saved. Next time a coding session finishes, say “run ship check”.'});},
+        no:()=>{S.mem.forEach(f=>f.proposed=false);S.rituals=S.rituals.filter(r=>!r.proposed);renderPanel();calvin({m:'qwen',ack:'Okay.',say:'Nothing saved. I won’t use any of it.'});}});
+    }});
+}
+
+/* errors */
+function retryCP(){
+  S.conn.codeplans='ok';renderAll();sys('CodePlans is back · desk refreshed');
+  calvin({ack:'Trying again.',steps:['Connecting to CodePlans'],m:'qwen',say:'CodePlans is back. Nothing was lost, and I can record again.'});
+}
+
+/* ---------- routing: one path for typed, clicked, spoken ---------- */
+function submit(text,via='typed'){
+  text=text.trim();if(!text)return;
+  if(S.speaking)bargeIn();
+  user(text,via);route(text.toLowerCase());
+}
+function route(t){
+  if(S.firstRun){
+    if(/connect/.test(t))return connectCP();
+    if(/desk/.test(t)&&S.setup.cp)return goBeat(1);
+    return calvin({m:'qwen',ack:'Sure.',say:'I run your software factory. I plan with you, hand the work to Claude Code, follow what it does, and keep every decision on record in CodePlans. I never write code myself. First, let’s connect CodePlans.'});
+  }
+  if(S.gate){
+    if(/^(yes|yep|yeah|go ahead|do it|record it|sure)/.test(t))return answerGate(true);
+    if(/^(no|not yet|cancel|stop|nope)/.test(t))return answerGate(false);
+    if(/filter|date/.test(t)&&S.gate.kind==='handoff')return revisePlan();
+  }
+  const o=S.offers[0];
+  if(o&&t===o.accept.toLowerCase()){closeOffer('Accepted');return o.run();}
+  if(o&&/^(not now|later|no thanks)/.test(t)){closeOffer('Declined');return calvin({m:'qwen',ack:'Okay.',say:'No problem. It’s in your offers if you want it later.'});}
+  if(o&&/snooze/.test(t)){closeOffer('Snoozed for 1 hour');return calvin({m:'qwen',ack:'Okay.',say:'I’ll bring it back in an hour.'});}
+  if(/walk me through|walkthrough|what did claude code (do|build)/.test(t))return walkThrough();
+  if(/^look at this as (.+)/.test(t))return lens(t.match(/^look at this as (.+)/)[1]);
+  if(/^open “/.test(t)){const h=HIST.find(x=>t.includes(x.title.toLowerCase()));if(h)return calvin({m:'qwen',ack:'Opening it.',steps:['Finding the source'],say:`From ${h.when}: ${h.text} It’s in ${h.where}.`});}
+  if(/^run (.+)/.test(t)){const r=S.rituals.find(x=>t.includes(x.name.toLowerCase()));if(r)return runRitual(r.id);}
+  if(S.queue.active){
+    if(/approve/.test(t))return decide('approve');
+    if(/request|changes/.test(t))return decide('changes');
+    if(/^comment/.test(t))return decide('comment');
+    if(/defer|tomorrow/.test(t))return decide('defer');
+    if(/next|skip/.test(t))return decide('skip');
+    if(/what changed|exactly|detail/.test(t))return explainItem();
+    return offAgenda(t);
+  }
+  if(/try .*again|retry/.test(t))return retryCP();
+  if(/^continue/.test(t))return calvin({m:'kimi',cost:0.002,ack:'Picking up where I stopped.',say:'…after 14 days instead of 30, and logging out now clears every device. That’s everything that changed in v6.'});
+  if(/approve v6/.test(t))return S.conn.codeplans==='down'?push({t:'error',at:'2:15 pm',title:'Can’t record yet',body:'CodePlans is still not answering, so I can’t record the approval. Nothing was written. I’ll keep it ready for when it’s back.',actions:[['Try CodePlans again','Try CodePlans again']]}):calvin({m:'qwen',say:'Approving v6 now needs your yes.'});
+  if(S.awaitIdea||/csv|export|new feature|plan a/.test(t))return startPlan(t);
+  if(/learn|remember|memory|know about/.test(t))return showLearned();
+  if(/review|queue|pass/.test(t))return startPass();
+  if(/pdf|how.?s it going|progress/.test(t))return pdfStatus();
+  if(/changed since|yesterday|waiting|where things stand|desk/.test(t))return calvin(DIGEST());
+  return calvin({m:'qwen',ack:'Hm.',say:'I can plan a feature with you, walk you through what Claude Code built, take you through your reviews, find a past decision, or show what I’ve learned.'});
+}
+function lens(l){
+  const it=S.queue.active?cur().title:(S.focus||'Ledgerly');
+  const say=/architect/.test(l)?`As an architect, ${it} is fine on structure. The one thing to watch is where the new code sits: keep it behind the existing invoices service, not inside the page.`:
+    /manager/.test(l)?`As an engineering manager: ${it} is about a day of agent time, it touches nothing Priya owns, and it doesn’t move any deadline.`:
+    `In plain words: ${it} is a small change that adds one button and one new route. Nothing else moves.`;
+  calvin({ack:`Looking as ${l}.`,steps:['Re-reading it from that angle'],m:'glm',cost:0.003,say});
+}
+function runRitual(id){
+  if(id==='review')return startPass();
+  if(id==='build')return startPlan('plan a new feature');
+  if(id==='triage')return calvin(DIGEST());
+  return calvin({m:'qwen',ack:'Starting Ship check.',say:'Ship check, step 1 of 5: read the coding agent’s summary. Nothing has finished since the last check, so I’ll run it when the next session does.'});
+}
+function connectCP(){
+  S.setup.cp=true;S.conn.codeplans='ok';renderAll();
+  calvin({ack:'Connecting.',steps:['Checking the read key','Checking the write key','Loading your products'],m:'qwen',say:'Connected. Ledgerly has four reviews waiting and one coding session running. Want to see your desk?'});
+}
+
+/* ---------- render: cards ---------- */
+function digestCard(){
+  return `<div class="card"><div class="card-h"><span class="eyebrow">Since you last looked · yesterday, 6:40 pm</span></div>
+  <ul class="rows">
+    <li><span class="tag ask">Waiting on you</span><span>Billing Ledger v2 needs your approval before payments can go live</span></li>
+    <li><span class="tag">Running</span><span>Claude Code · Fix invoice PDF totals · 3 of 5 tasks</span></li>
+    <li><span class="tag">Changed</span><span>The Auth sessions spec moved to v5 since you approved v3</span></li>
+    <li><span class="tag">Asked</span><span>Priya asked you to review Onboarding emails</span></li>
+  </ul></div>`;
+}
+function draftCard(n){
+  const tasks=[['Export button on the Invoices page','S'],['Server route that streams the CSV','M'],['Choose columns and format dates','S'],['Tests for big and empty exports','S']];
+  if(n===5)tasks.splice(1,0,['Date range filter','S']);
+  const spec=['Goal: download invoices as a spreadsheet','In scope: all invoices, or a date range','Out of scope: PDF bundles, scheduled exports','Done when: a 50,000-row export works'];
+  if(n!==5)spec[1]='In scope: all of a customer’s invoices';
+  return `<div class="card"><div class="card-h"><span class="eyebrow">Draft · not saved anywhere yet</span><span class="eyebrow">Invoice CSV export</span></div>
+  <div class="cols"><div><h4>Spec</h4><ul class="slist">${spec.map((s,i)=>`<li class="${n===5&&i===1?'added':''}"><b>${esc(s)}</b></li>`).join('')}</ul></div>
+  <div><h4>Code plan · ${n} tasks</h4><ul class="slist">${tasks.map(([t,z],i)=>`<li class="${n===5&&i===1?'added':''}"><b>${esc(t)}</b><span class="sz">${z}</span></li>`).join('')}</ul></div></div></div>`;
+}
+function changeCard(){
+  const rows=[
+    ['Export button on the Invoices page','An <b>Export CSV</b> button now sits above the invoices table','Invoices page'],
+    ['Server route that streams the CSV','A new server route builds the file row by row and sends it as it goes','Invoices API'],
+    ['Choose columns and format dates','Eight columns; dates and amounts formatted the way spreadsheets expect','CSV helper'],
+    ['Tests for big and empty exports','Tests cover an empty account and a 50,000-row account','Tests'],
+  ];
+  return `<div class="card"><div class="card-h"><span class="eyebrow">What Claude Code built, task by task</span><span class="eyebrow">Claude Code · 11 min</span></div>
+  <ul class="rows">${rows.map(([task,what,area],i)=>`<li><span class="tag">Task ${i+1} ✓</span><span><b>${esc(task)}</b><br><span class="muted">${what} · ${esc(area)}</span></span></li>`).join('')}</ul>
+  <ul class="plain">
+    <li>${ICON.arrow}<span><b>Why it matters:</b> finance teams can pull a year of invoices into a spreadsheet without asking support.</span></li>
+    <li>${ICON.alert}<span><b>Worth checking:</b> dates follow each user’s locale, so a US and a UK user get different date formats in the same file. The 50,000-row test passed in 3.1 s with flat memory.</span></li>
+  </ul>
+  <div class="kv"><span>Plan <b>4 of 4 tasks match</b></span><span>Tests <b>4 new, all passing</b></span><span>Files <b>6 changed</b></span><span>Surprises <b>none</b></span></div>
+  <details class="looked"><summary>Developer detail: files and full transcript</summary><div class="raw mono">
+    <div>app/invoices/page.tsx           +18  −2</div><div>app/api/invoices/export/route.ts +64</div><div>lib/csv.ts                       +41</div><div>lib/csv.test.ts                  +88</div><div>app/invoices/export-button.tsx   +27</div><div>package.json                     +1</div><div style="margin-top:6px"><a href="#" class="link">Open the full Claude Code transcript ↗</a></div>
+  </div></details></div>`;
+}
+function sessionCard(s){
+  return `<div class="card"><div class="card-h"><span class="eyebrow">Claude Code · ${esc(s.title)}</span><span class="eyebrow">${s.done} of ${s.total} tasks</span></div><div class="bar"><i style="width:${s.done/s.total*100}%"></i></div>
+  <ul class="slist"><li><b>Round totals once, at the end</b><span class="sz">done</span></li><li><b>One tax line per rate</b><span class="sz">done</span></li><li><b>Format tests</b><span class="sz">done</span></li><li><b>Currency formatting by country</b><span class="sz">now</span></li><li><b>Update the docs</b><span class="sz">next</span></li></ul></div>`;
+}
+function learnedCard(){
+  return `<div class="card"><div class="card-h"><span class="eyebrow">From today · nothing saved until you say yes</span></div>
+  <ul class="rows"><li><span class="tag">About you</span><span>Likes a plain-language summary before seeing any code</span></li>
+  <li><span class="tag">About Ledgerly</span><span>CSV exports stream from the server</span></li>
+  <li><span class="tag">New ritual</span><span>Ship check · 5 steps, written from today’s CSV export session</span></li>
+  <li><span class="tag">Unchanged</span><span>4 things I already knew still hold</span></li></ul></div>`;
+}
+function setupCard(){
+  const s=S.setup;
+  return `<div class="card"><div class="card-h"><span class="eyebrow">Set up · about a minute</span></div><ol class="setup">
+  <li><span class="num ${s.cp?'ok':''}">${s.cp?ICON.check:'1'}</span><div class="c"><b>Connect CodePlans</b><p>CodePlans is where every spec, plan and decision is kept. Calvin needs a read key to see your work and a write key to record decisions, which it only uses after your yes.</p>
+    ${s.cp?'<p>Connected to Ledgerly.</p>':`<div class="keys"><label class="sr-only" for="k1">Read key</label><input id="k1" placeholder="Read key · cp_read_…"><label class="sr-only" for="k2">Write key</label><input id="k2" placeholder="Write key · cp_write_…"></div><div><button class="btn solid" data-act="sugg" data-v="Connect CodePlans">Connect</button></div>`}</div></li>
+  <li><span class="num ok">${ICON.check}</span><div class="c"><b>Choose who answers</b><p>Auto is set: quick questions run on this Mac for free; planning and reviews go to open models through Fireworks Nexus. You can add Claude or change this any time from the model button.</p></div></li>
+  <li><span class="num ${s.voice?'ok':''}">${s.voice?ICON.check:'3'}</span><div class="c"><b>Voice (optional)</b><p>Everything works by typing and clicking. Voice is an extra.</p>
+    ${s.voice?`<p>${s.voice==='ok'?'Microphone and speaker work.':'Voice is off. You can turn it on later.'}</p>`:'<div class="keys"><button class="btn" data-act="voice" data-v="ok">Check mic and speaker</button><button class="btn ghost" data-act="voice" data-v="off">Use without voice</button></div>'}</div></li>
+  </ol></div>`;
+}
+
+/* ---------- render: thread ---------- */
+function modelMeta(t){const m=MODELS[t.m];return `${esc(m.name)} · ${esc(m.where)} · ${t.cost?'$'+t.cost.toFixed(3):'free'}${t.chosen?' · your choice':''}`;}
+function gateHTML(g){
+  const tgt=`<span class="target">${ICON.arrow}${esc(g.target)}</span>`;
+  if(g.status==='pending')return `<section class="gate pending" id="g-${g.id}" role="group" aria-label="Draft, not saved anywhere yet: ${esc(g.title)}">
+    <div class="gate-h"><span class="badge ask">Draft</span><span class="muted">${esc(g.title)} · not saved anywhere yet</span>${tgt}</div>
+    <h3>${esc(g.title)}</h3><p class="lead">${esc(g.lead||'If you say yes, Calvin will:')}</p>
+    <ol class="readback">${g.lines.map(l=>`<li>${esc(l)}</li>`).join('')}</ol>${g.foot?`<p class="foot">${esc(g.foot)}</p>`:''}
+    <div class="gate-actions"><button class="btn yes" data-act="sugg" data-v="Yes">Yes, do it<kbd>Y</kbd></button>${g.kind==='handoff'?'<button class="btn" data-act="change">Change something</button>':g.kind==='note'?'<button class="btn" data-act="change">Edit</button>':''}<button class="btn ghost" data-act="sugg" data-v="Not yet">${g.kind==='note'?'Not now':'Not yet'}<kbd>N</kbd></button></div></section>`;
+  if(g.status==='done')return `<section class="gate done" aria-label="Done: ${esc(g.title)}"><div class="gate-h"><span class="badge done">${ICON.check}Done</span><span class="muted">You said yes · ${esc(g.at)}</span><span class="target">Saved to ${esc(g.target)}</span></div>
+    <h3>${esc(g.title)}</h3><ul class="results">${(g.results||[]).map(([k,v])=>`<li>${ICON.check}<span class="rk">${esc(k)}</span><span>${esc(v)}</span><a href="#" class="link">Open ↗</a></li>`).join('')}</ul></section>`;
+  const lbl=g.status==='replaced'?['Replaced','A newer proposal is below. Nothing was written.']:['Declined','Nothing was written.'];
+  return `<section class="gate closed"><div class="gate-h"><span class="badge">${lbl[0]}</span><span class="muted">${lbl[1]}</span></div><h3>${esc(g.title)}</h3></section>`;
+}
+function turnHTML(t){
+  if(t.t==='user')return `<div class="turn user"><div class="bubble">${esc(t.text)}</div><div class="via">${VIA[t.via]||''}</div></div>`;
+  if(t.t==='sys')return `<div class="turn sys"><span>${esc(t.text)}</span></div>`;
+  if(t.t==='setup')return `<article class="turn calvin"><div class="who"><b>Calvin</b></div><p class="say"><span class="w on">Hi, I’m Calvin. I run your software factory: I plan with you, hand work to a coding agent, follow what it does, and keep every decision on record. Let’s get connected.</span></p>${setupCard()}</article>`;
+  if(t.t==='thinking')return `<div class="turn calvin"><div class="who"><b>Calvin</b><span class="state">Thinking</span></div><p class="ack">${esc(t.ack)}</p>${t.steps.length?`<ul class="steps">${t.steps.map((s,i)=>`<li class="${i<t.done?'ok':i===t.done?'go':''}">${i<t.done?ICON.check:'<span class="spin"></span>'}${esc(s)}</li>`).join('')}</ul>`:''}</div>`;
+  if(t.t==='gate')return gateHTML(t);
+  if(t.t==='error')return `<section class="errcard" role="alert"><div class="gate-h"><span class="badge err">Not written</span><span class="muted">${esc(t.at||clock())}</span></div><h3>${esc(t.title)}</h3><p>${esc(t.body)}</p><div class="gate-actions">${(t.actions||[]).map(([l,v])=>`<button class="btn" data-act="sugg" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div></section>`;
+  const words=t.say.split(' '),sp=Math.min(t.spoken,words.length),live=S.speaking&&S.speaking.turn===t;
+  return `<article class="turn calvin"><div class="who"><b>Calvin</b>${live?'<span class="state live">Speaking</span>':''}<span class="meta" title="Model that answered this turn">${modelMeta(t)}</span></div>
+    <p class="say" id="say-${t.id}">${words.map((w,i)=>`<span class="w${i<sp?' on':''}">${esc(w)} </span>`).join('')}</p>
+    ${t.cut?'<p class="note">You interrupted · the full reply is shown above</p>':''}
+    ${t.cutModel?'<p class="note err">The reply was cut off: the model stopped early. <button class="link" data-act="sugg" data-v="Continue">Continue</button></p>':''}
+    ${t.card&&S.cardsOn?t.card:''}
+    ${t.looked?`<details class="looked"><summary>Looked at ${esc(t.looked)}</summary><div class="raw mono"><span class="eyebrow">Developer detail</span>${t.raw.map(r=>`<div>${esc(r)}</div>`).join('')}</div></details>`:''}
+  </article>`;
+}
+function renderThread(){
+  const el=$('#thread');
+  el.innerHTML=`<div class="thread-in">${S.thread.map(turnHTML).join('')}</div>`;
+  el.scrollTop=el.scrollHeight;
+}
+
+/* ---------- render: top ---------- */
+function lastModel(){for(let i=S.thread.length-1;i>=0;i--)if(S.thread[i].t==='calvin')return S.thread[i].m;return S.modelPref==='auto'?'qwen':S.modelPref;}
+function renderTop(){
+  const c=S.conn,down=c.codeplans==='down',miss=c.codeplans==='missing';
+  const m=MODELS[lastModel()];
+  const nOff=S.offers.length+S.queuedOffers.length;
+  const turns=S.thread.filter(t=>t.t==='calvin').length;
+  $('#top').innerHTML=`
+    <div class="brand"><span class="bdot ${S.voice==='waiting'?'ask':(S.voice!=='idle'?'live':'')}" aria-hidden="true"></span>Calvin</div>
+    <nav class="crumbs" aria-label="Where you are"><button aria-label="Switch project">Ledgerly</button><span class="prod">/</span><button class="prod">Web app</button>${S.focus?`<span>/</span><b>${esc(S.focus)}</b>`:''}</nav>
+    <div class="spacer"></div>
+    <button class="tbtn conn" data-act="panel" data-v="context" aria-label="Connections: CodePlans ${c.codeplans}, Claude Code ${c.agent}, voice ${c.voice}">
+      <span class="dot ${down?'down':miss?'missing':''}"></span><span class="lbl">${down?'CodePlans down':miss?'CodePlans not connected':'CodePlans'}</span>
+      <span class="dot"></span><span class="lbl">Claude Code</span></button>
+    <div class="mwrap"><button class="tbtn model" data-act="model" aria-expanded="${S.modelOpen}" aria-haspopup="dialog" aria-label="Model answering: ${m.name}. Session cost $${S.cost.toFixed(2)}">
+      <span>${S.modelPref==='auto'?'Auto · ':''}${esc(m.name)}</span><span class="tier">${esc(m.where)}</span><span class="cost">$${S.cost.toFixed(2)}</span></button>
+      ${S.modelOpen?`<div class="pop" role="dialog" aria-label="Choose who answers"><span class="eyebrow">Who answers</span>
+        ${[['auto','Auto (recommended)','Quick questions run on this Mac for free. Planning and reviews go to open models through Fireworks Nexus.'],...Object.entries(MODELS).map(([k,v])=>[k,`${v.name} · ${v.where}`,v.d])].map(([k,n,d])=>`<button class="opt" role="radio" aria-checked="${S.modelPref===k}" data-act="pickModel" data-v="${k}"><span class="radio"></span><span><b>${esc(n)}</b><span class="d">${esc(d)}</span></span></button>`).join('')}
+        <div class="usage">This session: ${turns} replies · $${S.cost.toFixed(2)} · last reply by ${esc(m.name)} (${esc(m.tier)})</div></div>`:''}</div>
+    <button class="tbtn" data-act="panel" data-v="offers" aria-label="Offers, ${nOff} open">${ICON.bell}<span class="lbl only-narrow-hide">Offers</span>${nOff?`<span class="count">${nOff}</span>`:''}</button>
+    <button class="tbtn" data-act="panel" data-v="history" aria-label="Search the past">${ICON.search}<kbd style="margin:0">⌘K</kbd></button>
+    <button class="tbtn only-narrow" data-act="panel" data-v="${S.panel}" aria-label="Open side panel">${ICON.panel}</button>`;
+}
+
+/* ---------- render: desk ---------- */
+function renderDesk(){
+  const el=$('#desk');
+  if(S.firstRun){
+    el.innerHTML=`<div class="dsec"><div class="dsec-h"><span class="eyebrow">Waiting on you</span></div><p class="empty">Nothing yet. Once CodePlans is connected, anything that needs your decision shows up here.</p></div>
+    <div class="dsec"><div class="dsec-h"><span class="eyebrow">Running</span></div><p class="empty">No coding sessions. When Calvin hands work to Claude Code, you can follow it here.</p></div>
+    <div class="dsec"><div class="dsec-h"><span class="eyebrow">To review</span></div><p class="empty">Nothing yet.</p></div>
+    <div class="dsec"><div class="dsec-h"><span class="eyebrow">Recorded today</span></div><p class="empty">Nothing recorded.</p></div>`;
+    return;
+  }
+  const w=[];
+  if(S.gate)w.push(`<button class="ditem ask" data-act="focusGate"><span class="k">Needs your yes</span><span class="t">${esc(S.gate.inline?S.gate.label+' · '+cur().title:S.gate.title)}</span></button>`);
+  S.offers.forEach(o=>w.push(`<button class="ditem ask" data-act="panel" data-v="offers"><span class="k">Offer</span><span class="t">${esc(o.title)}</span><span class="s">${esc(o.when)}</span></button>`));
+  S.queuedOffers.forEach(o=>w.push(`<div class="ditem queued"><span class="k">Offer · queued</span><span class="t">${esc(o.title)}</span><span class="s">Shows after you answer the proposal</span></div>`));
+  S.queue.items.filter(i=>i.section==='Blocking'&&!S.queue.out[i.id]).forEach(i=>w.push(`<button class="ditem ask" data-act="sugg" data-v="Start a review pass"><span class="k">Needs your decision</span><span class="t">${esc(i.title)}</span><span class="s">${esc(i.why[0])}</span></button>`));
+  const secs=['Blocking','Look again','Catch up','Requested'];
+  const op=open(),def=Object.values(S.queue.out).filter(x=>x.k==='defer').length;
+  el.innerHTML=`
+  ${S.conn.codeplans==='down'?`<div class="dsec"><p class="empty" style="color:var(--err)">Couldn’t refresh · showing your desk as of 2:06 pm</p></div>`:''}
+  <div class="dsec"><div class="dsec-h"><span class="eyebrow">Waiting on you</span><span class="n ${w.length?'ask':''}">${w.length}</span></div>${w.join('')||'<p class="empty">Nothing needs you right now.</p>'}</div>
+  <div class="dsec"><div class="dsec-h"><span class="eyebrow">Running</span><span class="n">${S.sessions.filter(s=>s.status==='running').length}</span></div>
+    ${S.sessions.map(s=>`<button class="ditem" data-act="sugg" data-v="${s.id==='pdf'?'How’s the PDF fix going?':'How’s it going?'}"><span class="k">Claude Code · ${s.status==='running'?'running':'finished, needs a look'}</span><span class="t">${esc(s.title)}</span><span class="s">${s.done} of ${s.total} tasks</span><span class="bar" aria-hidden="true"><i style="width:${s.done/s.total*100}%"></i></span></button>`).join('')||'<p class="empty">Nothing running.</p>'}</div>
+  <div class="dsec"><div class="dsec-h"><span class="eyebrow">To review</span><span class="n">${op.length}</span></div>
+    ${secs.map(sec=>{const c=op.filter(i=>i.section===sec).length;return c?`<div class="qrow ${sec==='Blocking'?'blk':''}"><span>${SEC[sec]}</span><b>${c}</b></div>`:'';}).join('')}
+    ${def?`<div class="qrow"><span>Moved to tomorrow</span><b>${def}</b></div>`:''}
+    ${op.length&&!S.queue.active?`<button class="btn full" data-act="sugg" data-v="Start a review pass" style="margin-top:4px">Start a pass · about ${op.reduce((a,b)=>a+b.effort,0)} min</button>`:''}
+    ${S.queue.active?'<p class="empty">Pass in progress</p>':''}${!op.length?'<p class="empty">All clear.</p>':''}</div>
+  <div class="dsec"><div class="dsec-h"><span class="eyebrow">Recorded today</span><span class="n">${S.records.length}</span></div>
+    ${S.records.map(r=>`<div class="rec">${ICON.check}<span><span class="rk">${esc(r.kind)} · </span>${esc(r.title)}</span></div>`).join('')||'<p class="empty">Nothing yet. Yesterday: 3 records.</p>'}</div>
+  <div class="dfoot"><span>Offers ${S.offersOn?'on · quiet 7 pm – 8 am':'off'}</span><button class="switch" role="switch" aria-checked="${S.offersOn}" aria-label="Proactive offers" data-act="toggleOffers"></button></div>`;
+}
+
+/* ---------- render: stage ---------- */
+function renderStage(){
+  let h='';
+  if(S.conn.codeplans==='down')h+=`<div class="banner err" role="alert">${ICON.alert}<div><b>CodePlans isn’t answering.</b><span class="muted">Calvin can still talk and plan, but can’t see what’s waiting for you or save anything until it’s back.</span></div><button class="btn" data-act="sugg" data-v="Try CodePlans again">Try again</button><button class="btn ghost" data-act="panel" data-v="context">Check keys</button></div>`;
+  const o=S.offers[0];
+  if(o)h+=`<div class="banner offer" role="status"><span class="badge ask">Offer</span><div><b>${esc(o.title)}</b><span class="muted">${esc(o.body)}${S.offers.length>1?` · ${S.offers.length-1} more in Offers`:''}</span></div><button class="btn yes" data-act="sugg" data-v="${esc(o.accept)}">${esc(o.accept)}</button><button class="btn ghost" data-act="sugg" data-v="Not now">Not now</button><button class="btn ghost" data-act="sugg" data-v="Snooze it for an hour">Snooze 1h</button></div>`;
+  const q=S.queue;
+  if(q.active||q.finished){
+    const items=q.items,done=Object.keys(q.out).length,mins=open().reduce((a,b)=>a+b.effort,0);
+    const segs=`<ol class="segs" aria-label="Review progress">${items.map((it,i)=>{const r=q.out[it.id];const now=q.active&&i===q.idx;
+      const st=r?(r.k==='approve'?'Approved':r.k==='changes'?'Changes asked':r.k==='comment'?'Commented':r.k==='defer'?`Tomorrow · <button data-act="undo" data-v="${it.id}">Undo</button>`:'Skipped'):now?'Now':'Waiting';
+      return `<li class="${now?'now':r?(r.k==='defer'?'out def':'out'):''}"><span class="seg"></span><span class="st">${r&&r.recorded?ICON.check:''}${esc(it.title)}</span><span class="st">${st}</span></li>`;}).join('')}</ol>`;
+    if(q.finished)h+=`<div class="walk"><div class="walk-h"><span class="eyebrow">Review pass</span><b>Complete</b><span class="muted">${done} of ${items.length} handled</span></div>${segs}</div>`;
+    else{
+      const it=cur(),g=S.gate&&S.gate.inline?S.gate:null;
+      h+=`<div class="walk" aria-label="Review walkthrough"><div class="walk-h"><span class="eyebrow">Review pass</span><b>Item ${items.indexOf(it)+1} of ${items.length}</b><span class="muted">about ${mins} min left</span></div>${segs}
+      <div class="item"><div class="item-h"><span class="sec ${it.section==='Blocking'?'blocking':''}">${esc(SEC[it.section])}</span><h2>${esc(it.title)}</h2><span class="muted">${esc(it.kind)} · ${esc(it.ver)} · ${it.effort} min</span></div>
+      <div class="item-cols"><div><span class="eyebrow">Why it matters</span><ul>${it.why.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div><div><span class="eyebrow">What changed</span><ul>${it.changed.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div></div>
+      ${g?`<div class="igate" role="group" aria-label="Draft, not saved anywhere yet"><span class="badge ask">Draft</span><p><span class="muted">Not saved anywhere yet. On yes, saved to CodePlans:</span><br><b>${esc(g.label)}</b> · ${esc(g.detail)}</p><button class="btn yes" data-act="sugg" data-v="Yes">Yes, record it<kbd>Y</kbd></button><button class="btn ghost" data-act="sugg" data-v="Not yet">Not yet<kbd>N</kbd></button></div>`
+      :`<div class="decide" role="group" aria-label="Decide"><button class="btn solid" data-act="sugg" data-v="Approve it">Approve<kbd>A</kbd></button><button class="btn" data-act="sugg" data-v="Request changes">Request changes<kbd>R</kbd></button><button class="btn" data-act="sugg" data-v="Comment on it">Comment<kbd>C</kbd></button><button class="btn" data-act="sugg" data-v="Do it tomorrow">Tomorrow<kbd>D</kbd></button><button class="btn ghost" data-act="sugg" data-v="Skip it">Skip<kbd>S</kbd></button></div>`}
+      </div></div>`;
+    }
+  }else if(S.loop){
+    const st=S.loop.stage,cs=S.sessions.find(s=>s.id==='csv');
+    h+=`<div class="loop" aria-label="Feature loop"><div class="loop-h"><span class="eyebrow">Building</span><b>${esc(S.loop.title)}</b><span class="next">${st>=6?'':'Next: '}${esc(NEXT[st])}</span></div>
+    <ol class="stages">${STAGES.map((s,i)=>`<li class="${i<st?'done':i===st?'now':''}"><span class="seg"></span><span class="l">${i<st?ICON.check:''}${s}${i===3&&cs&&st===3?` · ${cs.done}/${cs.total}`:''}</span></li>`).join('')}</ol></div>`;
+  }
+  $('#stage').innerHTML=h;
+}
+
+/* ---------- render: suggestions ---------- */
+function sugg(){
+  if(S.firstRun)return S.setup.cp?['Show my desk','What can you do?']:['What can you do?','Connect CodePlans'];
+  if(S.gate&&S.gate.inline)return['Yes','Not yet'];
+  if(S.gate&&S.gate.kind==='handoff')return['Yes, hand it off','Add a date filter','Not yet'];
+  if(S.gate)return['Yes','Not yet'];
+  if(S.queue.active)return['Approve it','What changed exactly?','Do it tomorrow','Next one','Who owns billing?'];
+  if(S.offers.length)return[S.offers[0].accept,'Not now','How’s the PDF fix going?'];
+  if(S.conn.codeplans==='down')return['Try CodePlans again','Continue'];
+  if(S.awaitIdea)return['Let people export their invoices as CSV'];
+  if(S.loop&&S.loop.stage===3)return['How’s the PDF fix going?','Start a review pass','Look at this as architect'];
+  if(S.loop&&S.loop.stage>=6)return['Start a review pass','What did you learn today?'];
+  if(S.queue.finished)return['What did you learn today?','What’s waiting on me?'];
+  if(S.beat==6&&!S.gate)return['Run ship check','What did we decide about auth?'];
+  return['I want people to export their invoices as CSV','Start a review pass','What changed since yesterday?','How’s the PDF fix going?'];
+}
+function renderSugg(){
+  const v=S.voiceMode||S.voice==='listening';
+  $('#sugg').innerHTML=`<span class="eyebrow">${v?'Say or click':'Next'}</span>`+sugg().map(s=>`<button class="chip" data-act="sugg" data-v="${esc(s)}">${ICON.arrow}${esc(s)}</button>`).join('');
+}
+
+/* ---------- render: voice state ---------- */
+function renderVState(){
+  const v=S.voice,el=$('#vstate');
+  const map={idle:['', S.setup.voice==='off'?'Voice off':'Voice ready','hold Space to talk, or just type'],
+    listening:['live','Listening',S.vdetail?`“${S.vdetail}”`:'say “approve it”, “next”, or ask anything'],
+    thinking:['think','Thinking',S.vdetail],speaking:['live','Speaking','Esc or start typing to interrupt'],
+    waiting:['ask','Waiting for your yes','Y to confirm · N to hold off']};
+  const [c,b,d]=map[v];
+  el.className='vstate '+c;
+  el.innerHTML=`<b>${b}</b><span>${esc(d)}</span><span class="keys2"><span>Enter send</span><span>Esc interrupt</span></span>`;
+  $('#mic').classList.toggle('on',v==='listening'||v==='speaking');
+  const bd=document.querySelector('.bdot');if(bd)bd.className='bdot '+(v==='waiting'?'ask':v!=='idle'?'live':'');
+  renderSugg();
+}
+
+/* ---------- render: side panel ---------- */
+function renderPanel(){
+  const p=S.panel,nOff=S.offers.length+S.queuedOffers.length;
+  const tab=(k,l,extra='')=>`<button role="tab" aria-selected="${p===k}" data-act="tab" data-v="${k}">${l}${extra}</button>`;
+  let b='';
+  if(p==='context'){
+    const ritual=S.ritual,steps=RSTEPS[ritual]||[];
+    let at=0;
+    if(ritual==='build'&&S.loop)at=[0,1,3,4,5,6,7][S.loop.stage];
+    if(ritual==='review')at=S.queue.finished?5:(S.gate?4:3);
+    if(ritual==='triage')at=S.thread.some(t=>t.t==='calvin')?1:0;
+    const rname={triage:'Morning check-in',build:'Build a feature',review:'Review pass'}[ritual];
+    const c=S.conn,fr=S.firstRun,linked=c.codeplans!=='missing';
+    const su=[['Connect CodePlans',S.setup.cp],['Choose who answers',true],['Voice (optional)',!!S.setup.voice]];
+    const suAt=su.findIndex(x=>!x[1]);
+    const focusSec=`<div class="psec"><span class="eyebrow">In focus</span><dl class="kvl"><dt>Project</dt><dd>${fr&&!linked?'—':'Ledgerly'}</dd><dt>Product</dt><dd>${fr&&!linked?'—':'Web app'}</dd><dt>Item</dt><dd>${esc(fr?'—':(S.focus||'—'))}</dd><dt>Ritual</dt><dd>${fr?'Set up':esc(rname)}</dd></dl></div>`;
+    const stepsSec=fr
+      ?`<div class="psec"><span class="eyebrow">Set up · ${suAt<0?'all done':`step ${suAt+1} of 3`}</span><ol class="rsteps">${su.map(([l,d],i)=>`<li class="${d?'done':i===suAt?'now':''}"><span class="n">${d?'✓':i+1}</span>${esc(l)}</li>`).join('')}</ol></div>`
+      :`<div class="psec"><span class="eyebrow">${esc(rname)} · step ${Math.min(at+1,steps.length)} of ${steps.length}</span><ol class="rsteps">${steps.map((s,i)=>`<li class="${i<at?'done':i===at?'now':''}"><span class="n">${i<at?'✓':i+1}</span>${esc(s)}</li>`).join('')}</ol></div>`;
+    b=`${focusSec}${stepsSec}
+    ${linked?`<div class="psec"><span class="eyebrow">Look at this as</span><div class="chips">${['architect','engineering manager','a beginner'].map(l=>`<button class="chip" data-act="sugg" data-v="Look at this as ${l}">${l[0].toUpperCase()+l.slice(1)}</button>`).join('')}</div></div>`:''}
+    ${fr?'':`<div class="psec"><span class="eyebrow">Start a ritual</span><ul class="plist">${S.rituals.filter(r=>!r.proposed).map(r=>`<li><div class="row"><span class="t">${esc(r.name)}${r.by==='Calvin'?' <span class="newtag">by Calvin</span>':''}</span><button class="btn" data-act="sugg" data-v="Run ${esc(r.name.toLowerCase())}">Run</button></div><span class="s">${esc(r.d)}</span></li>`).join('')}</ul></div>`}
+    <div class="psec"><span class="eyebrow">Switch project</span><ul class="plist"><li><div class="row"><span class="t">Ledgerly</span><span class="s">current</span></div></li><li><div class="row"><span class="t">Portfolio site</span><button class="btn ghost">Switch</button></div></li></ul></div>
+    <div class="psec"><span class="eyebrow">Connections</span><ul class="plist">
+      <li><div class="row"><span class="dot ${c.codeplans==='down'?'down':c.codeplans==='missing'?'missing':''}"></span><span class="t">CodePlans</span><span class="s">${c.codeplans==='down'?'Not answering':c.codeplans==='missing'?'Not connected':'Read and write keys OK'}</span></div>${c.codeplans==='down'?'<div class="acts"><button data-act="sugg" data-v="Try CodePlans again">Try again</button><button>Re-enter keys</button></div>':''}</li>
+      <li><div class="row"><span class="dot"></span><span class="t">Claude Code</span><span class="s">Ready</span></div></li>
+      <li><div class="row"><span class="dot ${S.setup.voice==='off'?'missing':''}"></span><span class="t">Voice</span><span class="s">Local speech · Kokoro voice</span></div></li></ul></div>`;
+  }
+  if(p==='offers'){
+    b=`<div class="psec"><span class="eyebrow">Open</span>${S.offers.length?`<ul class="plist">${S.offers.map(o=>`<li><span class="t">${esc(o.title)}</span><span class="s">${esc(o.body)}</span><div class="acts"><button data-act="sugg" data-v="${esc(o.accept)}">${esc(o.accept)}</button><button data-act="sugg" data-v="Not now">Not now</button><button data-act="sugg" data-v="Snooze it for an hour">Snooze 1h</button></div></li>`).join('')}</ul>`:'<p class="empty">No open offers.</p>'}</div>
+    ${S.queuedOffers.length?`<div class="psec"><span class="eyebrow">Queued</span><ul class="plist">${S.queuedOffers.map(o=>`<li><span class="t">${esc(o.title)}</span><span class="s">Calvin is holding this until you answer the proposal in front of you.</span></li>`).join('')}</ul></div>`:''}
+    <div class="psec"><span class="eyebrow">Earlier</span><ul class="plist">${S.pastOffers.map(o=>`<li><span class="t">${esc(o.title)}</span><span class="s">${esc(o.outcome)} · ${esc(o.when)}</span></li>`).join('')}</ul></div>
+    <div class="psec"><span class="eyebrow">How offers behave</span><ul class="plist">
+      <li><div class="row"><span class="t">Offers</span><button class="switch" role="switch" aria-checked="${S.offersOn}" aria-label="Proactive offers" data-act="toggleOffers"></button></div><span class="s">One switch turns them all off.</span></li>
+      <li><div class="row"><span class="t">Quiet hours</span><span class="s">7 pm – 8 am</span></div></li>
+      <li><div class="row"><span class="t">Never interrupt a proposal</span><span class="s">Always</span></div><span class="s">Offers wait while Calvin is waiting for your yes.</span></li>
+      <li><div class="row"><span class="t">Act without asking</span><span class="s">Never</span></div><span class="s">An offer only acts after you accept it.</span></li></ul></div>`;
+  }
+  if(p==='memory'){
+    const fact=f=>`<li class="${f.proposed?'prop':''} ${f.removed?'gone':''}"><div class="row"><span class="t">${esc(f.text)}</span>${f.isNew?'<span class="newtag">new</span>':''}</div>
+      <span class="s">${f.proposed?'Proposed · waiting for your yes':f.removed?'Removed · Calvin won’t use this':`Learned ${esc(f.when)} · from ${esc(f.src)}`}</span>
+      ${f.prev&&S.openHist[f.id]?`<div class="prev">${f.prev.map(([t,s])=>`Before: <s>${esc(t)}</s><br>${esc(s)}`).join('')}</div>`:''}
+      ${f.proposed?'':`<div class="acts">${f.removed?`<button data-act="memUndo" data-v="${f.id}">Undo</button>`:`${f.prev?`<button data-act="memHist" data-v="${f.id}">${S.openHist[f.id]?'Hide history':'What we believed before'}</button>`:''}<button>Edit</button><button data-act="memRemove" data-v="${f.id}">Remove</button>`}</div>`}</li>`;
+    const vis=S.mem.filter(f=>!f.pending||f.proposed);
+    const lr=S.rituals.filter(r=>r.by==='Calvin');
+    b=`<div class="psec"><p class="s muted" style="font-size:12.5px">What Calvin uses to answer you. Nothing is added without your yes, and anything can be removed.</p></div>
+    <div class="psec"><span class="eyebrow">About you</span><ul class="plist">${vis.filter(f=>f.about==='you').map(fact).join('')}</ul></div>
+    <div class="psec"><span class="eyebrow">About Ledgerly</span><ul class="plist">${vis.filter(f=>f.about==='project').map(fact).join('')}</ul></div>
+    <div class="psec"><span class="eyebrow">Rituals Calvin wrote</span>${lr.length?`<ul class="plist">${lr.map(r=>`<li class="${r.proposed?'prop':''}"><div class="row"><span class="t">${esc(r.name)}</span>${r.isNew?'<span class="newtag">new</span>':''}</div><span class="s">${r.proposed?'Proposed today · waiting for your yes':esc(r.d)}</span>${r.proposed?'':`<div class="acts"><button data-act="sugg" data-v="Run ship check">Run</button><button>Review steps</button><button data-act="ritRemove" data-v="${r.id}">Remove</button></div>`}</li>`).join('')}</ul>`:'<p class="empty">None yet. Calvin may suggest one after a session goes well.</p>'}</div>`;
+  }
+  if(p==='history'){
+    b=`<div class="psec"><div class="search"><label class="sr-only" for="hq">Search sessions and decisions</label><input id="hq" placeholder="Search sessions and decisions" value="${esc(S.hq)}"></div>
+    <div class="chips">${['auth','csv export','billing'].map(q=>`<button class="chip" data-act="hq" data-v="${q}">${q}</button>`).join('')}</div></div><div class="psec" id="hres">${histResults()}</div>`;
+  }
+  $('#side').innerHTML=`<div class="tabs" role="tablist">${tab('context','Context')}${tab('offers','Offers',nOff?` <span class="count">${nOff}</span>`:'')}${tab('memory','Memory')}${tab('history','History')}<button class="x" data-act="closeDrawer" aria-label="Close panel">${ICON.x}</button></div><div class="pbody">${b}</div>`;
+  $('#side').classList.toggle('open',S.drawer);$('#scrim').classList.toggle('on',S.drawer);
+}
+function histResults(){
+  const words=S.hq.toLowerCase().split(/\s+/).filter(w=>w&&!STOP.has(w));
+  const rs=HIST.filter(h=>(!h.from||S.n>=h.from)&&words.every(w=>(h.title+' '+h.text+' '+h.tags+' '+h.where).toLowerCase().includes(w)));
+  if(!rs.length)return '<p class="empty">Nothing found. Try fewer words.</p>';
+  return `<span class="eyebrow">${S.hq?`${rs.length} result${rs.length>1?'s':''}`:'Recent'}</span>`+rs.map(h=>`<button class="hres" data-act="sugg" data-v="Open “${esc(h.title)}”"><span class="eyebrow">${esc(h.kind)} · ${esc(h.when)}</span><span class="t">${esc(h.title)}</span><span class="s">${esc(h.text)} · ${esc(h.where)}</span></button>`).join('');
+}
+function renderAll(){renderTop();renderDesk();renderStage();renderThread();renderPanel();renderVState();
+  $('#tSpeak').setAttribute('aria-pressed',S.speakOn);$('#tCards').setAttribute('aria-pressed',S.cardsOn);
+  document.querySelectorAll('.proto [data-act=beat]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v==String(S.beat)));}
+
+/* ---------- beats ---------- */
+function preload(n){
+  if(n>=3){addRecord('Spec','Invoice CSV export v1');addRecord('Code plan','Invoice CSV export');
+    S.sessions.unshift({id:'csv',title:'Invoice CSV export',status:n===3?'running':'finished',done:n===3?3:4,total:4});
+    S.loop={title:'Invoice CSV export',stage:3};S.ritual='build';S.focus='Invoice CSV export';}
+  if(n>=5){addRecord('Design note','Stream CSV rows from the server');S.loop=null;S.focus=null;S.sessions[0].status='finished';S.sessions[1].done=4;}
+  if(n>=6){S.queue.out={bl:{k:'approve',recorded:true},au:{k:'defer'},pd:{k:'approve',recorded:true},on:{k:'skip'}};S.queue.finished=true;
+    addRecord('Approval','Billing Ledger v2');addRecord('Approval','Fix invoice PDF totals');}
+}
+function planContext(){
+  user('I want people to export their invoices as CSV.','typed');
+  cv({m:'kimi',cost:0.004,say:'Here’s a first draft. The spec says what export does and doesn’t do, and the plan breaks it into four tasks for Claude Code.',card:draftCard(4),looked:'the Invoices page and 2 related specs',raw:['get_asset(invoices-page) · 28 ms']});
+}
+function goBeat(b){
+  if(S)S.timers.forEach(clearTimeout);
+  const keep=S?{speakOn:S.speakOn,cardsOn:S.cardsOn,modelPref:S.modelPref}:{};
+  S={...base(),...keep};S.beat=b;S.n={first:0,busy:2,errors:2}[b]??+b;
+  if(b==='first'){S.firstRun=true;S.conn.codeplans='missing';S.sessions=[];S.queue.items=[];S.cost=0;S.pastOffers=[];push({t:'setup'});renderAll();return;}
+  preload(S.n);
+  renderAll();
+  cv(DIGEST());
+  if(b==1){S.thread=[];renderAll();calvin(DIGEST());}
+  if(b==2)later(()=>submit('I want people to export their invoices as CSV.','typed'),600);
+  if(b==3){planContext();
+    doneGate({title:'Save the plan and hand it off',target:'CodePlans and Claude Code',results:[['Spec','Invoice CSV export · v1'],['Code plan','Invoice CSV export · 4 tasks'],['Coding session','Claude Code · started']]});
+    cv({m:'qwen',say:'Done. Claude Code has started. I’ll let you know when it finishes, so carry on with anything else.'});
+    user('How’s the PDF fix going?','click');
+    cv({m:'qwen',say:'Claude Code is on task 4 of 5 for the PDF fix: currency formatting. No problems so far.'});
+    renderAll();
+    later(()=>{const s=S.sessions.find(x=>x.id==='csv');s.done=4;s.status='finished';renderAll();arriveOffer(csvOffer());},1800);}
+  if(b==4){planContext();
+    doneGate({title:'Save the plan and hand it off',target:'CodePlans and Claude Code',results:[['Spec','Invoice CSV export · v1'],['Code plan','Invoice CSV export · 4 tasks'],['Coding session','Claude Code · started']]});
+    S.sessions[0].done=4;S.sessions[0].status='finished';
+    S.pastOffers.unshift({title:'Claude Code finished “Invoice CSV export”',outcome:'Accepted',when:clock()});
+    sys('You accepted an offer · Claude Code finished “Invoice CSV export”');
+    later(()=>submit('Walk me through it','click'),500);}
+  if(b==5){sys('Earlier today · CSV export shipped with a design note');S.voiceMode=true;renderAll();later(()=>submit('Let’s get through my reviews.','voice'),600);}
+  if(b==6){sys('Earlier today · CSV export shipped · review pass done');renderAll();later(()=>submit('What did you learn today?','typed'),600);}
+  if(b==='busy'){planContext();
+    later(()=>{handoffGate(4);const s=S.sessions.find(x=>x.id==='pdf');s.done=5;s.status='finished';later(()=>arriveOffer(pdfOffer()),700);},300);}
+  if(b==='errors'){S.conn.codeplans='down';
+    user('Approve the auth sessions spec.','typed');
+    push({t:'error',at:'2:14 pm',title:'Couldn’t record your approval',body:'Auth sessions changed while we were talking (v5 to v6), so approving v5 would be out of date. Nothing was written.',actions:[['Show what changed in v6','What changed in v6?'],['Approve v6 instead','Approve v6']]});
+    user('What changed in v6?','click');
+    cv({m:'kimi',cost:0.002,say:'In v6, refresh tokens now expire',cutModel:true});
+    renderAll();}
+}
+
+/* ---------- events ---------- */
+const ACT={
+  beat:v=>goBeat(v),
+  sugg:v=>submit(v,'click'),
+  change:()=>{const i=$('#inp');i.placeholder=S.gate&&S.gate.kind==='note'?'What should the note say? For example: mention the locale date format':'What should change? For example: add a date filter';i.focus();},
+  undo:v=>undoDefer(v),
+  tab:v=>{S.panel=v;renderPanel();},
+  panel:v=>{S.panel=v;S.drawer=true;renderPanel();if(v==='history')later(()=>$('#hq')&&$('#hq').focus(),30);},
+  closeDrawer:()=>{S.drawer=false;renderPanel();},
+  model:()=>{S.modelOpen=!S.modelOpen;renderTop();},
+  pickModel:v=>{S.modelPref=v;S.modelOpen=false;renderTop();sys(`Model set to ${v==='auto'?'Auto':MODELS[v].name} for the rest of this session`);},
+  memRemove:v=>{S.mem.find(f=>f.id===v).removed=true;renderPanel();},
+  memUndo:v=>{S.mem.find(f=>f.id===v).removed=false;renderPanel();},
+  memHist:v=>{S.openHist[v]=!S.openHist[v];renderPanel();},
+  ritRemove:v=>{S.rituals=S.rituals.filter(r=>r.id!==v);renderPanel();},
+  hq:v=>{S.hq=v;renderPanel();},
+  toggleOffers:()=>{S.offersOn=!S.offersOn;renderDesk();renderPanel();},
+  toggleSpeak:()=>{S.speakOn=!S.speakOn;if(!S.speakOn)bargeIn();renderAll();},
+  toggleCards:()=>{S.cardsOn=!S.cardsOn;renderThread();$('#tCards').setAttribute('aria-pressed',S.cardsOn);},
+  focusGate:()=>{const g=S.gate;if(!g)return;const el=g.inline?$('.igate'):document.getElementById('g-'+g.id);el&&el.scrollIntoView({block:'center',behavior:'smooth'});el&&el.querySelector('.btn.yes').focus();},
+  voice:v=>{S.setup.voice=v;renderThread();renderVState();},
+};
+document.addEventListener('click',e=>{
+  const a=e.target.closest('a[href="#"]');if(a)e.preventDefault();
+  const el=e.target.closest('[data-act]');
+  if(S.modelOpen&&!e.target.closest('.mwrap')){S.modelOpen=false;renderTop();}
+  if(!el)return;ACT[el.dataset.act]&&ACT[el.dataset.act](el.dataset.v);
+});
+document.addEventListener('input',e=>{if(e.target.id==='hq'){S.hq=e.target.value;$('#hres').innerHTML=histResults();}
+  if(e.target.id==='inp'&&S.speaking)bargeIn();});
+$('#form').addEventListener('submit',e=>{e.preventDefault();const i=$('#inp');const v=i.value;i.value='';i.placeholder='Message Calvin, or hold Space to talk';submit(v,'typed');});
+
+function micStart(){
+  if(S.micBusy)return;
+  if(S.speaking)bargeIn();
+  const text=sugg()[0]||'What’s waiting on me?';
+  S.micBusy=true;setVoice('listening');
+  const w=text.split(' ');let i=0;
+  const tick=()=>{i++;S.vdetail=w.slice(0,i).join(' ');renderVState();if(i<w.length){later(tick,140);return;}
+    later(()=>{S.micBusy=false;S.vdetail='';submit(text,'voice');},350);};
+  later(tick,400);
+}
+$('#mic').addEventListener('click',micStart);
+document.addEventListener('keydown',e=>{
+  const inField=e.target.matches('input,textarea');
+  if(e.key==='Escape'){
+    if(S.modelOpen){S.modelOpen=false;renderTop();return;}
+    if(S.speaking){bargeIn();e.preventDefault();return;}
+    if(S.drawer&&window.innerWidth<=1180){S.drawer=false;renderPanel();}
+    return;
+  }
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();ACT.panel('history');return;}
+  if(inField||e.metaKey||e.ctrlKey||e.altKey)return;
+  if(e.key===' '){e.preventDefault();if(!e.repeat)micStart();return;}
+  const k=e.key.toLowerCase();
+  if(e.key==='/'){e.preventDefault();$('#inp').focus();return;}
+  if(S.gate){if(k==='y')submit('Yes','key');if(k==='n')submit('Not yet','key');return;}
+  if(S.queue.active){const m={a:'Approve it',r:'Request changes',c:'Comment on it',d:'Do it tomorrow',s:'Skip it'};if(m[k])submit(m[k],'key');}
+});
+
+/* voice ring */
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function draw(t){
+  const c=$('#vc'),x=c.getContext('2d'),W=c.width,cx=W/2,r=W*0.31,n=40,v=S?S.voice:'idle';
+  x.clearRect(0,0,W,W);
+  const css=getComputedStyle(document.documentElement);
+  x.strokeStyle=css.getPropertyValue(v==='waiting'?'--ask':(v==='listening'||v==='speaking')?'--live':v==='thinking'?'--muted':'--line2').trim();
+  x.lineWidth=2.4;x.lineCap='round';
+  const tt=RM?0:t;
+  for(let i=0;i<n;i++){
+    const a=i/n*Math.PI*2-Math.PI/2;let amp=2;
+    if(v==='listening')amp=2+Math.abs(Math.sin(tt/150+i*1.7))*6*(0.55+0.45*Math.sin(tt/380+i*.6));
+    else if(v==='speaking')amp=2+(Math.sin(tt/110+i*.55)+1)*3.5;
+    else if(v==='thinking'){const h=(tt/40)%n,d=Math.min(Math.abs(i-h),n-Math.abs(i-h));amp=d<6?8-d:2;}
+    else if(v==='waiting')amp=4+Math.sin(tt/480)*1.2;
+    x.beginPath();x.moveTo(cx+Math.cos(a)*r,cx+Math.sin(a)*r);x.lineTo(cx+Math.cos(a)*(r+amp),cx+Math.sin(a)*(r+amp));x.stroke();
+  }
+  requestAnimationFrame(draw);
+}
+goBeat(1);
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
