@@ -39,7 +39,7 @@ import { normalizeAccountUrl, testAccountConnection } from './account.mjs'
 import { buildGreeting } from './greeting.mjs'
 import { loadRitualsFromDir } from '../rituals.mjs'
 import { createLearnedRitualStore, learnedRitualsDir } from '../learned-rituals.mjs'
-import { openDatabase, importLegacyConfig, recordDecision, startRitualRun, updateRitualRun, getRitualRun, upsertProject, listProjects, setActiveProject, getActiveProject, createMemoryStore, createSessionSearch, MEMORY_CAPS, MEMORY_SCOPES, createForemanStore, createMemoryForemanStore } from '../db/index.mjs'
+import { openDatabase, importLegacyConfig, recordDecision, startRitualRun, updateRitualRun, getRitualRun, upsertProject, listProjects, setActiveProject, getActiveProject, createMemoryStore, createSessionSearch, decisionSearchText, MEMORY_CAPS, MEMORY_SCOPES, createForemanStore, createMemoryForemanStore } from '../db/index.mjs'
 import { ConnectorRegistry, createCodePlansRegistryConnector, createClaudeCodeHarnessConnector, createGitHubCodeHostConnector, createClaudeRunner, createTranscriptAdapter } from '../connectors/index.mjs'
 
 const MIME = {
@@ -166,7 +166,7 @@ export function createAppServer({
         decision: (entry) => {
           const row = recordDecision(database.db, entry)
           try {
-            sessionSearch?.index({ kind: 'decision', text: `${entry.kind || 'decision'}: ${entry.summary || ''}${entry.targetRef ? ` (${entry.targetRef})` : ''}`, ref: entry.targetRef || null })
+            sessionSearch?.index({ kind: 'decision', text: decisionSearchText(entry), ref: entry.targetRef || null })
           } catch {
             /* indexing is best effort */
           }

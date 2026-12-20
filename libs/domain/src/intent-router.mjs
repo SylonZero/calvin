@@ -159,18 +159,24 @@ export function parseIntent(text, ctx = {}) {
     return { intent: 'forget_fact', args: { text: forget[1].trim() } }
   }
 
-  // --- Searching past sessions (local FTS index of turns, rituals, decisions) ---
-  const pastSearch = raw.match(/^(?:search|look through|check|search through)\s+(?:my\s+)?(?:past|previous|old)\s+(?:sessions?|conversations?|turns?|chats?)\s+(?:for\s+)?(.+)$/i)
+  // --- Searching past sessions: everything Calvin did with the builder — plans,
+  // hand-offs, explanations, reviews, decisions and ritual runs ---
+  const pastSearch = raw.match(/^(?:search|look through|check|search through)\s+(?:my\s+)?(?:past|previous|old)\s+(?:sessions?|conversations?|turns?|chats?|work|history)\s+(?:for\s+)?(.+)$/i)
   if (pastSearch && pastSearch[1].trim()) {
     return { intent: 'search_past_sessions', args: { query: pastSearch[1].trim() } }
   }
-  const pastDecided = raw.match(/^what did (?:we|i|you) (?:decide|say|discuss|talk about|agree)\s+(?:about\s+|on\s+)?(.+)$/i)
+  const pastDecided = raw.match(/^what did (?:we|i|you) (?:decide|say|discuss|talk about|agree|plan)(?:\s+(?:about|on|for))?\s+(.+)$/i)
   if (pastDecided && pastDecided[1].trim()) {
     const query = pastDecided[1]
       .replace(/[?.!]+$/, '')
       .replace(/\s+(?:last week|yesterday|earlier|before|recently|today)$/i, '')
       .trim()
     if (query) return { intent: 'search_past_sessions', args: { query } }
+  }
+  const pastHandoff = raw.match(/^(?:what|which)\s+(?:did we|have we|did i|have i|did you|have you)\s+(?:hand(?:ed)?\s*(?:off|over)|(?:ask|tell)\s+(?:the\s+)?(?:coding agent|harness|claude code)\s+to\s+do)(?:\s+(?:to the (?:coding agent|harness)|to claude code))?(?:\s+(?:about|for|on))?\s*(.*)$/i)
+  if (pastHandoff) {
+    const query = (pastHandoff[1] || '').replace(/[?.!]+$/, '').trim() || 'hand off'
+    return { intent: 'search_past_sessions', args: { query } }
   }
 
   // Bare yes/no with nothing pending: a short clarification, never the previous intent.

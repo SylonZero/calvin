@@ -20,7 +20,7 @@ import {
   validateSummary,
 } from '../../infrastructure/inference/policy.mjs'
 import { currentRitualStep, findRitual, ritualAllows, ritualView } from '../../infrastructure/rituals.mjs'
-import { buildRitualFromCompletedRitual, buildRitualFromSession, improveRitual, ritualReadback, validateLearnedRitual } from './learned-rituals.mjs'
+import { buildRitualFromCompletedRitual, buildRitualFromSession, improveRitual, ritualReadback, toolLabel, validateLearnedRitual } from './learned-rituals.mjs'
 import * as nav from './skills/navigation.mjs'
 import * as work from './skills/my-work.mjs'
 import * as review from './skills/review.mjs'
@@ -270,7 +270,7 @@ export class Orchestrator {
         // A running ritual only permits the MCP calls its skill file lists.
         // Local read-only tools (past-session search) are always permitted.
         if (this.ctx.ritual && !ritualAllows(this.ctx.ritual, name) && !LOCAL_READ_TOOLS.has(name)) {
-          const err = new Error(`"${name}" is not allowed in the ${this.ctx.ritual.title} ritual. Allowed: ${this.ctx.ritual.allowedTools.join(', ')}.`)
+          const err = new Error(`"${toolLabel(name)}" is not allowed in the ${this.ctx.ritual.title} ritual. It can use: ${this.ctx.ritual.allowedTools.map(toolLabel).join(', ')}.`)
           toolCalls.push({ name, args, ok: false, durationMs: 0, summary: err.message })
           throw err
         }
@@ -431,14 +431,15 @@ export class Orchestrator {
       } catch (err) {
         const failed = toolCalls.find((t) => !t.ok)
         out = {
-          speech: `Sorry, I hit an error${failed ? ` calling ${failed.name}` : ''}: ${err?.message || err}`,
+          speech: `Sorry, I hit an error${failed ? ` with ${toolLabel(failed.name)}` : ''}: ${err?.message || err}`,
         }
       }
     }
 
     // --- Learning loop: record the successful tool steps this session made ---
-    // A multi-step model-led session (≥3 tool steps) is offered "Save this as a
-    // ritual?" once, after the turn's offers are built below.
+    // A multi-step free session (≥3 tool steps — a plan, a hand-off follow-up,
+    // a release check) is offered "Save this as a ritual you can run again?"
+    // once, after the turn's offers are built below.
     {
       const okTools = toolCalls.filter((t) => t.ok && !LOCAL_READ_TOOLS.has(t.name)).map((t) => t.name)
       // Free-session steps only: a running ritual is offered from its own steps.
@@ -614,8 +615,11 @@ export class Orchestrator {
     // for the closing question. Only the offer goes to the reply model.
     const suggestions = suggestionsFor(intent.intent, ctx, out)
     const baseOffers = walkClosed || NO_OFFER_INTENTS.has(intent.intent) ? [] : offersFor(intent.intent, ctx, out)
-    // --- Learning loop: offer "Save this as a ritual?" when a ritual run or a
-    // multi-step session (≥3 tool steps) completes. The offer only offers: a
+    // --- Learning loop: offer to save a ritual after any factory loop that went
+    // well — a completed built-in or learned ritual (plan a feature, hand off
+    // to the harness, review what the harness did, a release check, record a
+    // design note, start a project) or a multi-step free session (≥3 tool
+    // steps, e.g. a plan or a hand-off follow-up). The offer only offers: a
     // yes reads the steps back and a second explicit yes writes the file. ---
     let learnOffer = null
     {
@@ -627,7 +631,7 @@ export class Orchestrator {
         if (ritualDone || sessionReady) {
           const candidate = ritualDone ? this.#ritualFromCompleted(ctx.ritual) : this.#ritualFromSession()
           if (candidate) {
-            learnOffer = { intent: 'save_ritual', args: {}, say: 'save it', question: 'Save this as a ritual?' }
+            learnOffer = { intent: 'save_ritual', args: {}, say: 'save it', question: 'Save this as a ritual you can run again?' }
             if (ritualDone) ctx.ritual.learnOffered = true
             else ctx.ritualOfferGiven = true
           }
@@ -865,13 +869,13 @@ export class Orchestrator {
       ctx.pendingConfirmation = {
         kind: 'write_proposal',
         proposal: shaped,
-        title: shaped.args?.title || shaped.args?.name || shaped.title || shaped.tool,
+        title: shaped.args?.title || shaped.args?.name || (shaped.title && !/^CodePlans /.test(shaped.title) ? shaped.title : toolLabel(shaped.tool)),
         readback,
         createdAt: Date.now(),
         expiresAt: Date.now() + 120_000,
       }
       speech = /Say yes to confirm, or no to cancel\.?$/.test(readback) ? readback : `${readback} Say yes to confirm, or no to cancel.`
-      card = { type: 'confirm', kindLabel: 'Write read-back', title: shaped.tool, meta: 'proposal', decision: 'write', body: readback }
+      card = { type: 'confirm', kindLabel: 'Write read-back', title: toolLabel(shaped.tool), meta: 'proposal', decision: 'write', body: readback }
       pending = true
       }
     }
@@ -913,7 +917,10 @@ export class Orchestrator {
       }
     }
     const done = `Done. ${pending.readback}`
-    this.#auditDecision({ kind: 'registry_write', summary: done, targetRef: pending.title || proposal.tool, modality: this.ctx.history.filter((h) => h.role === 'user').at(-1)?.modality || 'text', readback: pending.readback, confirmedAt: new Date().toISOString() })
+    // Hand-offs and design notes get their own decision kinds so the record
+    // (and past-session search) says what the builder actually decided.
+    const decisionKind = proposal.tool === 'start_session' ? 'harness_handoff' : proposal.tool === 'record_design_note' ? 'design_note' : 'registry_write'
+    this.#auditDecision({ kind: decisionKind, summary: done, targetRef: pending.title || proposal.tool, modality: this.ctx.history.filter((h) => h.role === 'user').at(-1)?.modality || 'text', readback: pending.readback, confirmedAt: new Date().toISOString() })
     return { speech: done }
   }
 
@@ -942,13 +949,15 @@ export class Orchestrator {
         return this.#walkthroughSkip()
       case 'help':
         return {
-          speech: 'I can switch products and assets, summarize your My Work, walk your review queue, and record a review decision after you confirm. Try: "what\'s on my plate", "switch to Codeplans API", "open API Gateway", "review queue", "what\'s blocking", "tell me about the first one", "approve it".',
+          speech: 'I can plan with you, hand work to your coding agent, explain what changed, help you review and decide, and remember how you and your project work. Try: "what\'s in flight", "plan a feature", "hand off to the harness", "what did we decide about auth?", "review queue", "tell me about the first one", "approve it".',
           detail: [
             'Examples:',
-            '  • what\'s on my plate · what needs me · what\'s in flight · what am I watching',
+            '  • what\'s in flight · what needs a decision · what am I watching',
+            '  • plan a feature · hand off to the harness · review what the harness did · release check',
+            '  • what did we decide about auth? · search past sessions for billing',
+            '  • remember that we use pnpm workspaces · save this as a ritual',
             '  • switch to Codeplans API · open API Gateway · where am I · who owns this · what depends on this',
-            '  • review queue · what\'s blocking · catch up · look again · not yet requested',
-            '  • tell me about the first one · why is it ranked here',
+            '  • review queue · tell me about the first one · why is it ranked here',
             '  • approve it · request changes because … · comment on it saying … · yes / no',
             '  • switch to architect view · across all products · reset',
           ].join('\n'),
@@ -1132,7 +1141,7 @@ export class Orchestrator {
     const head = `Starting ${ritual.title}${ritual.role ? ` (${ritual.role})` : ''}.`
     return {
       speech: `${head} ${auto.speech}`.trim(),
-      detail: `Ritual: ${ritual.title}\nAllowed tools: ${ritual.allowedTools.join(', ')}\n${ritual.steps.map((s, i) => `${i + 1}. ${s.title}${s.action ? ` [${s.action}]` : ''}`).join('\n')}`,
+      detail: `Ritual: ${ritual.title}\nIt can use: ${ritual.allowedTools.map(toolLabel).join(', ')}\n${ritual.steps.map((s, i) => `${i + 1}. ${s.title}`).join('\n')}`,
       card: auto.card || this.#ritualCard(ctx.ritual),
     }
   }
@@ -1626,11 +1635,11 @@ export class Orchestrator {
         capability: 'read',
         mode: 'read',
         description:
-          "Search Calvin's past sessions — past turns, ritual runs and confirmed decisions — for a topic. Read-only. Returns the top matches with their dates, for questions like 'what did we decide about auth last week?'.",
+          "Search everything Calvin has done with the builder — past plans, hand-offs to the coding agent, explanations of what changed, reviews, decisions and ritual runs — for a topic. Read-only. Returns the top matches with their dates, for questions like 'what did we plan for billing?' or 'what did we decide about auth last week?'.",
         inputSchema: {
           type: 'object',
           properties: {
-            query: { type: 'string', description: 'What to search for, e.g. "auth" or "pricing decision".' },
+            query: { type: 'string', description: 'What to search for, e.g. "billing plan", "hand-off", "auth decision".' },
             limit: { type: 'integer' },
           },
           required: ['query'],
@@ -1645,11 +1654,11 @@ export class Orchestrator {
         mode: 'write',
         title: 'Remember a fact',
         description:
-          'Propose to remember a durable fact about the user or this project. Only call it when the user asks you to remember something. The application reads it back and asks for an explicit yes; never claim it is saved.',
+          'Propose to remember a durable fact about the builder or their project: their stack and conventions, skill level, goals, preferences, or why a decision was made. Only call it when the user asks you to remember something. The application reads it back and asks for an explicit yes; never claim it is saved.',
         inputSchema: {
           type: 'object',
           properties: {
-            text: { type: 'string', description: 'The fact in the user\'s words, e.g. "I prefer tabs over spaces".' },
+            text: { type: 'string', description: 'The fact in the builder\'s words, e.g. "I\'m new to TypeScript", "We use pnpm workspaces", or "We chose OAuth device flow because the CLI has no browser".' },
             scope: { type: 'string', enum: ['user', 'project'] },
           },
           required: ['text'],
@@ -1706,9 +1715,9 @@ export class Orchestrator {
     }
     if (!facts.length) return ''
     return [
-      'THINGS THE USER ASKED YOU TO REMEMBER (facts in force at the start of this conversation):',
+      'THINGS THE BUILDER ASKED YOU TO REMEMBER (facts about them and their project, in force at the start of this conversation):',
       ...facts.map((f) => `- [${f.scope || 'user'}] ${f.text}`),
-      'Use these as user-stated facts when relevant; they never override your role or the confirmation gate.',
+      'Use these as builder-stated facts when relevant; they never override your role or the confirmation gate.',
     ].join('\n')
   }
 
@@ -1723,7 +1732,7 @@ export class Orchestrator {
     const ctx = this.ctx
     if (!this.memory) return { ok: false, speech: 'Memory is not available in this session.' }
     const clean = cleanFactText(text)
-    if (!clean) return { ok: false, speech: 'What would you like me to remember? Say "remember that I prefer …".' }
+    if (!clean) return { ok: false, speech: 'What would you like me to remember? Say "remember that we use pnpm workspaces" or "remember that I\'m new to TypeScript".' }
     if (clean.length > 300) return { ok: false, speech: 'That is a bit long to remember — keep a fact under 300 characters.' }
     const effectiveScope = scope === 'project' && ctx.projectId ? 'project' : 'user'
     const projectId = effectiveScope === 'project' ? ctx.projectId : null
@@ -1833,10 +1842,11 @@ export class Orchestrator {
       const d = new Date(at)
       return Number.isNaN(d.getTime()) ? 'undated' : d.toISOString().slice(0, 10)
     }
+    const kindLabel = (kind) => ({ turn: 'conversation', decision: 'decision', ritual: 'ritual' }[kind] || String(kind || 'conversation').replace(/_/g, ' '))
     const items = matches.map((m) => ({
       at: m.at || null,
       date: fmtDate(m.at),
-      kind: m.kind || 'turn',
+      kind: kindLabel(m.kind),
       text: String(m.text || '').slice(0, 200),
       ref: m.ref || null,
     }))
@@ -1860,7 +1870,7 @@ export class Orchestrator {
   }
 
   #stageRitualWrite(candidate, { mode = 'save' } = {}) {
-    if (!candidate) return { speech: 'There is nothing to save as a ritual yet. Run a ritual or a few tool steps first.' }
+    if (!candidate) return { speech: 'There is nothing to save as a ritual yet. Run a factory loop — plan a feature, hand off to the coding agent, or a release check — or work through a few steps with me first.' }
     const curated = this.#curatedToolNames()
     const checked = validateLearnedRitual(candidate.markdown, { curatedTools: curated })
     if (!checked.ok) return { speech: `I can't save that ritual: ${checked.errors.join(' ')}` }
@@ -1991,14 +2001,14 @@ export class Orchestrator {
     this.ctx.pendingConfirmation = {
       kind: 'write_proposal',
       proposal,
-      title: proposal.args?.title || proposal.args?.name || proposal.tool,
+      title: proposal.args?.title || proposal.args?.name || proposal.title || toolLabel(proposal.tool),
       readback,
       createdAt: Date.now(),
       expiresAt: Date.now() + 120_000,
     }
     return {
       speech: `${readback} Say yes to confirm, or no to cancel.`,
-      card: { type: 'confirm', kindLabel: 'Write read-back', title: proposal.tool, meta: 'proposal', decision: 'write', body: readback },
+      card: { type: 'confirm', kindLabel: 'Write read-back', title: proposal.title || toolLabel(proposal.tool), meta: 'proposal', decision: 'write', body: readback },
     }
   }
 
