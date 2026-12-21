@@ -1113,7 +1113,9 @@ function renderVoiceState() {
 function renderPanel() {
   const el = $('side')
   if (!el) return
-  const p = S.panel
+  // History is an incomplete feature: while the flag is off it has no tab, so a
+  // remembered history panel falls back to Context.
+  const p = S.panel === 'history' && !showIncomplete() ? 'context' : S.panel
   const nOff = (S.foreman ? 1 : 0) + (S.state?.pendingConfirmation ? 1 : 0)
   const tab = (k, l, extra = '') => `<button role="tab" aria-selected="${p === k}" data-act="tab" data-v="${k}">${l}${extra}</button>`
   let b = ''
@@ -1129,10 +1131,6 @@ function renderPanel() {
     }
     const lenses = lensChips(st.lenses)
     if (showIncomplete()) b += `<div class="psec"><span class="eyebrow">Look at this as</span><div class="chips">${lenses.map((l) => `<button class="chip" data-act="lens" data-v="${esc(l.value)}">${esc(l.label)}</button>`).join('')}</div></div>`
-    const rituals = S.cfg?.rituals || []
-    if (rituals.length) {
-      b += `<div class="psec"><span class="eyebrow">Start a ritual</span><ul class="plist">${rituals.map((r) => `<li><div class="row"><span class="t">${esc(r.title)}${r.learned ? ' <span class="newtag">by Calvin</span>' : ''}</span><button class="btn" data-act="sugg" data-v="Start the ${esc(r.title)} ritual">Run</button></div><span class="s">${esc(r.description || '')}${r.steps ? ` · ${r.steps} step${r.steps === 1 ? '' : 's'}` : ''}</span></li>`).join('')}</ul></div>`
-    }
     const projects = S.desk?.projects?.list || []
     if (projects.length) {
       b += `<div class="psec"><span class="eyebrow">Switch project</span><ul class="plist">${projects.map((pr) => `<li><div class="row"><span class="t">${esc(pr.name)}</span>${pr.active ? '<span class="s">current</span>' : `<button class="btn ghost" data-act="sugg" data-v="Switch to ${esc(pr.name)}">Switch</button>`}</div></li>`).join('')}</ul></div>`
@@ -1142,6 +1140,13 @@ function renderPanel() {
       <li><div class="row"><span class="dot ${c.agent ? '' : 'missing'}"></span><span class="t">Claude Code</span><span class="s">${c.agent ? 'Ready' : 'Not found on PATH'}</span></div></li>
       <li><div class="row"><span class="dot ${c.voice ? '' : 'missing'}"></span><span class="t">Voice</span><span class="s">${c.voice ? 'Local speech ready' : 'Speech service not running'}</span></div></li>
     </ul></div>`
+  } else if (p === 'skills') {
+    // Skills: the things Calvin can do for you. These are the actions that
+    // used to sit under "Start a ritual" in Context; most of them are skills.
+    // Rituals and skills are still two different things — a proper Rituals
+    // heading comes in a later step.
+    const skills = S.cfg?.rituals || []
+    b += `<div class="psec"><span class="eyebrow">Skills</span>${skills.length ? `<ul class="plist">${skills.map((r) => `<li><div class="row"><span class="t">${esc(r.title)}${r.learned ? ' <span class="newtag">by Calvin</span>' : ''}</span><button class="btn" data-act="sugg" data-v="Start the ${esc(r.title)} ritual">Run</button></div><span class="s">${esc(r.description || '')}${r.steps ? ` · ${r.steps} step${r.steps === 1 ? '' : 's'}` : ''}</span></li>`).join('')}</ul>` : '<p class="empty">No skills yet.</p>'}</div>`
   } else if (p === 'offers') {
     const open = S.foreman?.offer
     const pend = S.state?.pendingConfirmation
@@ -1186,7 +1191,7 @@ function renderPanel() {
       ${chips.length ? `<div class="chips">${chips.map((q) => `<button class="chip" data-act="hq" data-v="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}</div>
       <div class="psec" id="hres">${histResultsHTML()}</div>`
   }
-  el.innerHTML = `<div class="tabs" role="tablist">${tab('context', 'Context')}${tab('offers', 'Offers', nOff ? ` <span class="count">${nOff}</span>` : '')}${tab('memory', 'Memory')}${tab('history', 'History')}<button class="x" data-act="closeDrawer" aria-label="Close panel">${ICON.x}</button></div><div class="pbody">${b}</div>`
+  el.innerHTML = `<div class="tabs" role="tablist">${tab('context', 'Context')}${tab('skills', 'Skills')}${tab('offers', 'Offers', nOff ? ` <span class="count">${nOff}</span>` : '')}${tab('memory', 'Memory')}${showIncomplete() ? tab('history', 'History') : ''}<button class="x" data-act="closeDrawer" aria-label="Close panel">${ICON.x}</button></div><div class="pbody">${b}</div>`
   el.classList.toggle('open', S.drawer)
   $('scrim')?.classList.toggle('on', S.drawer)
 }
@@ -1252,6 +1257,7 @@ const ACT = {
     renderPanel()
   },
   panel: (v) => {
+    if (v === 'history' && !showIncomplete()) v = 'context'
     S.panel = v
     S.drawer = true
     renderPanel()
@@ -1545,7 +1551,7 @@ document.addEventListener('keydown', (e) => {
   }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
-    ACT.panel('history')
+    if (showIncomplete()) ACT.panel('history')
     return
   }
   if (inField || e.metaKey || e.ctrlKey || e.altKey) return

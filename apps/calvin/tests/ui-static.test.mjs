@@ -220,6 +220,15 @@ test('round 5 (flags): SHOW_INCOMPLETE_FEATURES hides To review, Start a pass an
   assert.match(js, /<button class="tbtn" data-act="panel" data-v="offers" aria-label="Alerts\$\{nOff \? `, \$\{nOff\} open` : ''\}" title="Alerts">\$\{ICON\.bell\}\$\{nOff \? `<span class="count">\$\{nOff\}<\/span>` : ''\}<\/button>/)
   assert.equal(/<span class="lbl">Offers<\/span>/.test(js), false, 'the bell carries no visible text label')
   assert.match(js, /\$\{showIncomplete\(\) \? '<button class="tbtn" data-act="panel" data-v="history" aria-label="Search the past">' \+ ICON\.search/)
+  // Side panel: a Skills tab carries the list that used to sit under "Start a
+  // ritual" in Context; the History tab (and its ⌘K shortcut) is behind the flag.
+  assert.match(js, /\$\{tab\('context', 'Context'\)\}\$\{tab\('skills', 'Skills'\)\}/)
+  assert.match(js, /\$\{showIncomplete\(\) \? tab\('history', 'History'\) : ''\}/)
+  assert.equal(/eyebrow">Start a ritual</.test(js), false, 'the Start a ritual section is gone from Context')
+  assert.match(js, /\} else if \(p === 'skills'\) \{/)
+  assert.match(js, /const skills = S\.cfg\?\.rituals \|\| \[\]/)
+  assert.match(js, /if \(showIncomplete\(\)\) ACT\.panel\('history'\)/)
+  assert.match(js, /if \(v === 'history' && !showIncomplete\(\)\) v = 'context'/)
   // .env.local is read by the sidecar entry and is gitignored.
   const entry = fs.readFileSync(path.join(HERE, '..', 'src', 'server.mjs'), 'utf8')
   assert.match(entry, /loadEnvLocal\(path\.join\(REPO_ROOT, '\.env\.local'\)\)/)
