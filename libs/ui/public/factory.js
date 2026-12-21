@@ -658,10 +658,10 @@ function renderTop() {
   const c = connections()
   const m = modelDisplay()
   const nOff = (S.foreman ? 1 : 0) + (S.state?.pendingConfirmation ? 1 : 0)
+  // Product is the only level: the product always comes from the registry item
+  // on screen (state.product follows the item). A local project name is never
+  // a parent in the breadcrumb.
   const product = S.state?.product?.name || null
-  const project = S.desk?.projects?.active?.name || product || null
-  // When the project and the product share a name, show it once ("Tally / Tally" → "Tally").
-  const showProduct = Boolean(product && project && String(product).toLowerCase() !== String(project).toLowerCase())
   const focus = S.state?.focus?.title || null
   const inf = S.cfg?.inference || null
   const turns = S.thread.filter((t) => t.t === 'calvin').length
@@ -677,9 +677,9 @@ function renderTop() {
   el.innerHTML = `
     <div class="brand"><span class="bdot ${S.voice === 'waiting' ? 'ask' : S.voice !== 'idle' ? 'live' : ''}" aria-hidden="true"></span>Calvin</div>
     <nav class="crumbs" aria-label="Where you are">
-      <button data-act="panel" data-v="context" aria-label="Switch project">${esc(project || 'No project open')}</button>
-      ${showProduct ? `<span class="prod">/</span><button class="prod" data-act="panel" data-v="context">${esc(product)}</button>` : ''}
-      ${focus ? `<span>/</span><b>${esc(focus)}</b>` : ''}
+      ${product ? `<button class="prod" data-act="panel" data-v="context" aria-label="Product: ${esc(product)}">${esc(product)}</button>` : ''}
+      ${product && focus ? '<span>/</span>' : ''}
+      ${focus ? `<b>${esc(focus)}</b>` : ''}
     </nav>
     <div class="spacer"></div>
     <button class="tbtn conn" data-act="panel" data-v="context" aria-label="Connections: Registry · CodePlans ${esc(c.codeplans)}, Claude Code ${c.agent ? 'ready' : 'not found'}, voice ${c.voice ? 'ready' : 'not running'}">
@@ -1119,18 +1119,13 @@ function renderPanel() {
   if (p === 'context') {
     const st = S.state || {}
     const ritual = st.ritual
-    const project = S.desk?.projects?.active?.name || st.product?.name || '—'
     const linked = c.codeplans === 'ok'
-    b += `<div class="psec"><span class="eyebrow">In focus</span><dl class="kvl"><dt>Project</dt><dd>${esc(project)}</dd><dt>Product</dt><dd>${esc(st.product?.name || '—')}</dd><dt>Item</dt><dd>${esc(st.focus?.title || '—')}</dd><dt>Lens</dt><dd>${esc(lensLabel(st.lens || st.defaultLens || '—'))}</dd><dt>Ritual</dt><dd>${esc(ritual ? `${ritual.title}${ritual.completed ? ' · complete' : ''}` : '—')}</dd></dl></div>`
+    b += `<div class="psec"><span class="eyebrow">In focus</span><dl class="kvl"><dt>Product</dt><dd>${esc(st.product?.name || '—')}</dd><dt>Item</dt><dd>${esc(st.focus?.title || '—')}</dd><dt>Lens</dt><dd>${esc(lensLabel(st.lens || st.defaultLens || '—'))}</dd><dt>Ritual</dt><dd>${esc(ritual ? `${ritual.title}${ritual.completed ? ' · complete' : ''}` : '—')}</dd></dl></div>`
     if (ritual && Array.isArray(ritual.steps) && ritual.steps.length) {
       b += `<div class="psec"><span class="eyebrow">${esc(ritual.title)} · step ${Math.min(ritual.stepIndex + 1, ritual.steps.length)} of ${ritual.steps.length}</span><ol class="rsteps">${ritual.steps.map((s, i) => `<li class="${s.status === 'done' ? 'done' : s.status === 'now' ? 'now' : ''}"><span class="n">${s.status === 'done' ? '✓' : i + 1}</span>${esc(s.title)}</li>`).join('')}</ol></div>`
     }
     const lenses = lensChips(st.lenses)
     if (showIncomplete()) b += `<div class="psec"><span class="eyebrow">Look at this as</span><div class="chips">${lenses.map((l) => `<button class="chip" data-act="lens" data-v="${esc(l.value)}">${esc(l.label)}</button>`).join('')}</div></div>`
-    const projects = S.desk?.projects?.list || []
-    if (projects.length) {
-      b += `<div class="psec"><span class="eyebrow">Switch project</span><ul class="plist">${projects.map((pr) => `<li><div class="row"><span class="t">${esc(pr.name)}</span>${pr.active ? '<span class="s">current</span>' : `<button class="btn ghost" data-act="sugg" data-v="Switch to ${esc(pr.name)}">Switch</button>`}</div></li>`).join('')}</ul></div>`
-    }
     b += `<div class="psec"><span class="eyebrow">Connections</span><ul class="plist">
       <li><div class="row"><span class="dot ${c.codeplans === 'down' ? 'down' : c.codeplans === 'missing' ? 'missing' : ''}"></span><span class="t">Registry · CodePlans</span><span class="s">${c.codeplans === 'down' ? 'Not answering' : c.codeplans === 'missing' ? 'Not connected' : 'Connected'}</span></div>${c.codeplans !== 'ok' ? '<div class="acts"><button data-act="settings">Open Settings</button><button data-act="refresh">Try again</button></div>' : ''}</li>
       <li><div class="row"><span class="dot ${c.agent ? '' : 'missing'}"></span><span class="t">Claude Code</span><span class="s">${c.agent ? 'Ready' : 'Not found on PATH'}</span></div></li>

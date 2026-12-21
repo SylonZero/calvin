@@ -262,6 +262,12 @@ export function createSittingQueue() {
       return { items: itemsInSection, total: sectionRows(args.section).length, nextCursor: null }
     },
 
+    list_products() {
+      return [
+        { id: 'prod-tally', name: 'Tally', slug: 'tally', description: 'B2B invoicing and billing SaaS' },
+        { id: 'prod-fieldkit', name: 'Fieldkit', slug: 'fieldkit', description: 'Offline-first field service app' },
+      ]
+    },
     get_my_work(args = {}) {
       const since = args.since ? Date.parse(args.since) : null
       const marked = needsYou.map((n) => {

@@ -206,9 +206,16 @@ test('round 3: one confirmation said once, finished cards, kind in the segment s
   // Segment titles carry the kind: "(spec)" / "(plan)".
   assert.match(js, /const kind = it\?\.subjectType === 'code_plan' \? 'plan' : it\?\.subjectType === 'spec' \? 'spec' : ''/)
   assert.match(js, /return `\$\{it\?\.title \|\| ''\}\$\{kind \? ` \(\$\{kind\}\)` : ''\}`/)
-  // Breadcrumb: the project/product name shows once when they share a name.
-  assert.match(js, /const showProduct = Boolean\(product && project && String\(product\)\.toLowerCase\(\) !== String\(project\)\.toLowerCase\(\)\)/)
-  assert.match(js, /\$\{showProduct \? `<span class="prod">\/<\/span>/)
+  // Breadcrumb: Product is the only level — "Calvin / <Product> / <Item>"; a
+  // local project name is never a parent crumb.
+  assert.match(js, /const product = S\.state\?\.product\?\.name \|\| null\n  const focus = S\.state\?\.focus\?\.title \|\| null/)
+  assert.equal(/showProduct/.test(js), false, 'no project-vs-product breadcrumb logic')
+  assert.equal(/S\.desk\?\.projects\?\.active\?\.name \|\| product/.test(js), false, 'the breadcrumb never falls back to the local project name')
+  assert.match(js, /<button class="prod" data-act="panel" data-v="context" aria-label="Product: \$\{esc\(product\)\}">\$\{esc\(product\)\}<\/button>/)
+  assert.match(js, /\$\{product && focus \? '<span>\/<\/span>' : ''\}/)
+  // In focus: no Project row; Context has no project switcher.
+  assert.equal(/<dt>Project<\/dt>/.test(js), false, 'no Project row in the In focus panel')
+  assert.equal(/Switch project/.test(js), false, 'no project switcher in the Context tab')
 })
 
 test('round 5 (flags): SHOW_INCOMPLETE_FEATURES hides To review, Start a pass and Look at this as', () => {
