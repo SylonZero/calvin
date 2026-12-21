@@ -242,7 +242,7 @@ test('round 5 (flags): SHOW_INCOMPLETE_FEATURES hides To review, Start a pass an
   assert.match(js, /\$\{showIncomplete\(\) \? tab\('history', 'History'\) : ''\}/)
   assert.equal(/eyebrow">Start a ritual</.test(js), false, 'the Start a ritual section is gone from Context')
   assert.match(js, /\} else if \(p === 'skills'\) \{/)
-  assert.match(js, /const skills = S\.cfg\?\.rituals \|\| \[\]/)
+  assert.match(js, /const skills = \(S\.cfg\?\.rituals \|\| \[\]\)/)
   assert.match(js, /if \(showIncomplete\(\)\) ACT\.panel\('history'\)/)
   assert.match(js, /if \(v === 'history' && !showIncomplete\(\)\) v = 'context'/)
   // Setup wizard (settings.js): step 1 is the user's name (for the greeting),
@@ -263,6 +263,18 @@ test('round 5 (flags): SHOW_INCOMPLETE_FEATURES hides To review, Start a pass an
   assert.match(js, /function homeHTML\(\) \{/)
   assert.match(js, /<h3 id="exitTitle">Exit \$\{esc\(r\?\.title \|\| 'the current action'\)\}\?<\/h3>/)
   assert.match(read('apps/calvin/public/index.html'), /<div id="exitConfirm" class="exit-confirm" hidden><\/div>/)
+  // Product home: Morning check-in, Review pass and Release check are cards
+  // (below the optional Paused row, before Waiting on you) and out of Skills;
+  // the remaining Skills are sorted alphabetically.
+  assert.match(js, /const HOME_RITUAL_IDS = \['morning-triage', 'queue-walkthrough', 'release-check'\]/)
+  assert.match(js, /const homeRituals = \(\) => HOME_RITUAL_IDS\.map\(\(id\) => \(S\.cfg\?\.rituals \|\| \[\]\)\.find\(\(r\) => r\.id === id\)\)\.filter\(Boolean\)/)
+  const home = js.slice(js.indexOf('function homeHTML()'), js.indexOf('function renderThread()'))
+  const iPaused = home.indexOf('home-paused')
+  const iRituals = home.indexOf('home-rituals')
+  const iWaiting = home.indexOf('Waiting on you${product')
+  assert.ok(iPaused > 0 && iRituals > iPaused && iWaiting > iRituals, 'home order: Paused → ritual cards → Waiting on you')
+  assert.match(home, /<button class="ritual-card" data-act="sugg" data-v="Start the \$\{esc\(r\.title\)\} ritual"><span class="rc-t">/)
+  assert.match(js, /\.filter\(\(r\) => !HOME_RITUAL_IDS\.includes\(r\.id\)\)\s*\.sort\(\(a, b\) => String\(a\.title \|\| ''\)\.localeCompare\(String\(b\.title \|\| ''\)\)\)/)
   // .env.local is read by the sidecar entry and is gitignored.
   const entry = fs.readFileSync(path.join(HERE, '..', 'src', 'server.mjs'), 'utf8')
   assert.match(entry, /loadEnvLocal\(path\.join\(REPO_ROOT, '\.env\.local'\)\)/)
