@@ -126,16 +126,25 @@ test('review item 8: the model chip uses friendly labels and says Model off · k
   assert.match(js, /function friendlyModel\(id\)/)
 })
 
-test('review item 9: first run keeps the in-conversation setup card (project step + connect inputs); no auto wizard modal', () => {
+test('review item 9: first run keeps the in-conversation setup card (spec registry first + connect inputs); no auto wizard modal', () => {
   const js = UI_FILES['libs/ui/public/factory.js']
   const settings = read('libs/ui/public/settings.js')
   assert.equal(/maybeAutoWizard\(\)/.test(js), false, 'the first run does not call maybeAutoWizard')
   assert.match(settings, /async maybeAutoWizard\(\) \{\n      return false/)
-  assert.match(js, /id="setupProjectName"/)
-  assert.match(js, /id="setupRepoPath"/)
   assert.match(js, /id="setupKey"/)
   assert.match(js, /data-act="setupConnect"/)
-  assert.match(js, /data-act="setupProject"/)
+  // Step 1 is the spec registry; the old "Name your project" step is gone.
+  assert.equal(/Name your project/.test(js), false, 'no New project step in the setup wizard')
+  assert.equal(/id="setupProjectName"/.test(js), false)
+  assert.equal(/id="setupRepoPath"/.test(js), false)
+  const card = js.slice(js.indexOf('function setupCardHTML()'), js.indexOf('// ---------- render: thread ----------'))
+  const reg = card.indexOf('Choose where your specs live')
+  const who = card.indexOf('Choose who answers')
+  const voice = card.indexOf('Voice (optional)')
+  assert.ok(reg > 0 && who > reg && voice > who, 'wizard order: spec registry → who answers → voice')
+  assert.match(card.slice(reg - 120, reg), /\$\{linked \? ICON\.check : '1'\}/, 'the spec registry is step 1')
+  assert.match(card.slice(who - 120, who), /\$\{inf\?\.enabled \? ICON\.check : '2'\}/)
+  assert.match(card.slice(voice - 120, voice), /\$\{c\.voice \? ICON\.check : '3'\}/)
 })
 
 test('round 2 fix 1: a paused review pass shows "Review pass paused · item N of M · Resume" in the header and left rail', () => {
