@@ -1187,7 +1187,9 @@ function renderPanel() {
 
 function histResultsHTML() {
   const h = S.history
-  if (!h.q.trim()) return '<p class="empty">Search past sessions, plans, hand-offs, explanations and decisions.</p>'
+  // With no query the panel shows the latest items (decisions included), so
+  // something recorded today is visible without typing.
+  if (!h.q.trim()) return '<span class="eyebrow">Latest</span>' + (h.matches.length ? h.matches.map((m) => `<button class="hres" data-act="histOpen" data-v="${esc(m.text.split(/\s+/).slice(0, 6).join(' '))}"><span class="eyebrow">${esc(m.kind)}${m.date ? ` · ${esc(m.date)}` : ''}</span><span class="t">${esc(m.text.slice(0, 140))}</span></button>`).join('') : '<p class="empty">Nothing recorded yet.</p>')
   if (h.loading) return '<p class="empty">Searching…</p>'
   if (!h.matches.length) return '<p class="empty">Nothing found. Try fewer words.</p>'
   return `<span class="eyebrow">${h.matches.length} result${h.matches.length === 1 ? '' : 's'}</span>` + h.matches.map((m) => `<button class="hres" data-act="histOpen" data-v="${esc(h.q)}"><span class="eyebrow">${esc(m.kind)}${m.date ? ` · ${esc(m.date)}` : ''}</span><span class="t">${esc(m.text.slice(0, 140))}</span></button>`).join('')
@@ -1196,7 +1198,15 @@ function histResultsHTML() {
 async function searchHistory(q) {
   S.history.q = q
   if (!q.trim()) {
-    S.history.matches = []
+    // Empty box → load the latest items instead of clearing the panel.
+    S.history.loading = true
+    try {
+      const res = await api(`/api/history?limit=10`)
+      S.history.matches = Array.isArray(res.matches) ? res.matches : []
+    } catch {
+      S.history.matches = []
+    }
+    S.history.loading = false
     renderPanel()
     return
   }
@@ -1220,8 +1230,6 @@ function renderAll() {
   renderThread()
   renderVoiceState()
   renderPanel()
-  $('tSpeak')?.setAttribute('aria-pressed', String(S.speakOn))
-  $('tCards')?.setAttribute('aria-pressed', String(S.cardsOn))
 }
 
 // ---------- actions ----------
@@ -1241,7 +1249,11 @@ const ACT = {
     S.panel = v
     S.drawer = true
     renderPanel()
-    if (v === 'history') setTimeout(() => $('hq')?.focus(), 30)
+    if (v === 'history') {
+      // Opening History loads the latest items unless a search is already showing.
+      if (!S.history.q.trim() && !S.history.matches.length) searchHistory('')
+      setTimeout(() => $('hq')?.focus(), 30)
+    }
   },
   closeDrawer: () => {
     S.drawer = false

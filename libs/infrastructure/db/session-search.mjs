@@ -63,6 +63,25 @@ export function searchSessionText(db, query, { limit = 5 } = {}) {
   }
 }
 
+/** The most recent indexed items, newest first (History opens on this). */
+export function recentSessionText(db, { limit = 10 } = {}) {
+  const n = Math.max(1, Math.min(50, Number(limit) || 10))
+  let rows = []
+  try {
+    rows = db.all(sql`SELECT text, kind, ref, at FROM session_search ORDER BY at DESC LIMIT ${n}`)
+  } catch {
+    rows = []
+  }
+  return {
+    matches: rows.map((r) => ({
+      at: r.at || null,
+      kind: r.kind || 'turn',
+      text: r.text || '',
+      ref: r.ref || null,
+    })),
+  }
+}
+
 /** Store wrapper the orchestrator's local tool calls. */
 export function createSessionSearch(db, { now = nowIso } = {}) {
   return {
@@ -71,6 +90,9 @@ export function createSessionSearch(db, { now = nowIso } = {}) {
     },
     search(query, opts = {}) {
       return searchSessionText(db, query, opts)
+    },
+    recent(opts = {}) {
+      return recentSessionText(db, opts)
     },
   }
 }

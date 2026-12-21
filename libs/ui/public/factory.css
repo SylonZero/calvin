@@ -255,12 +255,12 @@ button.ditem:hover{border-color:var(--line2);background:var(--hover)}
 .search select,.mem-add select{background:var(--bg);border:1px solid var(--line2);border-radius:8px;height:32px;padding:0 8px;color:var(--text);font:inherit;font-size:13px}
 
 /* suggestions + composer */
-.sugg{flex:none;display:flex;gap:6px;padding:8px 24px 0;overflow-x:auto;max-width:808px;width:100%;margin:0 auto}
+.sugg{flex:none;display:flex;gap:6px;padding:8px 24px 0;overflow-x:auto;width:100%}
 .sugg .eyebrow{align-self:center;margin-right:4px;white-space:nowrap}
 .chip{height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--line2);white-space:nowrap;font-size:13px;color:var(--text);display:flex;align-items:center;gap:6px;flex:none}
 .chip:hover{background:var(--hover)}
 .chip svg{color:var(--muted)}
-.composer{flex:none;display:flex;align-items:center;gap:10px;padding:10px 24px 14px;max-width:808px;width:100%;margin:0 auto}
+.composer{flex:none;display:flex;align-items:center;gap:10px;padding:10px 24px 14px;width:100%}
 .mic{width:46px;height:46px;border-radius:50%;border:1px solid var(--line2);display:flex;align-items:center;justify-content:center;flex:none;position:relative;background:var(--panel)}
 .mic:hover{background:var(--hover)}
 .mic canvas{width:46px;height:46px;position:absolute;inset:-1px}

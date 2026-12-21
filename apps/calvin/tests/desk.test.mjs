@@ -247,7 +247,9 @@ test('/api/history searches past sessions and decisions with dates', async (t) =
   assert.ok(res.data.matches.every((m) => typeof m.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(m.date)))
 
   const empty = await jsonReq(`${base}/api/history?q=`, 'GET')
-  assert.deepEqual(empty.data.matches, [])
+  assert.ok(empty.data.matches.length >= 3, 'an empty query returns the latest items, newest first')
+  assert.equal(empty.data.matches[0].text, 'Ritual completed: Queue walkthrough')
+  assert.ok(empty.data.matches.some((m) => m.kindId === 'decision'), 'the recorded decision is visible without a query')
 
   const ritual = await jsonReq(`${base}/api/history?q=walkthrough`, 'GET')
   assert.equal(ritual.data.matches[0].kind, 'Ritual')
