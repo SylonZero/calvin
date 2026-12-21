@@ -201,3 +201,23 @@ test('round 3: one confirmation said once, finished cards, kind in the segment s
   assert.match(js, /const showProduct = Boolean\(product && project && String\(product\)\.toLowerCase\(\) !== String\(project\)\.toLowerCase\(\)\)/)
   assert.match(js, /\$\{showProduct \? `<span class="prod">\/<\/span>/)
 })
+
+test('round 5 (flags): SHOW_INCOMPLETE_FEATURES hides To review, Start a pass and Look at this as', () => {
+  const js = fs.readFileSync(path.join(HERE, '..', '..', '..', 'libs', 'ui', 'public', 'factory.js'), 'utf8')
+  // The flag comes from /api/config and is off unless explicitly true.
+  assert.match(js, /function showIncomplete\(\) \{\s*return S\.cfg\?\.flags\?\.showIncompleteFeatures === true/)
+  // Left rail: the whole To review section (counts, paused row, Start a pass) is gated.
+  assert.match(js, /\$\{showIncomplete\(\) \? `<div class="dsec"><div class="dsec-h"><span class="eyebrow">To review<\/span>/)
+  assert.match(js, /\$\{showIncomplete\(\) \? '<div class="dsec"><div class="dsec-h"><span class="eyebrow">To review<\/span><\/div><p class="empty">Nothing yet\.<\/p><\/div>' : ''\}/)
+  // Right panel: Look at this as (the lens chips) is gated the same way.
+  assert.match(js, /if \(showIncomplete\(\)\) b \+= `<div class="psec"><span class="eyebrow">Look at this as<\/span>/)
+  // Server: flag parsed from the env and exposed on /api/config.
+  const server = fs.readFileSync(path.join(HERE, '..', '..', '..', 'libs', 'infrastructure', 'server', 'http-server.mjs'), 'utf8')
+  assert.match(server, /showIncompleteFeatures: \['1', 'true', 'yes', 'on'\]\.includes\(String\(env\.SHOW_INCOMPLETE_FEATURES \|\| ''\)\.trim\(\)\.toLowerCase\(\)\)/)
+  assert.match(server, /flags: FLAGS,/)
+  // .env.local is read by the sidecar entry and is gitignored.
+  const entry = fs.readFileSync(path.join(HERE, '..', 'src', 'server.mjs'), 'utf8')
+  assert.match(entry, /loadEnvLocal\(path\.join\(REPO_ROOT, '\.env\.local'\)\)/)
+  const gitignore = fs.readFileSync(path.join(HERE, '..', '..', '..', '.gitignore'), 'utf8')
+  assert.match(gitignore, /^\.env\.local$/m)
+})

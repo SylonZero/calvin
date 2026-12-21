@@ -259,6 +259,11 @@ export function createAppServer({
   }
   const RITUALS = BUILTIN_RITUALS
   const DEMO_MODE = Boolean(demoKeysFile)
+  // Feature flags from the environment (e.g. SHOW_INCOMPLETE_FEATURES in
+  // .env.local). Off unless explicitly turned on.
+  const FLAGS = {
+    showIncompleteFeatures: ['1', 'true', 'yes', 'on'].includes(String(env.SHOW_INCOMPLETE_FEATURES || '').trim().toLowerCase()),
+  }
   const keyEntries = DEMO_MODE ? loadKeyEntries(demoKeysFile) : []
   const store = settings || new SettingsStore({ filePath: settingsFile, env })
   const VOICE_HTTP_URL = (env.VOICE_HTTP_URL || `http://127.0.0.1:${env.VOICE_PORT || 4180}`).replace(/\/$/, '')
@@ -382,6 +387,7 @@ export function createAppServer({
         // Spec registries: CodePlans works today; the rest are shown as coming soon.
         registry: redacted.registry,
         registries: redacted.registries,
+        flags: FLAGS,
         rituals: allRituals().map((r) => ({ id: r.id, title: r.title, role: r.role, description: r.description, steps: r.steps.length, learned: Boolean(r.learned) })),
       })
     }

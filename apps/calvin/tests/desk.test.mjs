@@ -87,7 +87,7 @@ async function jsonReq(url, method, body) {
   return { status: res.status, data: await res.json() }
 }
 
-async function startApp(t, { db = null } = {}) {
+async function startApp(t, { db = null, env = {} } = {}) {
   const mcp = await startFakeMcp()
   const app = createAppServer({
     appId: 'calvin',
@@ -98,7 +98,7 @@ async function startApp(t, { db = null } = {}) {
     settingsFile: null,
     settings: null,
     db,
-    env: { CODEPLANS_MCP_URL: `http://127.0.0.1:${mcp.address().port}/api/mcp/voice/mcp`, CODEPLANS_API_KEY: 'cpk_test', VOICE_HTTP_URL: 'http://127.0.0.1:1' },
+    env: { CODEPLANS_MCP_URL: `http://127.0.0.1:${mcp.address().port}/api/mcp/voice/mcp`, CODEPLANS_API_KEY: 'cpk_test', VOICE_HTTP_URL: 'http://127.0.0.1:1', ...env },
     Orchestrator,
     sectionLabel: lensLabel,
     harnessAdapter: fakeHarnessAdapter(),
@@ -321,4 +321,18 @@ test('review pass pauses for a plan request: /api/turn returns pausedWalkthrough
   assert.equal(res.data.state.walkthrough.phase, 'item')
   assert.equal(res.data.state.walkthrough.cursor, 0)
   assert.equal(res.data.state.pausedWalkthrough, null)
+})
+
+test('SHOW_INCOMPLETE_FEATURES flag: off unless set, exposed on /api/config as flags.showIncompleteFeatures', async (t) => {
+  const off = await startApp(t)
+  const offCfg = await jsonReq(`${off.base}/api/config`, 'GET')
+  assert.equal(offCfg.data.flags.showIncompleteFeatures, false, 'unset → incomplete features hidden')
+
+  const on = await startApp(t, { env: { SHOW_INCOMPLETE_FEATURES: 'true' } })
+  const onCfg = await jsonReq(`${on.base}/api/config`, 'GET')
+  assert.equal(onCfg.data.flags.showIncompleteFeatures, true)
+
+  const no = await startApp(t, { env: { SHOW_INCOMPLETE_FEATURES: 'false' } })
+  const noCfg = await jsonReq(`${no.base}/api/config`, 'GET')
+  assert.equal(noCfg.data.flags.showIncompleteFeatures, false)
 })
