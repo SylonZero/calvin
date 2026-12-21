@@ -990,17 +990,33 @@ export function createAppServer({
           }
         }
       }
-      // Open the user's product/project so the breadcrumb never stays "No
-      // project open" after CodePlans connects (best effort: a tool error
-      // leaves the session usable).
+      // Open the user's product so the breadcrumb never stays empty after
+      // CodePlans connects (best effort: a tool error leaves the session
+      // usable). Product is the only level:
+      // - an existing local project whose name matches a registry product
+      //   attaches its folder (repoPath) to that product;
+      // - any other local project stays an unattached folder setting and is
+      //   never shown in the breadcrumb.
       try {
         const rawProducts = await client.callTool('list_products', {})
         const products = Array.isArray(rawProducts) ? rawProducts : rawProducts?.products || []
-        const first = products.find((p) => p && (p.id || p.slug)) || null
+        const key = (v) => String(v || '').trim().toLowerCase()
+        const matchProduct = (name) => products.find((p) => p && (key(p.name) === key(name) || key(p.slug) === key(name))) || null
+        if (database) {
+          for (const project of listProjects(database.db)) {
+            if (project.registryProductId) continue
+            const hit = matchProduct(project.name)
+            if (hit && hit.id) upsertProject(database.db, { ...project, registryProductId: hit.id })
+          }
+        }
+        const activeProject = database ? getActiveProject(database.db) : null
+        const attached = activeProject?.registryProductId ? products.find((p) => p && p.id === activeProject.registryProductId) : null
+        const first = attached || products.find((p) => p && (p.id || p.slug)) || null
         if (first && !orchestrator.ctx.activeProduct) {
           orchestrator.ctx.activeProduct = { id: first.id || null, name: first.name || first.slug || 'Product', slug: first.slug || null, description: first.description || null }
-          if (database && !getActiveProject(database.db)) {
-            const project = upsertProject(database.db, { name: first.name || first.slug || 'Project', repoPath: '', active: true, registryProductId: first.id || undefined })
+          if (database && !activeProject) {
+            const existing = listProjects(database.db).find((p) => p.registryProductId === first.id)
+            const project = existing || upsertProject(database.db, { name: first.name || first.slug || 'Project', repoPath: '', active: true, registryProductId: first.id || undefined })
             setActiveProject(database.db, project.id)
             orchestrator.ctx.projectId = project.id
           }

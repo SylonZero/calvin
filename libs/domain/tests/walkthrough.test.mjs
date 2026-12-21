@@ -436,3 +436,22 @@ test('queue walkthrough: stop the ritual and reset still work through the determ
   assert.equal(res.intent, 'reset')
   assert.equal(o.ctx.ritual, null)
 })
+
+test('product follows the item on screen: the walkthrough switches the active product to the item\'s product', async () => {
+  // Opening a Tally item while Fieldkit is active switches to Tally.
+  const a = makeOrchestrator(scriptedProvider([]), { checkedAt: SITTING_CONSTANTS.CHECKED_AT_LAST })
+  a.o.ctx.activeProduct = { id: 'prod-fieldkit', name: 'Fieldkit', slug: 'fieldkit' }
+  await a.o.handle('Start the queue walkthrough', { modality: 'text' })
+  await a.o.handle('Yes', { modality: 'text' })
+  assert.equal(a.o.ctx.focusReview.subjectId, 'p1')
+  assert.equal(a.o.ctx.activeProduct.name, 'Tally')
+  assert.equal(a.o.ctx.activeProduct.id, 'prod-tally')
+
+  // Starting on the Fieldkit item (fourth in the sitting) switches back to Fieldkit.
+  const b = makeOrchestrator(scriptedProvider([]), { checkedAt: SITTING_CONSTANTS.CHECKED_AT_LAST })
+  b.o.ctx.activeProduct = { id: 'prod-tally', name: 'Tally', slug: 'tally' }
+  await b.o.handle('Start the queue walkthrough', { modality: 'text' })
+  await b.o.handle('Start with the fourth one', { modality: 'text' })
+  assert.equal(b.o.ctx.focusReview.subjectId, 'f2')
+  assert.equal(b.o.ctx.activeProduct.name, 'Fieldkit')
+})

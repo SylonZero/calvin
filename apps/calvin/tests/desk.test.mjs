@@ -7,7 +7,7 @@ import { createAppServer } from '../../../libs/infrastructure/server/http-server
 import { buildDesk } from '../../../libs/infrastructure/server/desk.mjs'
 import { Orchestrator } from '../../../libs/domain/src/orchestrator.mjs'
 import { lensLabel } from '../../../libs/domain/src/skills/my-work.mjs'
-import { openDatabase, recordDecision, upsertForemanEvent, upsertProject } from '../../../libs/infrastructure/db/index.mjs'
+import { openDatabase, recordDecision, upsertForemanEvent, upsertProject, listProjects } from '../../../libs/infrastructure/db/index.mjs'
 
 const ROWS = {
   blocking: [{ key: 'code_plan:p1', subjectType: 'code_plan', subjectId: 'p1', title: 'Fix invoice PDF totals', product: 'Tally', section: 'blocking', verb: 'Review', why: ['Claude Code is already working on it'], effort: 'small', reviewId: 'r-p1', version: 1, canDecide: true, canRatify: false, rank: 1, headline: 'Fix invoice PDF totals plan needs your review.' }],
@@ -34,7 +34,9 @@ function startFakeMcp() {
       const msg = JSON.parse(body || '{}')
       let result
       if (msg.method === 'tools/list') result = { tools: [] }
-      else if (msg.method === 'tools/call' && msg.params.name === 'get_review_queue') {
+      else if (msg.method === 'tools/call' && msg.params.name === 'list_products') {
+        result = { content: [{ type: 'text', text: JSON.stringify([{ id: 'prod-tally', name: 'Tally', slug: 'tally' }, { id: 'prod-fieldkit', name: 'Fieldkit', slug: 'fieldkit' }]) }] }
+      } else if (msg.method === 'tools/call' && msg.params.name === 'get_review_queue') {
         const payload = msg.params.arguments?.section ? { items: ROWS[msg.params.arguments.section] || [], total: (ROWS[msg.params.arguments.section] || []).length } : SUMMARY
         result = { content: [{ type: 'text', text: JSON.stringify(payload) }] }
       } else if (msg.method === 'tools/call' && msg.params.name === 'get_code_plan') {
@@ -352,4 +354,26 @@ test('setup name: PUT /api/settings/user-name is what the session greeting uses'
   assert.equal(session.status, 200)
   assert.match(session.data.greeting, /^Good (morning|afternoon|evening), Priya\./)
   assert.equal(session.data.user.name, 'Priya', 'the conversation addresses the user by the local name')
+})
+
+test('product is the only level: local projects attach by name; the product comes from the registry, never the project', async (t) => {
+  const db = openDatabase()
+  t.after(() => db.close())
+  // A project named like a registry product, and an unrelated local project that is active.
+  upsertProject(db.db, { name: 'Tally', repoPath: '/repo/tally', active: false })
+  upsertProject(db.db, { name: 'Wonderworks Task Manager', repoPath: '/repo/wonderworks', active: true })
+  const { base } = await startApp(t, { db })
+  const res = await jsonReq(`${base}/api/session`, 'POST', { userId: 'api-key' })
+  assert.equal(res.status, 200)
+  // The product on screen is the registry product — not "Wonderworks Task Manager".
+  assert.equal(res.data.state.product.name, 'Tally')
+  assert.equal(res.data.state.product.id, 'prod-tally')
+  // Tally's folder attached to the Tally product; the unrelated project stays unattached.
+  const projects = listProjects(db.db)
+  const tally = projects.find((p) => p.name === 'Tally')
+  assert.equal(tally.registryProductId, 'prod-tally')
+  assert.equal(tally.repoPath, '/repo/tally')
+  const other = projects.find((p) => p.name === 'Wonderworks Task Manager')
+  assert.equal(other.registryProductId, null)
+  assert.equal(other.repoPath, '/repo/wonderworks')
 })

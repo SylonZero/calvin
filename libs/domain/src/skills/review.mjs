@@ -8,6 +8,7 @@ import { createPendingConfirmation, clearPending, pendingIsExpired } from '../co
 import { lensLabel, sectionSpeechLabel } from './my-work.mjs'
 import { plainRowLine } from '../../../infrastructure/plain.mjs'
 import { SAVE_WORDING } from '../walkthrough.mjs'
+import { focusProduct } from './navigation.mjs'
 
 /** Local wall-clock time as HH:MM (for "Approved at 14:02." on a finished card). */
 function clockTime(now = new Date()) {
@@ -305,6 +306,8 @@ export async function readSubject(ctx, { callTool }, { subject, item = {} }) {
     dueAt: current?.dueAt || null,
     status: subjectData.status || null,
   }
+  // Product comes from the registry item on screen.
+  if (productName) await focusProduct(ctx, { callTool }, productName)
 
   let bodySummary
   let tasksSummary = ''

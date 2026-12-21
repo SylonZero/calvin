@@ -152,6 +152,9 @@ export class Orchestrator {
     this.foreman = foreman
     this.ctx = context || createContext({ user })
     if (user && !this.ctx.user) this.ctx.user = user
+    // Untraced registry lookup used when the active product follows the item
+    // on screen (not a model tool call, so it stays out of toolCalls).
+    this.ctx.lookupCallTool = (name, args = {}) => this.client.callTool(name, args)
     // Optional local inference client (v0.2.0). Advisory only: every result is
     // validated against the deterministic contract and falls back on failure.
     this.inference = inference
@@ -926,6 +929,7 @@ export class Orchestrator {
         productName: val.productName || item?.productName || null,
         reviewState: val.status || null,
       }
+      if (ctx.focusReview.productName) await nav.focusProduct(ctx, deps, ctx.focusReview.productName)
     }
     const extraActions = result.proposals.map((p) => ({ type: 'proposal', name: p.tool, ok: true }))
     let speech = result.reply || (error ? `Sorry, the model failed: ${error?.message || error}` : "I'm not sure how to help with that yet.")
@@ -1959,6 +1963,8 @@ export class Orchestrator {
       productName: item.productName,
       reviewState: item.section === 'look_again' ? 'stale' : null,
     }
+    // Product comes from the registry item on screen.
+    if (item.productName) await nav.focusProduct(ctx, deps, item.productName)
     let diff = null
     let diffError = null
     let outline = null
