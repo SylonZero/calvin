@@ -377,3 +377,14 @@ test('product is the only level: local projects attach by name; the product come
   assert.equal(other.registryProductId, null)
   assert.equal(other.repoPath, '/repo/wonderworks')
 })
+
+test('/api/turn accepts the direct stop_ritual action without a text', async (t) => {
+  const { base } = await startApp(t)
+  const sessionId = await startSession(base)
+  const res = await jsonReq(`${base}/api/turn`, 'POST', { sessionId, direct: 'stop_ritual', modality: 'card' })
+  assert.equal(res.status, 200)
+  assert.equal(res.data.intent, 'stop_ritual')
+  assert.match(res.data.spoken, /No ritual is running/)
+  const plain = await jsonReq(`${base}/api/turn`, 'POST', { sessionId, modality: 'text' })
+  assert.equal(plain.status, 400, 'text is still required for a normal turn')
+})

@@ -104,6 +104,8 @@ const S = {
   toastTimer: null,
   histTimer: null,
   lastPendingTurn: null,
+  view: 'conversation',
+  exitConfirm: false,
 }
 
 function toast(message, ms = 4000) {
@@ -316,9 +318,9 @@ async function startSession() {
   }
 }
 
-async function sendTurn(text, { modality = 'text', via = 'typed' } = {}) {
+async function sendTurn(text, { modality = 'text', via = 'typed', direct = null, quiet = false } = {}) {
   const utterance = String(text ?? '').trim()
-  if (!utterance) return
+  if (!utterance && !direct) return
   if (!S.sessionId) {
     toast('Start a session first — open Settings to connect CodePlans')
     return
@@ -326,7 +328,10 @@ async function sendTurn(text, { modality = 'text', via = 'typed' } = {}) {
   if (S.busy) return
   if (S.speakingTurnId) bargeIn()
   S.busy = true
-  pushTurn({ t: 'user', text: utterance, via })
+  // Any real turn brings the conversation back to the centre; a direct UI
+  // action (leaving an action) keeps whatever view the caller sets after it.
+  if (!quiet) S.view = 'conversation'
+  if (!quiet) pushTurn({ t: 'user', text: utterance, via })
   setVoice('thinking', '')
   const thinking = { t: 'thinking', id: S.nextId++, ack: 'One moment.' }
   S.thread.push(thinking)
@@ -336,7 +341,7 @@ async function sendTurn(text, { modality = 'text', via = 'typed' } = {}) {
     const res = await fetch('/api/turn', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId: S.sessionId, modality, text: utterance, stream: true }),
+      body: JSON.stringify({ sessionId: S.sessionId, modality, text: utterance, stream: true, ...(direct ? { direct } : {}) }),
     })
     let result = null
     if (res.ok && res.body) {
@@ -377,6 +382,12 @@ async function sendTurn(text, { modality = 'text', via = 'typed' } = {}) {
     const idx = S.thread.indexOf(thinking)
     if (idx >= 0) S.thread.splice(idx, 1)
     applyResult(result)
+    // Leaving the current action: the centre goes back to the product home
+    // and the side panel to Context.
+    if (direct === 'stop_ritual') {
+      S.view = 'home'
+      S.panel = 'context'
+    }
   } catch (err) {
     const idx = S.thread.indexOf(thinking)
     if (idx >= 0) S.thread.splice(idx, 1)
@@ -677,7 +688,7 @@ function renderTop() {
   el.innerHTML = `
     <div class="brand"><span class="bdot ${S.voice === 'waiting' ? 'ask' : S.voice !== 'idle' ? 'live' : ''}" aria-hidden="true"></span>Calvin</div>
     <nav class="crumbs" aria-label="Where you are">
-      ${product ? `<button class="prod" data-act="panel" data-v="context" aria-label="Product: ${esc(product)}">${esc(product)}</button>` : ''}
+      ${product ? `<button class="prod" data-act="goHome" aria-label="Product: ${esc(product)} — go to the product home">${esc(product)}</button>` : ''}
       ${product && focus ? '<span>/</span>' : ''}
       ${focus ? `<b>${esc(focus)}</b>` : ''}
     </nav>
@@ -1032,11 +1043,63 @@ function turnHTML(t) {
   </article>`
 }
 
+function actionInProgress() {
+  const r = S.state?.ritual
+  return Boolean(r && !r.completed)
+}
+
+// Product home: what is going on with the product on screen — the centre
+// after leaving an action (or clicking the product in the header).
+function homeHTML() {
+  const st = S.state || {}
+  const product = st.product?.name || null
+  const desc = st.product?.description || ''
+  const rows = queueRows().filter((r) => !product || String(r.product || '').toLowerCase() === String(product).toLowerCase())
+  const sessions = (S.desk?.sessions || []).filter((s) => s.status === 'running')
+  const records = S.desk?.records || []
+  const pw = pausedWalk()
+  return `<div class="home"><div class="home-in">
+    <div class="home-h"><span class="eyebrow">Home</span><h2>${esc(product || 'Nothing open')}</h2>${desc ? `<p class="muted">${esc(desc)}</p>` : ''}</div>
+    ${pw ? `<section class="home-sec home-paused"><span class="eyebrow">Paused</span><div class="hrow"><span>Resume review pass · item ${Number(pw.cursor) + 1} of ${Number(pw.total) || 1}${pw.item ? ` · ${esc(pw.item)}` : ''}</span><button class="btn" data-act="sugg" data-v="Resume review pass">Resume</button></div></section>` : ''}
+    <section class="home-sec"><span class="eyebrow">Waiting on you${product ? ` · ${esc(product)}` : ''}</span>
+      ${rows.length ? rows.map((r) => `<button class="hitem" data-act="sugg" data-v="Tell me about ${esc(r.title)}"><span class="hk">${esc(r.sectionLabel || KIND_FALLBACK[r.section] || r.section || '')}</span><span class="ht">${esc(r.title)}</span><span class="hs">${esc(r.line || (r.whyPlain && r.whyPlain[0]) || '')}</span></button>`).join('') : '<p class="empty">Nothing is waiting on you for this product.</p>'}</section>
+    <section class="home-sec"><span class="eyebrow">Running</span>${sessions.length ? sessions.map((s) => `<div class="hitem"><span class="hk">Claude Code · running</span><span class="ht">${esc(s.title)}</span></div>`).join('') : '<p class="empty">Nothing is running.</p>'}</section>
+    <section class="home-sec"><span class="eyebrow">Recorded today</span>${records.length ? records.map((r) => `<div class="hitem"><span class="hk">${esc(r.kind)}</span><span class="ht">${esc(r.title)}</span></div>`).join('') : '<p class="empty">Nothing recorded yet today.</p>'}</section>
+    <div class="home-foot"><button class="btn ghost" data-act="backToConversation">Back to the conversation</button></div>
+  </div></div>`
+}
+
 function renderThread() {
   const el = $('thread')
   if (!el) return
+  if (S.view === 'home') {
+    el.innerHTML = homeHTML()
+    el.scrollTop = 0
+    return
+  }
   el.innerHTML = `<div class="thread-in">${S.thread.map(turnHTML).join('')}</div>`
   el.scrollTop = el.scrollHeight
+}
+
+// "Leave this action?" — shown when the user clicks the product in the header
+// while a ritual is running.
+function renderExitConfirm() {
+  const el = $('exitConfirm')
+  if (!el) return
+  if (!S.exitConfirm) {
+    el.hidden = true
+    el.innerHTML = ''
+    return
+  }
+  const r = S.state?.ritual
+  const product = S.state?.product?.name || 'the product'
+  el.hidden = false
+  el.innerHTML = `<div class="exit-box" role="dialog" aria-modal="true" aria-labelledby="exitTitle">
+    <span class="eyebrow">Leave this action?</span>
+    <h3 id="exitTitle">Exit ${esc(r?.title || 'the current action')}?</h3>
+    <p class="muted">${r?.walk ? 'The review pass is paused at the item you are on — you can resume it from the home screen.' : 'It stops where it is.'} The centre goes back to ${esc(product)} home.</p>
+    <div class="acts"><button class="btn ghost" data-act="cancelExit">Keep going</button><button class="btn solid" data-act="exitHome">Exit and go home</button></div>
+  </div>`
 }
 
 // ---------- render: suggestions ----------
@@ -1232,11 +1295,37 @@ function renderAll() {
   renderThread()
   renderVoiceState()
   renderPanel()
+  renderExitConfirm()
 }
 
 // ---------- actions ----------
 const ACT = {
   sugg: (v) => sendTurn(v, { modality: 'card', via: 'click' }),
+  // Product in the header (or Home): while a ritual is running, ask first.
+  goHome: () => {
+    if (actionInProgress()) {
+      S.exitConfirm = true
+      renderAll()
+      return
+    }
+    S.exitConfirm = false
+    S.view = 'home'
+    S.panel = 'context'
+    renderAll()
+  },
+  cancelExit: () => {
+    S.exitConfirm = false
+    renderAll()
+  },
+  exitHome: () => {
+    S.exitConfirm = false
+    renderAll()
+    sendTurn('', { direct: 'stop_ritual', quiet: true })
+  },
+  backToConversation: () => {
+    S.view = 'conversation'
+    renderAll()
+  },
   review: (v) => {
     const map = { approve: 'Approve it', changes: 'Request changes', comment: 'Comment on it', defer: 'Do it tomorrow', skip: 'Skip it' }
     if (v === 'approve' && focusRunning()) return toast('Claude Code is still working on this — finish or stop it first')
