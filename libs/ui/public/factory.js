@@ -104,8 +104,9 @@ const S = {
   toastTimer: null,
   histTimer: null,
   lastPendingTurn: null,
-  view: 'conversation',
+  view: 'desk',
   exitConfirm: false,
+  exitTarget: 'home',
 }
 
 function toast(message, ms = 4000) {
@@ -270,7 +271,8 @@ function applyResult(result) {
 async function refreshDesk() {
   if (!S.sessionId) return
   try {
-    S.desk = await api(`/api/desk?sessionId=${encodeURIComponent(S.sessionId)}`)
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''
+    S.desk = await api(`/api/desk?sessionId=${encodeURIComponent(S.sessionId)}${tz ? `&timeZone=${encodeURIComponent(tz)}` : ''}`)
     S.connDown = false
     if (S.desk?.foreman && S.cfg) S.cfg.foreman = S.desk.foreman
   } catch {
@@ -305,9 +307,12 @@ async function startSession() {
     S.state = res.state
     S.setupNeeded = false
     S.thread = S.thread.filter((t) => t.t !== 'setup' && t.t !== 'error')
+    S.greeting = res.greeting || ''
     pushTurn({ t: 'calvin', say: res.greeting || `Session started as ${res.user?.name || 'you'}.`, model: null, card: res.greetingCard || null, spoken: 0 })
     await refreshDesk()
     await refreshMemory()
+    // Startup lands on My Desk (all products); the conversation is one click away.
+    S.view = 'desk'
     renderAll()
     S.speakOn ? speakTurn(S.thread[S.thread.length - 1]) : settleVoice()
   } catch (err) {
@@ -385,7 +390,8 @@ async function sendTurn(text, { modality = 'text', via = 'typed', direct = null,
     // Leaving the current action: the centre goes back to the product home
     // and the side panel to Context.
     if (direct === 'stop_ritual') {
-      S.view = 'home'
+      S.view = S.exitTarget || 'home'
+      S.exitTarget = 'home'
       S.panel = 'context'
     }
   } catch (err) {
@@ -688,8 +694,9 @@ function renderTop() {
   el.innerHTML = `
     <div class="brand"><span class="bdot ${S.voice === 'waiting' ? 'ask' : S.voice !== 'idle' ? 'live' : ''}" aria-hidden="true"></span>Calvin</div>
     <nav class="crumbs" aria-label="Where you are">
-      ${product ? `<button class="prod" data-act="goHome" aria-label="Product: ${esc(product)} — go to the product home">${esc(product)}</button>` : ''}
-      ${product && focus ? '<span>/</span>' : ''}
+      <button class="crumb-desk" data-act="goDesk" aria-label="My Desk — all products" aria-current="${S.view === 'desk' ? 'page' : 'false'}">My Desk</button>
+      ${product ? `<span class="prod">/</span><button class="prod" data-act="goHome" aria-label="Product: ${esc(product)} — go to the product home" aria-current="${S.view === 'home' ? 'page' : 'false'}">${esc(product)}</button>` : ''}
+      ${focus ? '<span>/</span>' : ''}
       ${focus ? `<b>${esc(focus)}</b>` : ''}
     </nav>
     <div class="spacer"></div>
@@ -1054,6 +1061,63 @@ function actionInProgress() {
 
 // Product home: what is going on with the product on screen — the centre
 // after leaving an action (or clicking the product in the header).
+// Shared pieces of the two overview views: My Desk (all products, the
+// startup view) and the product home (one product).
+function homePausedHTML(pw) {
+  return pw ? `<section class="home-sec home-paused"><span class="eyebrow">Paused</span><div class="hrow"><span>Resume review pass · item ${Number(pw.cursor) + 1} of ${Number(pw.total) || 1}${pw.item ? ` · ${esc(pw.item)}` : ''}</span><button class="btn" data-act="sugg" data-v="Resume review pass">Resume</button></div></section>` : ''
+}
+function homeRitualCardsHTML() {
+  const list = homeRituals()
+  return list.length ? `<section class="home-rituals" aria-label="Rituals">${list.map((r) => `<button class="ritual-card" data-act="sugg" data-v="Start the ${esc(r.title)} ritual"><span class="rc-t">${esc(r.title)}</span><span class="rc-d">${esc(r.description || '')}</span><span class="rc-go">Run</span></button>`).join('')}</section>` : ''
+}
+function homeRowsHTML(rows, empty) {
+  return rows.length
+    ? rows.map((r) => `<button class="hitem" data-act="sugg" data-v="Tell me about ${esc(r.title)}"><span class="hk">${esc(r.sectionLabel || KIND_FALLBACK[r.section] || r.section || '')}${r.product ? ` · ${esc(r.product)}` : ''}</span><span class="ht">${esc(r.title)}</span><span class="hs">${esc(r.line || (r.whyPlain && r.whyPlain[0]) || '')}</span></button>`).join('')
+    : `<p class="empty">${esc(empty)}</p>`
+}
+function homeRunningHTML(sessions) {
+  return sessions.length ? sessions.map((s) => `<div class="hitem"><span class="hk">Claude Code · running</span><span class="ht">${esc(s.title)}</span></div>`).join('') : '<p class="empty">Nothing is running.</p>'
+}
+function homeRecordsHTML(records) {
+  return records.length ? records.map((r) => `<div class="hitem"><span class="hk">${esc(r.kind)}</span><span class="ht">${esc(r.title)}</span></div>`).join('') : '<p class="empty">Nothing recorded yet today.</p>'
+}
+
+// My Desk: the startup view — all products, with the live greeting line and
+// the "Since you last looked" summary built from the current desk snapshot.
+function deskHomeHTML() {
+  const rows = queueRows()
+  const sessions = (S.desk?.sessions || []).filter((s) => s.status === 'running')
+  const records = S.desk?.records || []
+  const by = (sec) => rows.filter((r) => r.section === sec)
+  const blocking = by('blocking')
+  const changed = [...by('look_again'), ...by('catch_up')]
+  const asked = by('requested')
+  const digest = {
+    type: 'digest',
+    kindLabel: 'Since you last looked',
+    title: 'Since you last looked',
+    meta: `${rows.length} waiting for review`,
+    rows: [
+      { key: 'waiting', label: 'Waiting on you', count: blocking.length, detail: blocking[0]?.title || 'Nothing needs your decision', section: 'blocking' },
+      { key: 'running', label: 'Running', count: sessions.length, detail: sessions[0]?.title || 'Nothing is running', section: 'running' },
+      { key: 'changed', label: 'Changed since you approved', count: changed.length, detail: (changed[0])?.title || 'Nothing changed', section: 'look_again' },
+      { key: 'asked', label: 'Asked by someone', count: asked.length, detail: asked[0]?.title || 'Nothing asked of you', section: 'requested' },
+    ],
+  }
+  const greeting = S.desk?.greeting || S.greeting || ''
+  return `<div class="home home-desk"><div class="home-in">
+    <div class="home-h"><span class="eyebrow">My Desk</span><h2>My Desk</h2>${greeting ? `<p class="greet">${esc(greeting)}</p>` : ''}</div>
+    ${homePausedHTML(pausedWalk())}
+    ${homeRitualCardsHTML()}
+    <div class="home-digest" aria-label="Since you last looked">${cardHTML(digest)}</div>
+    <section class="home-sec"><span class="eyebrow">Waiting on you · all products</span>${homeRowsHTML(rows, 'Nothing is waiting on you.')}</section>
+    <section class="home-sec"><span class="eyebrow">Running</span>${homeRunningHTML(sessions)}</section>
+    <section class="home-sec"><span class="eyebrow">Recorded today</span>${homeRecordsHTML(records)}</section>
+    <div class="home-foot"><button class="btn ghost" data-act="backToConversation">Back to the conversation</button></div>
+  </div></div>`
+}
+
+// Product home: one product (the second crumb) — its waiting-on-you items.
 function homeHTML() {
   const st = S.state || {}
   const product = st.product?.name || null
@@ -1061,15 +1125,13 @@ function homeHTML() {
   const rows = queueRows().filter((r) => !product || String(r.product || '').toLowerCase() === String(product).toLowerCase())
   const sessions = (S.desk?.sessions || []).filter((s) => s.status === 'running')
   const records = S.desk?.records || []
-  const pw = pausedWalk()
   return `<div class="home"><div class="home-in">
-    <div class="home-h"><span class="eyebrow">Home</span><h2>${esc(product || 'Nothing open')}</h2>${desc ? `<p class="muted">${esc(desc)}</p>` : ''}</div>
-    ${pw ? `<section class="home-sec home-paused"><span class="eyebrow">Paused</span><div class="hrow"><span>Resume review pass · item ${Number(pw.cursor) + 1} of ${Number(pw.total) || 1}${pw.item ? ` · ${esc(pw.item)}` : ''}</span><button class="btn" data-act="sugg" data-v="Resume review pass">Resume</button></div></section>` : ''}
-    ${homeRituals().length ? `<section class="home-rituals" aria-label="Rituals">${homeRituals().map((r) => `<button class="ritual-card" data-act="sugg" data-v="Start the ${esc(r.title)} ritual"><span class="rc-t">${esc(r.title)}</span><span class="rc-d">${esc(r.description || '')}</span><span class="rc-go">Run</span></button>`).join('')}</section>` : ''}
-    <section class="home-sec"><span class="eyebrow">Waiting on you${product ? ` · ${esc(product)}` : ''}</span>
-      ${rows.length ? rows.map((r) => `<button class="hitem" data-act="sugg" data-v="Tell me about ${esc(r.title)}"><span class="hk">${esc(r.sectionLabel || KIND_FALLBACK[r.section] || r.section || '')}</span><span class="ht">${esc(r.title)}</span><span class="hs">${esc(r.line || (r.whyPlain && r.whyPlain[0]) || '')}</span></button>`).join('') : '<p class="empty">Nothing is waiting on you for this product.</p>'}</section>
-    <section class="home-sec"><span class="eyebrow">Running</span>${sessions.length ? sessions.map((s) => `<div class="hitem"><span class="hk">Claude Code · running</span><span class="ht">${esc(s.title)}</span></div>`).join('') : '<p class="empty">Nothing is running.</p>'}</section>
-    <section class="home-sec"><span class="eyebrow">Recorded today</span>${records.length ? records.map((r) => `<div class="hitem"><span class="hk">${esc(r.kind)}</span><span class="ht">${esc(r.title)}</span></div>`).join('') : '<p class="empty">Nothing recorded yet today.</p>'}</section>
+    <div class="home-h"><span class="eyebrow">Product</span><h2>${esc(product || 'Nothing open')}</h2>${desc ? `<p class="muted">${esc(desc)}</p>` : ''}</div>
+    ${homePausedHTML(pausedWalk())}
+    ${homeRitualCardsHTML()}
+    <section class="home-sec"><span class="eyebrow">Waiting on you${product ? ` · ${esc(product)}` : ''}</span>${homeRowsHTML(rows, 'Nothing is waiting on you for this product.')}</section>
+    <section class="home-sec"><span class="eyebrow">Running</span>${homeRunningHTML(sessions)}</section>
+    <section class="home-sec"><span class="eyebrow">Recorded today</span>${homeRecordsHTML(records)}</section>
     <div class="home-foot"><button class="btn ghost" data-act="backToConversation">Back to the conversation</button></div>
   </div></div>`
 }
@@ -1077,6 +1139,11 @@ function homeHTML() {
 function renderThread() {
   const el = $('thread')
   if (!el) return
+  if (S.view === 'desk') {
+    el.innerHTML = deskHomeHTML()
+    el.scrollTop = 0
+    return
+  }
   if (S.view === 'home') {
     el.innerHTML = homeHTML()
     el.scrollTop = 0
@@ -1098,11 +1165,12 @@ function renderExitConfirm() {
   }
   const r = S.state?.ritual
   const product = S.state?.product?.name || 'the product'
+  const target = S.exitTarget === 'desk' ? 'My Desk' : `${product} home`
   el.hidden = false
   el.innerHTML = `<div class="exit-box" role="dialog" aria-modal="true" aria-labelledby="exitTitle">
     <span class="eyebrow">Leave this action?</span>
     <h3 id="exitTitle">Exit ${esc(r?.title || 'the current action')}?</h3>
-    <p class="muted">${r?.walk ? 'The review pass is paused at the item you are on — you can resume it from the home screen.' : 'It stops where it is.'} The centre goes back to ${esc(product)} home.</p>
+    <p class="muted">${r?.walk ? 'The review pass is paused at the item you are on — you can resume it from the home screen.' : 'It stops where it is.'} The centre goes back to ${esc(target)}.</p>
     <div class="acts"><button class="btn ghost" data-act="cancelExit">Keep going</button><button class="btn solid" data-act="exitHome">Exit and go home</button></div>
   </div>`
 }
@@ -1310,9 +1378,23 @@ function renderAll() {
 // ---------- actions ----------
 const ACT = {
   sugg: (v) => sendTurn(v, { modality: 'card', via: 'click' }),
-  // Product in the header (or Home): while a ritual is running, ask first.
+  // My Desk (all products) and the product in the header: while a ritual is
+  // running, ask first, then reset.
+  goDesk: () => {
+    if (actionInProgress()) {
+      S.exitTarget = 'desk'
+      S.exitConfirm = true
+      renderAll()
+      return
+    }
+    S.exitConfirm = false
+    S.view = 'desk'
+    S.panel = 'context'
+    renderAll()
+  },
   goHome: () => {
     if (actionInProgress()) {
+      S.exitTarget = 'home'
       S.exitConfirm = true
       renderAll()
       return

@@ -211,8 +211,8 @@ test('round 3: one confirmation said once, finished cards, kind in the segment s
   assert.match(js, /const product = S\.state\?\.product\?\.name \|\| null\n  const focus = S\.state\?\.focus\?\.title \|\| null/)
   assert.equal(/showProduct/.test(js), false, 'no project-vs-product breadcrumb logic')
   assert.equal(/S\.desk\?\.projects\?\.active\?\.name \|\| product/.test(js), false, 'the breadcrumb never falls back to the local project name')
-  assert.match(js, /<button class="prod" data-act="goHome" aria-label="Product: \$\{esc\(product\)\} — go to the product home">\$\{esc\(product\)\}<\/button>/)
-  assert.match(js, /\$\{product && focus \? '<span>\/<\/span>' : ''\}/)
+  assert.match(js, /<span class="prod">\/<\/span><button class="prod" data-act="goHome" aria-label="Product: \$\{esc\(product\)\} — go to the product home" aria-current="\$\{S\.view === 'home' \? 'page' : 'false'\}">\$\{esc\(product\)\}<\/button>/)
+  assert.match(js, /\$\{focus \? '<span>\/<\/span>' : ''\}/)
   // In focus: no Project row; Context has no project switcher.
   assert.equal(/<dt>Project<\/dt>/.test(js), false, 'no Project row in the In focus panel')
   assert.equal(/Switch project/.test(js), false, 'no project switcher in the Context tab')
@@ -255,10 +255,10 @@ test('round 5 (flags): SHOW_INCOMPLETE_FEATURES hides To review, Start a pass an
   // Header product crumb → product home; while a ritual is running it asks
   // "Leave this action?" first, then exits (direct stop_ritual) and shows the
   // product home in the centre with Context in the side panel.
-  assert.match(js, /<button class="prod" data-act="goHome" aria-label="Product: \$\{esc\(product\)\} — go to the product home">/)
-  assert.match(js, /goHome: \(\) => \{\s*if \(actionInProgress\(\)\) \{\s*S\.exitConfirm = true/)
+  assert.match(js, /<button class="prod" data-act="goHome" aria-label="Product: \$\{esc\(product\)\} — go to the product home" aria-current=/)
+  assert.match(js, /goHome: \(\) => \{\s*if \(actionInProgress\(\)\) \{\s*S\.exitTarget = 'home'\s*S\.exitConfirm = true/)
   assert.match(js, /exitHome: \(\) => \{\s*S\.exitConfirm = false\s*renderAll\(\)\s*sendTurn\('', \{ direct: 'stop_ritual', quiet: true \}\)/)
-  assert.match(js, /if \(direct === 'stop_ritual'\) \{\s*S\.view = 'home'\s*S\.panel = 'context'/)
+  assert.match(js, /if \(direct === 'stop_ritual'\) \{\s*S\.view = S\.exitTarget \|\| 'home'\s*S\.exitTarget = 'home'\s*S\.panel = 'context'/)
   assert.match(js, /if \(S\.view === 'home'\) \{\s*el\.innerHTML = homeHTML\(\)/)
   assert.match(js, /function homeHTML\(\) \{/)
   assert.match(js, /<h3 id="exitTitle">Exit \$\{esc\(r\?\.title \|\| 'the current action'\)\}\?<\/h3>/)
@@ -268,13 +268,32 @@ test('round 5 (flags): SHOW_INCOMPLETE_FEATURES hides To review, Start a pass an
   // the remaining Skills are sorted alphabetically.
   assert.match(js, /const HOME_RITUAL_IDS = \['morning-triage', 'queue-walkthrough', 'release-check'\]/)
   assert.match(js, /const homeRituals = \(\) => HOME_RITUAL_IDS\.map\(\(id\) => \(S\.cfg\?\.rituals \|\| \[\]\)\.find\(\(r\) => r\.id === id\)\)\.filter\(Boolean\)/)
-  const home = js.slice(js.indexOf('function homeHTML()'), js.indexOf('function renderThread()'))
-  const iPaused = home.indexOf('home-paused')
-  const iRituals = home.indexOf('home-rituals')
-  const iWaiting = home.indexOf('Waiting on you${product')
-  assert.ok(iPaused > 0 && iRituals > iPaused && iWaiting > iRituals, 'home order: Paused → ritual cards → Waiting on you')
-  assert.match(home, /<button class="ritual-card" data-act="sugg" data-v="Start the \$\{esc\(r\.title\)\} ritual"><span class="rc-t">/)
+  // My Desk is the startup view (all products); the product home is the
+  // second crumb (one product). Both share the Paused row → ritual cards →
+  // Waiting on you order, and the breadcrumb is Calvin / My Desk / Product / Item.
+  assert.match(js, /const HOME_RITUAL_IDS = \['morning-triage', 'queue-walkthrough', 'release-check'\]/)
+  assert.match(js, /const homeRituals = \(\) => HOME_RITUAL_IDS\.map\(\(id\) => \(S\.cfg\?\.rituals \|\| \[\]\)\.find\(\(r\) => r\.id === id\)\)\.filter\(Boolean\)/)
+  const desk = js.slice(js.indexOf('function deskHomeHTML()'), js.indexOf('function homeHTML()'))
+  const prod = js.slice(js.indexOf('function homeHTML()'), js.indexOf('function renderThread()'))
+  for (const [name, src, marker] of [['My Desk', desk, 'Waiting on you · all products'], ['product home', prod, 'Waiting on you${product']]) {
+    const a = src.indexOf('homePausedHTML(pausedWalk())')
+    const b = src.indexOf('homeRitualCardsHTML()')
+    const c = src.indexOf(marker)
+    assert.ok(a > 0 && b > a && c > b, `${name} order: Paused → ritual cards → Waiting on you`)
+  }
+  assert.match(desk, /<span class="eyebrow">My Desk<\/span><h2>My Desk<\/h2>/)
+  assert.match(desk, /home-digest/)
+  assert.match(desk, /Waiting on you · all products/)
+  assert.match(js, /<button class="ritual-card" data-act="sugg" data-v="Start the \$\{esc\(r\.title\)\} ritual"><span class="rc-t">/)
   assert.match(js, /\.filter\(\(r\) => !HOME_RITUAL_IDS\.includes\(r\.id\)\)\s*\.sort\(\(a, b\) => String\(a\.title \|\| ''\)\.localeCompare\(String\(b\.title \|\| ''\)\)\)/)
+  // Breadcrumb: My Desk is always the first crumb; the product (selected by any
+  // action) is the second; then the item.
+  assert.match(js, /<button class="crumb-desk" data-act="goDesk" aria-label="My Desk — all products" aria-current="\$\{S\.view === 'desk' \? 'page' : 'false'\}">My Desk<\/button>/)
+  assert.match(js, /goDesk: \(\) => \{\s*if \(actionInProgress\(\)\) \{\s*S\.exitTarget = 'desk'\s*S\.exitConfirm = true/)
+  assert.match(js, /if \(S\.view === 'desk'\) \{\s*el\.innerHTML = deskHomeHTML\(\)/)
+  // Startup lands on My Desk.
+  assert.match(js, /S\.view = 'desk'\s*renderAll\(\)/)
+  assert.match(js, /view: 'desk',/)
   // .env.local is read by the sidecar entry and is gitignored.
   const entry = fs.readFileSync(path.join(HERE, '..', 'src', 'server.mjs'), 'utf8')
   assert.match(entry, /loadEnvLocal\(path\.join\(REPO_ROOT, '\.env\.local'\)\)/)
