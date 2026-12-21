@@ -32,10 +32,9 @@ export const DEFAULT_INFERENCE = {
   tier: null, // null = default tier for the provider/model (routed or model-led)
 }
 export const DEFAULT_VOICE = { voice: DEFAULT_KOKORO_VOICE, speed: 1.0, language: 'en' }
-// Proactive offers (experimental): off by default and hidden in the UI; the
-// Settings toggle "Offers (experimental)" turns the watchers on. They only
-// ever offer, never act. morningTriageAt is the local time for the check-in.
-export const DEFAULT_FOREMAN = { enabled: false, morningTriageAt: '08:30' }
+// Proactive foreman: on by default (it only ever offers, never acts), with a
+// single switch to turn every watcher off and a local time for morning triage.
+export const DEFAULT_FOREMAN = { enabled: true, morningTriageAt: '08:30' }
 export const DEFAULT_MCP_URL = 'http://localhost:4123/api/mcp/voice/mcp'
 export const VOICE_MCP_PATH = '/api/mcp/voice/mcp'
 const LEGACY_MCP_URL = 'http://localhost:4123/api/mcp/mcp'
@@ -108,8 +107,7 @@ export function normalizeForeman(raw = {}) {
   const at = typeof r.morningTriageAt === 'string' ? r.morningTriageAt.trim() : ''
   const valid = /^([01]\d|2[0-3]):[0-5]\d$/.test(at)
   return {
-    // Offers are experimental and off unless explicitly turned on.
-    enabled: r.enabled === true,
+    enabled: r.enabled !== false,
     morningTriageAt: valid ? at : DEFAULT_FOREMAN.morningTriageAt,
   }
 }
@@ -231,7 +229,15 @@ export class SettingsStore {
     const envRegistry = env.CODEPLANS_API_KEY || env.CODEPLANS_URL || env.CODEPLANS_MCP_URL ? 'codeplans' : DEFAULT_REGISTRY
     const registry = normalizeRegistry(file.registry || envRegistry)
 
-    return { account, inference, voice, foreman, registry }
+    // The name the user typed in the setup wizard (local only). Used to greet
+    // them ("Good evening, Alex.") instead of the registry identity's name.
+    const userName = String(file.userName || '').trim().slice(0, 80)
+
+    return { account, inference, voice, foreman, registry, userName }
+  }
+
+  get userName() {
+    return this.read().userName
   }
 
   get account() {
@@ -262,8 +268,9 @@ export class SettingsStore {
 
   /** Settings safe to return over HTTP: no raw keys. */
   redacted() {
-    const { account, inference, voice, foreman, registry } = this.read()
+    const { account, inference, voice, foreman, registry, userName } = this.read()
     return {
+      userName,
       configured: Boolean((account.apiKey || account.apiKeyRef) && account.mcpUrl),
       needsSetup: !((account.apiKey || account.apiKeyRef) && account.mcpUrl),
       account: {
@@ -282,6 +289,12 @@ export class SettingsStore {
       registry,
       registries: registryOptions(),
     }
+  }
+
+  updateUserName(name) {
+    const userName = String(name || '').trim().slice(0, 80)
+    this.#writeFile({ userName })
+    return userName
   }
 
   updateAccount(account) {

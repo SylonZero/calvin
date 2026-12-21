@@ -30,16 +30,13 @@
             <button class="btn solid" type="submit" id="sendBtn">Send</button>
           </form>
         </div>
-        <div class="tog">
-          <button type="button" data-act="toggleSpeak" id="tSpeak" aria-pressed="true"><span class="box"></span>Speak replies</button>
-          <button type="button" data-act="toggleCards" id="tCards" aria-pressed="true"><span class="box"></span>Show cards</button>
-        </div>
       </div>
     </main>
     <div class="scrim" id="scrim" data-act="closeDrawer"></div>
     <aside class="side" id="side" aria-label="Context, offers, memory and history"></aside>
   </div>
   <div class="sr-only" aria-live="polite" id="caption"></div>
+  <div id="exitConfirm" class="exit-confirm" hidden></div>
   <div id="toast" class="toast" hidden></div>
 </div>
 <script type="module" src="/factory.js"></script>

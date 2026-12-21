@@ -47,9 +47,8 @@ export function suggestionEntries(intent, ctx = {}, _out = {}) {
     return list
   }
 
-  // A paused review pass (or any paused ritual) is offered as a chip only (never a spoken question).
+  // A paused review pass is offered as a chip only (never a spoken question).
   const pausedWalk = Boolean(ctx.pausedWalk?.walk && ctx.pausedWalk.walk.phase !== 'closed' && !ctx.pausedWalk.completed)
-  const pausedRitual = ctx.pausedRitual && !ctx.pausedRitual.completed ? ctx.pausedRitual : null
 
   // A running ritual drives the suggestions: the current step's prompt first.
   // Its menu is already pending in ritual state (choices), so it carries no
@@ -59,22 +58,17 @@ export function suggestionEntries(intent, ctx = {}, _out = {}) {
     const choices = ctx.ritual.choices || []
     if (choices.length) {
       for (const c of choices.slice(0, 3)) add(c.utterance, null, null)
-      add('exit', null, null)
+      add('stop the ritual', null, null)
       return list
     }
-    // Chips stay short (about 40 characters); a long step prompt becomes the
-    // input placeholder for that step instead of a chip.
-    const prompt = step?.prompt || step?.say || ''
-    if (prompt && prompt.length <= 40) add(prompt, null, null)
+    if (step?.prompt || step?.say) add(step.prompt || step.say, null, null)
     add('next step', null, null)
     if (pausedWalk) add('Resume review pass', null, null)
-    else if (pausedRitual) add(`Resume ${pausedRitual.title}`, null, null)
-    else add('exit', null, null)
+    else add('stop the ritual', null, null)
     return list
   }
 
   if (pausedWalk) add('Resume review pass', null, null)
-  else if (pausedRitual) add(`Resume ${pausedRitual.title}`, null, null)
 
   switch (intent) {
     case 'my_work':

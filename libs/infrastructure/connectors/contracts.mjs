@@ -12,7 +12,7 @@
 export const CONNECTOR_KINDS = ['registry', 'code_host', 'harness']
 
 export const CAPABILITIES = {
-  registry: ['read', 'review-decide', 'search', 'notifications', 'write-product', 'write-spec', 'write-plan', 'write-task', 'write-work-item', 'write-design-note'],
+  registry: ['read', 'review-decide', 'search', 'notifications', 'write-spec', 'write-plan', 'write-task', 'write-work-item', 'write-design-note'],
   code_host: ['read', 'read-diff'],
   harness: ['observe', 'hand-off'],
 }

@@ -158,15 +158,6 @@ const RITUAL_ALIASES = {
   'design note': 'record-a-design-note',
 }
 
-/** Every name a ritual answers to: its id, its title and its old/new aliases. */
-export function ritualNames(ritual) {
-  if (!ritual) return []
-  const aliases = Object.entries(RITUAL_ALIASES)
-    .filter(([, id]) => id === ritual.id)
-    .map(([name]) => name)
-  return [ritual.id, ritual.title, ...aliases].filter(Boolean)
-}
-
 /** Find a ritual by id, title or loose words ("spec review", "triage", "release"). */
 export function findRitual(rituals = [], query) {
   const q = String(query || '').trim().toLowerCase()

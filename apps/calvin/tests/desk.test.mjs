@@ -7,7 +7,7 @@ import { createAppServer } from '../../../libs/infrastructure/server/http-server
 import { buildDesk } from '../../../libs/infrastructure/server/desk.mjs'
 import { Orchestrator } from '../../../libs/domain/src/orchestrator.mjs'
 import { lensLabel } from '../../../libs/domain/src/skills/my-work.mjs'
-import { openDatabase, recordDecision, upsertForemanEvent, upsertProject } from '../../../libs/infrastructure/db/index.mjs'
+import { openDatabase, recordDecision, upsertForemanEvent, upsertProject, listProjects } from '../../../libs/infrastructure/db/index.mjs'
 
 const ROWS = {
   blocking: [{ key: 'code_plan:p1', subjectType: 'code_plan', subjectId: 'p1', title: 'Fix invoice PDF totals', product: 'Tally', section: 'blocking', verb: 'Review', why: ['Claude Code is already working on it'], effort: 'small', reviewId: 'r-p1', version: 1, canDecide: true, canRatify: false, rank: 1, headline: 'Fix invoice PDF totals plan needs your review.' }],
@@ -34,7 +34,9 @@ function startFakeMcp() {
       const msg = JSON.parse(body || '{}')
       let result
       if (msg.method === 'tools/list') result = { tools: [] }
-      else if (msg.method === 'tools/call' && msg.params.name === 'get_review_queue') {
+      else if (msg.method === 'tools/call' && msg.params.name === 'list_products') {
+        result = { content: [{ type: 'text', text: JSON.stringify([{ id: 'prod-tally', name: 'Tally', slug: 'tally' }, { id: 'prod-fieldkit', name: 'Fieldkit', slug: 'fieldkit' }]) }] }
+      } else if (msg.method === 'tools/call' && msg.params.name === 'get_review_queue') {
         const payload = msg.params.arguments?.section ? { items: ROWS[msg.params.arguments.section] || [], total: (ROWS[msg.params.arguments.section] || []).length } : SUMMARY
         result = { content: [{ type: 'text', text: JSON.stringify(payload) }] }
       } else if (msg.method === 'tools/call' && msg.params.name === 'get_code_plan') {
@@ -57,27 +59,6 @@ function startFakeMcp() {
             }),
           }],
         }
-      } else if (msg.method === 'tools/call' && msg.params.name === 'list_products') {
-        result = { content: [{ type: 'text', text: JSON.stringify([{ id: 'p-tally', name: 'Tally', slug: 'tally', description: 'Invoicing' }, { id: 'p-fieldkit', name: 'Fieldkit', slug: 'fieldkit', description: 'Field service' }]) }] }
-      } else if (msg.method === 'tools/call' && msg.params.name === 'list_specs') {
-        const productId = msg.params.arguments?.productId
-        const all = productId === 'p-fieldkit'
-          ? [{ id: 'f1', title: 'Offline conflict resolution', version: 1, status: 'in_review', updatedAt: '2026-12-20T08:00:00Z' }]
-          : [
-              { id: 's1', title: 'Usage-based billing', version: 2, status: 'active', updatedAt: '2026-12-20T09:00:00Z' },
-              { id: 's2', title: 'Payment retries and dunning', version: 3, status: 'in_review', updatedAt: '2026-12-19T09:00:00Z' },
-              { id: 's3', title: 'Tax calculation provider', version: 2, status: 'in_review', updatedAt: '2026-12-18T09:00:00Z' },
-              { id: 's4', title: 'Invoice PDF redesign', version: 1, status: 'in_review', updatedAt: '2026-12-17T09:00:00Z' },
-              { id: 's5', title: 'Webhook signing v2', version: 1, status: 'in_review', updatedAt: '2026-12-16T09:00:00Z' },
-              { id: 's6', title: 'Audit log retention', version: 2, status: 'in_review', updatedAt: '2026-12-15T09:00:00Z' },
-            ]
-        result = { content: [{ type: 'text', text: JSON.stringify({ items: all, total: all.length }) }] }
-      } else if (msg.method === 'tools/call' && msg.params.name === 'list_code_plans') {
-        const productId = msg.params.arguments?.productId
-        const all = productId === 'p-fieldkit'
-          ? [{ id: 'p4', title: 'Offline conflict resolution', revision: 1, status: 'draft', updatedAt: '2026-12-20T08:00:00Z' }]
-          : [{ id: 'p1', title: 'Fix invoice PDF totals', revision: 1, status: 'draft', updatedAt: '2026-12-20T07:00:00Z' }]
-        result = { content: [{ type: 'text', text: JSON.stringify(all) }] }
       } else result = { content: [{ type: 'text', text: '[]' }] }
       res.writeHead(200, { 'Content-Type': 'text/event-stream' })
       res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result })}\n\n`)
@@ -108,7 +89,7 @@ async function jsonReq(url, method, body) {
   return { status: res.status, data: await res.json() }
 }
 
-async function startApp(t, { db = null } = {}) {
+async function startApp(t, { db = null, env = {} } = {}) {
   const mcp = await startFakeMcp()
   const app = createAppServer({
     appId: 'calvin',
@@ -119,7 +100,7 @@ async function startApp(t, { db = null } = {}) {
     settingsFile: null,
     settings: null,
     db,
-    env: { CODEPLANS_MCP_URL: `http://127.0.0.1:${mcp.address().port}/api/mcp/voice/mcp`, CODEPLANS_API_KEY: 'cpk_test', VOICE_HTTP_URL: 'http://127.0.0.1:1' },
+    env: { CODEPLANS_MCP_URL: `http://127.0.0.1:${mcp.address().port}/api/mcp/voice/mcp`, CODEPLANS_API_KEY: 'cpk_test', VOICE_HTTP_URL: 'http://127.0.0.1:1', ...env },
     Orchestrator,
     sectionLabel: lensLabel,
     harnessAdapter: fakeHarnessAdapter(),
@@ -199,7 +180,7 @@ test('/api/desk returns the queue with plain labels and running flags, sessions,
 
   // Connections, offers, projects.
   assert.deepEqual(d.connections, { codeplans: 'ok', agent: true, voice: false })
-  assert.equal(d.offers.enabled, false, 'offers are off by default (Offers experimental)')
+  assert.equal(d.offers.enabled, true)
   assert.equal(d.offers.pending, null)
   assert.equal(d.projects.active.name, 'Tally')
   assert.equal(d.projects.list.length, 1)
@@ -268,7 +249,9 @@ test('/api/history searches past sessions and decisions with dates', async (t) =
   assert.ok(res.data.matches.every((m) => typeof m.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(m.date)))
 
   const empty = await jsonReq(`${base}/api/history?q=`, 'GET')
-  assert.deepEqual(empty.data.matches, [])
+  assert.ok(empty.data.matches.length >= 3, 'an empty query returns the latest items, newest first')
+  assert.equal(empty.data.matches[0].text, 'Ritual completed: Queue walkthrough')
+  assert.ok(empty.data.matches.some((m) => m.kindId === 'decision'), 'the recorded decision is visible without a query')
 
   const ritual = await jsonReq(`${base}/api/history?q=walkthrough`, 'GET')
   assert.equal(ritual.data.matches[0].kind, 'Ritual')
@@ -342,85 +325,66 @@ test('review pass pauses for a plan request: /api/turn returns pausedWalkthrough
   assert.equal(res.data.state.pausedWalkthrough, null)
 })
 
-test('round 4: direct ritual actions over /api/turn — Run pauses the pass and starts the ritual; Exit returns home; Resume goes back', async (t) => {
-  const { base } = await startApp(t)
-  const sessionId = await startSession(base)
-  const turn = (text, extra = {}) => jsonReq(`${base}/api/turn`, 'POST', { sessionId, modality: 'text', text, ...extra })
+test('SHOW_INCOMPLETE_FEATURES flag: off unless set, exposed on /api/config as flags.showIncompleteFeatures', async (t) => {
+  const off = await startApp(t)
+  const offCfg = await jsonReq(`${off.base}/api/config`, 'GET')
+  assert.equal(offCfg.data.flags.showIncompleteFeatures, false, 'unset → incomplete features hidden')
 
-  // Walk to item 2 of 3.
-  let res = await turn('Start a review pass')
-  assert.equal(res.data.state.walkthrough.cursor, 0)
-  await turn('Next one') // skip item 1
-  res = await turn('Yes') // opens item 2
-  assert.equal(res.data.state.walkthrough.cursor, 1)
-  assert.match(res.data.spoken, /^Item 2 of 3\./)
+  const on = await startApp(t, { env: { SHOW_INCOMPLETE_FEATURES: 'true' } })
+  const onCfg = await jsonReq(`${on.base}/api/config`, 'GET')
+  assert.equal(onCfg.data.flags.showIncompleteFeatures, true)
 
-  // Run on "Start a project" is a direct action: no router, no model.
-  res = await turn('Started: Start a project', { modality: 'card', direct: { type: 'start_ritual', ritualId: 'start-a-project' } })
-  assert.equal(res.status, 200)
-  assert.equal(res.data.intent, 'start_ritual')
-  assert.equal(res.data.state.ritual.id, 'start-a-project')
-  assert.equal(res.data.state.ritual.stepIndex, 0)
-  assert.equal(res.data.state.walkthrough, null)
-  assert.equal(res.data.state.pausedWalkthrough.label, 'Review pass paused · item 2 of 3')
-  assert.match(res.data.spoken, /^Started: Start a project\./)
-  assert.equal(res.data.spoken.includes('Item 2 of 3'), false, 'the item speech is not repeated')
-
-  // Exit pauses the active ritual and returns home; the Resume row is in state.
-  res = await turn('Exit: Start a project', { modality: 'card', direct: { type: 'exit_ritual' } })
-  assert.equal(res.data.intent, 'exit_ritual')
-  assert.equal(res.data.state.ritual, null)
-  assert.equal(res.data.state.pausedWalkthrough.label, 'Review pass paused · item 2 of 3')
-  assert.equal(res.data.state.pausedRitual.label, 'Start a project paused · step 1 of 2')
-
-  // Resume review pass returns to item 2.
-  res = await turn('Resume review pass')
-  assert.equal(res.data.intent, 'walkthrough_resume')
-  assert.equal(res.data.state.walkthrough.cursor, 1)
-  assert.equal(res.data.state.walkthrough.phase, 'item')
-  assert.equal(res.data.state.pausedWalkthrough, null)
-
-  // Typed "exit" works through the same endpoint (keyword, no model).
-  res = await turn('exit')
-  assert.equal(res.data.intent, 'exit_ritual')
-  assert.equal(res.data.state.ritual, null)
-  assert.equal(res.data.state.pausedWalkthrough.label, 'Review pass paused · item 2 of 3')
-
-  // The Calvin breadcrumb (home) is the same as Exit.
-  res = await turn('Resume review pass')
-  assert.equal(res.data.state.walkthrough.cursor, 1)
-  res = await turn('Home', { modality: 'card', direct: { type: 'home' } })
-  assert.equal(res.data.intent, 'exit_ritual')
-  assert.equal(res.data.state.ritual, null)
-  assert.equal(res.data.state.pausedWalkthrough.label, 'Review pass paused · item 2 of 3')
+  const no = await startApp(t, { env: { SHOW_INCOMPLETE_FEATURES: 'false' } })
+  const noCfg = await jsonReq(`${no.base}/api/config`, 'GET')
+  assert.equal(noCfg.data.flags.showIncompleteFeatures, false)
 })
 
-test('round 5 (B): /api/products lists the registry products with recent specs/plans and per-product folders; local projects migrate by name', async (t) => {
+test('setup name: PUT /api/settings/user-name is what the session greeting uses', async (t) => {
+  const { base } = await startApp(t)
+  const saved = await jsonReq(`${base}/api/settings/user-name`, 'PUT', { name: '  Priya  ' })
+  assert.equal(saved.status, 200)
+  assert.equal(saved.data.ok, true)
+  assert.equal(saved.data.userName, 'Priya')
+  assert.equal(saved.data.settings.userName, 'Priya')
+
+  const cfg = await jsonReq(`${base}/api/settings`, 'GET')
+  assert.equal(cfg.data.userName, 'Priya')
+
+  const session = await jsonReq(`${base}/api/session`, 'POST', { userId: 'api-key' })
+  assert.equal(session.status, 200)
+  assert.match(session.data.greeting, /^Good (morning|afternoon|evening), Priya\./)
+  assert.equal(session.data.user.name, 'Priya', 'the conversation addresses the user by the local name')
+})
+
+test('product is the only level: local projects attach by name; the product comes from the registry, never the project', async (t) => {
   const db = openDatabase()
   t.after(() => db.close())
-  // An existing local project named after a registry product attaches its folder;
-  // anything else stays an unattached setting (never a nav level).
-  upsertProject(db.db, { name: 'Tally', repoPath: '/Users/alex/code/tally', active: true })
-  upsertProject(db.db, { name: 'Wonderworks Task Manager', repoPath: '/Users/alex/code/wonderworks', active: false })
+  // A project named like a registry product, and an unrelated local project that is active.
+  upsertProject(db.db, { name: 'Tally', repoPath: '/repo/tally', active: false })
+  upsertProject(db.db, { name: 'Wonderworks Task Manager', repoPath: '/repo/wonderworks', active: true })
   const { base } = await startApp(t, { db })
-  const res = await jsonReq(`${base}/api/products`, 'GET')
+  const res = await jsonReq(`${base}/api/session`, 'POST', { userId: 'api-key' })
   assert.equal(res.status, 200)
-  const products = res.data.products
-  assert.deepEqual(products.map((p) => p.name), ['Tally', 'Fieldkit'])
-  const tally = products.find((p) => p.name === 'Tally')
-  const fieldkit = products.find((p) => p.name === 'Fieldkit')
-  assert.equal(tally.folder, '/Users/alex/code/tally', 'the matching local project folder attaches to the product')
-  assert.equal(fieldkit.folder, '')
-  assert.deepEqual(res.data.unattached, [{ name: 'Wonderworks Task Manager', repoPath: '/Users/alex/code/wonderworks' }])
-  // 5 most recent specs and plans, newest first.
-  assert.equal(tally.specs.length, 5)
-  assert.equal(tally.specs[0].title, 'Usage-based billing')
-  assert.equal(tally.specs.some((x) => x.title === 'Audit log retention'), false, 'the 6th spec is left out')
-  assert.equal(tally.plans[0].title, 'Fix invoice PDF totals')
-  assert.deepEqual(fieldkit.specs.map((x) => x.title), ['Offline conflict resolution'])
-  // The folder is stored against the product id.
-  const put = await jsonReq(`${base}/api/products/folder`, 'PUT', { productId: 'p-fieldkit', repoPath: '/Users/alex/code/fieldkit' })
-  assert.equal(put.status, 200)
-  const again = await jsonReq(`${base}/api/products`, 'GET')
-  assert.equal(again.data.products.find((p) => p.name === 'Fieldkit').folder, '/Users/alex/code/fieldkit')
+  // The product on screen is the registry product — not "Wonderworks Task Manager".
+  assert.equal(res.data.state.product.name, 'Tally')
+  assert.equal(res.data.state.product.id, 'prod-tally')
+  // Tally's folder attached to the Tally product; the unrelated project stays unattached.
+  const projects = listProjects(db.db)
+  const tally = projects.find((p) => p.name === 'Tally')
+  assert.equal(tally.registryProductId, 'prod-tally')
+  assert.equal(tally.repoPath, '/repo/tally')
+  const other = projects.find((p) => p.name === 'Wonderworks Task Manager')
+  assert.equal(other.registryProductId, null)
+  assert.equal(other.repoPath, '/repo/wonderworks')
+})
+
+test('/api/turn accepts the direct stop_ritual action without a text', async (t) => {
+  const { base } = await startApp(t)
+  const sessionId = await startSession(base)
+  const res = await jsonReq(`${base}/api/turn`, 'POST', { sessionId, direct: 'stop_ritual', modality: 'card' })
+  assert.equal(res.status, 200)
+  assert.equal(res.data.intent, 'stop_ritual')
+  assert.match(res.data.spoken, /No ritual is running/)
+  const plain = await jsonReq(`${base}/api/turn`, 'POST', { sessionId, modality: 'text' })
+  assert.equal(plain.status, 400, 'text is still required for a normal turn')
 })
