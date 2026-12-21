@@ -15,6 +15,7 @@
  *   CALVIN_SETTINGS_FILE  settings file (desktop passes config.json); in-memory when unset
  */
 
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createAppServer } from '../../../libs/infrastructure/server/http-server.mjs'
@@ -26,6 +27,31 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const APP_ROOT = path.resolve(__dirname, '..')
 const REPO_ROOT = path.resolve(APP_ROOT, '..', '..')
 const PORT = Number(process.env.PORT || 4177)
+
+/**
+ * Local, uncommitted settings: a `.env.local` at the repo root (gitignored)
+ * with KEY=VALUE lines. Existing environment variables win, so the shell can
+ * always override a flag for one run. Missing file is fine.
+ */
+function loadEnvLocal(file, env = process.env) {
+  let text = ''
+  try {
+    text = fs.readFileSync(file, 'utf8')
+  } catch {
+    return
+  }
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line || line.startsWith('#')) continue
+    const eq = line.indexOf('=')
+    if (eq <= 0) continue
+    const key = line.slice(0, eq).trim()
+    let value = line.slice(eq + 1).trim()
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1)
+    if (key && env[key] === undefined) env[key] = value
+  }
+}
+loadEnvLocal(path.join(REPO_ROOT, '.env.local'))
 
 const app = createAppServer({
   appId: 'calvin',

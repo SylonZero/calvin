@@ -710,6 +710,12 @@ function renderTop() {
 }
 
 // ---------- render: desk ----------
+// Feature flag from the server (SHOW_INCOMPLETE_FEATURES in .env.local): off
+// unless turned on, so features still being finished stay out of the demo.
+function showIncomplete() {
+  return S.cfg?.flags?.showIncompleteFeatures === true
+}
+
 function renderDesk() {
   const el = $('desk')
   if (!el) return
@@ -717,7 +723,7 @@ function renderDesk() {
     el.innerHTML = `
       <div class="dsec"><div class="dsec-h"><span class="eyebrow">Waiting on you</span></div><p class="empty">Nothing yet. Once your spec registry is connected, anything that needs your decision shows up here.</p></div>
       <div class="dsec"><div class="dsec-h"><span class="eyebrow">Running</span></div><p class="empty">No coding sessions. When Calvin hands work to Claude Code, you can follow it here.</p></div>
-      <div class="dsec"><div class="dsec-h"><span class="eyebrow">To review</span></div><p class="empty">Nothing yet.</p></div>
+      ${showIncomplete() ? '<div class="dsec"><div class="dsec-h"><span class="eyebrow">To review</span></div><p class="empty">Nothing yet.</p></div>' : ''}
       <div class="dsec"><div class="dsec-h"><span class="eyebrow">Recorded today</span></div><p class="empty">Nothing recorded.</p></div>
       <div class="dfoot"><span>Offers ${S.offersOpen ? 'on' : 'off'}</span><button class="switch" role="switch" aria-checked="${S.offersOpen}" aria-label="Proactive offers" data-act="toggleOffers"></button></div>`
     return
@@ -750,13 +756,13 @@ function renderDesk() {
         const pct = s.total > 0 ? Math.min(100, Math.round((s.done / s.total) * 100)) : 0
         return `<button class="ditem" data-act="sugg" data-v="${esc(click)}"><span class="k">${label}</span><span class="t">${esc(s.title)}</span><span class="s">${s.total > 0 ? `${s.done} of ${s.total} tasks` : esc(s.lastMessage || 'No tasks reported yet')}</span>${s.total > 0 ? `<span class="bar" aria-hidden="true"><i style="width:${pct}%"></i></span>` : ''}</button>`
       }).join('') : '<p class="empty">Nothing running.</p>'}</div>
-    <div class="dsec"><div class="dsec-h"><span class="eyebrow">To review</span><span class="n">${openCount}</span></div>
+    ${showIncomplete() ? `<div class="dsec"><div class="dsec-h"><span class="eyebrow">To review</span><span class="n">${openCount}</span></div>
       ${pausedWalk() ? `<button class="ditem" data-act="sugg" data-v="Resume review pass"><span class="k">Review pass paused</span><span class="t">item ${Number(pausedWalk().cursor) + 1} of ${Number(pausedWalk().total) || 1}</span><span class="s">Resume</span></button>` : ''}
       ${sections.filter((s) => SECTION_ORDER.includes(s.section)).map((s) => {
         return `<div class="qrow ${s.section === 'blocking' && String(s.label || '').toLowerCase() === 'needs your decision' ? 'blk' : ''}"><span>${esc(s.label || KIND_FALLBACK[s.section] || s.section)}</span><b>${Number(s.count) || 0}</b></div>`
       }).join('')}
       ${openCount && !activeWalk ? '<button class="btn full" data-act="sugg" data-v="Start a review pass" style="margin-top:4px">Start a pass</button>' : ''}
-      ${activeWalk ? '<p class="empty">Pass in progress</p>' : ''}${!openCount ? '<p class="empty">All clear.</p>' : ''}</div>
+      ${activeWalk ? '<p class="empty">Pass in progress</p>' : ''}${!openCount ? '<p class="empty">All clear.</p>' : ''}</div>` : ''}
     <div class="dsec"><div class="dsec-h"><span class="eyebrow">Recorded today</span><span class="n">${records.length}</span></div>
       ${records.length ? records.map((r) => `<div class="rec">${ICON.check}<span><span class="rk">${esc(r.kind)} · </span>${esc(r.title)}</span></div>`).join('') : '<p class="empty">Nothing recorded yet today.</p>'}</div>
     <div class="dfoot"><span>Offers ${S.offersOpen ? 'on' : 'off'}</span><button class="switch" role="switch" aria-checked="${S.offersOpen}" aria-label="Proactive offers" data-act="toggleOffers"></button></div>`
@@ -1122,7 +1128,7 @@ function renderPanel() {
       b += `<div class="psec"><span class="eyebrow">${esc(ritual.title)} · step ${Math.min(ritual.stepIndex + 1, ritual.steps.length)} of ${ritual.steps.length}</span><ol class="rsteps">${ritual.steps.map((s, i) => `<li class="${s.status === 'done' ? 'done' : s.status === 'now' ? 'now' : ''}"><span class="n">${s.status === 'done' ? '✓' : i + 1}</span>${esc(s.title)}</li>`).join('')}</ol></div>`
     }
     const lenses = lensChips(st.lenses)
-    b += `<div class="psec"><span class="eyebrow">Look at this as</span><div class="chips">${lenses.map((l) => `<button class="chip" data-act="lens" data-v="${esc(l.value)}">${esc(l.label)}</button>`).join('')}</div></div>`
+    if (showIncomplete()) b += `<div class="psec"><span class="eyebrow">Look at this as</span><div class="chips">${lenses.map((l) => `<button class="chip" data-act="lens" data-v="${esc(l.value)}">${esc(l.label)}</button>`).join('')}</div></div>`
     const rituals = S.cfg?.rituals || []
     if (rituals.length) {
       b += `<div class="psec"><span class="eyebrow">Start a ritual</span><ul class="plist">${rituals.map((r) => `<li><div class="row"><span class="t">${esc(r.title)}${r.learned ? ' <span class="newtag">by Calvin</span>' : ''}</span><button class="btn" data-act="sugg" data-v="Start the ${esc(r.title)} ritual">Run</button></div><span class="s">${esc(r.description || '')}${r.steps ? ` · ${r.steps} step${r.steps === 1 ? '' : 's'}` : ''}</span></li>`).join('')}</ul></div>`
