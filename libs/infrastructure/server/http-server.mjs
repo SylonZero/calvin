@@ -808,8 +808,11 @@ export function createAppServer({
         // Cloud providers (model-led) do not expose the routed route/respond API:
         // the sample test is a one-shot tool-less chat call.
         if (typeof provider.chatWithTools === 'function' && typeof provider.route !== 'function') {
-          const res = await provider.chatWithTools({ messages: [{ role: 'user', content: sampleUtterance }], tools: [], maxTokens: 120 })
-          return sendJson(res, 200, { ok: true, model: provider.model, route: { ok: true, intent: 'model-led', confidence: 1, reason: 'model-led provider' }, speech: res.content || '', humanized: true })
+          // `out`, not `res` — the HTTP response is also called `res` here, and
+          // shadowing it made the sample test fail with "res.writeHead is not a
+          // function" on every cloud (model-led) provider.
+          const out = await provider.chatWithTools({ messages: [{ role: 'user', content: sampleUtterance }], tools: [], maxTokens: 120 })
+          return sendJson(res, 200, { ok: true, model: provider.model, route: { ok: true, intent: 'model-led', confidence: 1, reason: 'model-led provider' }, speech: out.content || '', humanized: true })
         }
         const route = await provider.route({ utterance: sampleUtterance, context: sampleContext })
         const checked = validateInferredRoute(route, { lenses: sampleContext.lenses })
