@@ -468,10 +468,12 @@ export function annotateQueueRows(queue, labels = []) {
 /** Past-session search for the History tab (read-only HTTP twin of search_past_sessions). */
 export function buildHistory({ sessionSearch = null, query = '', limit = 10 } = {}) {
   const q = String(query || '').trim()
-  if (!sessionSearch || !q) return { query: q, matches: [] }
+  if (!sessionSearch) return { query: q, matches: [] }
   let res = { matches: [] }
   try {
-    res = sessionSearch.search(q, { limit })
+    // With no query, History opens on the latest items (decisions included),
+    // so something recorded today is visible without typing.
+    res = q ? sessionSearch.search(q, { limit }) : sessionSearch.recent({ limit })
   } catch {
     res = { matches: [] }
   }

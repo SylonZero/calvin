@@ -32,7 +32,6 @@ export function createContext({ user = null } = {}) {
     lastSection: null, // { specId, slug, heading, title } of the section last read
     ritual: null, // active ritual: { id, title, role, allowedTools, steps, stepIndex, completed, startedAt }
     pausedWalk: null, // the paused review pass (a whole queue-walkthrough ritual with its walk) while another task runs
-    pausedRitual: null, // any other ritual paused by Exit or by starting another ritual (keeps its step)
     awaitingFeatureTopic: false, // Build a feature asked "what should people be able to do?" and waits for the idea
     lastCheckedAt: null, // checkedAt from the last get_my_work / list_notifications (for `since`)
     walkthroughCheckedAt: null, // checkedAt saved by the last queue walkthrough sitting (for `since`)
@@ -134,10 +133,10 @@ export function contextSummary(ctx) {
     product: ctx.activeProduct,
     asset: ctx.activeAsset,
     focus: ctx.focusReview
-      ? { title: ctx.focusReview.title, subjectType: ctx.focusReview.subjectType, version: ctx.focusReview.version, running: Boolean(ctx.focusReview.running), productName: ctx.focusReview.productName || null }
+      ? { title: ctx.focusReview.title, subjectType: ctx.focusReview.subjectType, version: ctx.focusReview.version, running: Boolean(ctx.focusReview.running) }
       : null,
     ritual: ctx.ritual
-      ? { id: ctx.ritual.id, title: ctx.ritual.title, role: ctx.ritual.role, stepIndex: ctx.ritual.stepIndex, total: ctx.ritual.steps.length, completed: Boolean(ctx.ritual.completed), prompt: ctx.ritual.completed ? null : ctx.ritual.steps[ctx.ritual.stepIndex]?.prompt || ctx.ritual.steps[ctx.ritual.stepIndex]?.say || null, steps: ctx.ritual.steps.map((s, i) => ({ id: s.id, title: s.title, status: ctx.ritual.completed || i < ctx.ritual.stepIndex ? 'done' : i === ctx.ritual.stepIndex ? 'now' : 'todo' })) }
+      ? { id: ctx.ritual.id, title: ctx.ritual.title, role: ctx.ritual.role, stepIndex: ctx.ritual.stepIndex, total: ctx.ritual.steps.length, completed: Boolean(ctx.ritual.completed), steps: ctx.ritual.steps.map((s, i) => ({ id: s.id, title: s.title, status: ctx.ritual.completed || i < ctx.ritual.stepIndex ? 'done' : i === ctx.ritual.stepIndex ? 'now' : 'todo' })) }
       : null,
     pendingConfirmation: ctx.pendingConfirmation
       ? {
@@ -188,14 +187,6 @@ export function contextSummary(ctx) {
         handled: (w.outcomes || []).length,
         label: `Review pass paused · item ${cursor + 1} of ${Math.max(total, 1)}`,
       }
-    })(),
-    // Any other ritual paused by Exit or a new ritual start: keeps its step.
-    pausedRitual: (() => {
-      const p = ctx.pausedRitual
-      if (!p || p.completed) return null
-      const total = p.steps?.length || 1
-      const step = Math.min((Number(p.stepIndex) || 0) + 1, total)
-      return { id: p.id, title: p.title, stepIndex: Number(p.stepIndex) || 0, total, step, label: `${p.title} paused · step ${step} of ${total}` }
     })(),
     pendingOffer: ctx.pendingOffer
       ? {

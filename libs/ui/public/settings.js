@@ -52,7 +52,7 @@ export function registryBaseUrl(account) {
   }
 }
 
-export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = () => {}, openPanel = null }) {
+export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = () => {} }) {
   /** @type {{ id: string, title: string, render: (el: HTMLElement, ctx: object) => void }[]} */
   const sections = []
   let settings = null
@@ -312,7 +312,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
       el.className = 'settings-section'
       el.dataset.section = section.id
       body.appendChild(el)
-      section.render(el, { settings, refresh, api, toast, openPanel, onSettingsChanged: async () => { await refresh(); await onSettingsChanged(settings) } })
+      section.render(el, { settings, refresh, api, toast, onSettingsChanged: async () => { await refresh(); await onSettingsChanged(settings) } })
     }
     for (const [id, title, note] of [
       ['inference', 'Inference', 'Optional local inference provider and model — available in the next iteration.'],
@@ -345,7 +345,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
 
   // ---------- First-run wizard ----------
   const WIZARD_STEPS = [
-    { id: 'project', title: 'What are you building?' },
+    { id: 'name', title: 'What should Calvin call you?' },
     { id: 'welcome', title: 'Spec registry' },
     { id: 'inference', title: 'Model' },
     { id: 'harness', title: 'Claude Code' },
@@ -355,7 +355,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
   let wizardIndex = 0
   let wizardAccountState = { status: 'idle' }
   let wizardSkippedTest = false
-  let wizardProject = { name: '', repoPath: '' }
+  let wizardName = String(settings?.userName || '')
 
   function renderWizard() {
     const step = WIZARD_STEPS[wizardIndex]
@@ -366,35 +366,30 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     body.innerHTML = ''
     foot.innerHTML = ''
 
-    if (step.id === 'project') {
+    if (step.id === 'name') {
       body.innerHTML = `
-        <p class="summary">Tell Calvin what you are building and where the code lives. It keeps this project's registry product, code host and Claude Code sessions together.</p>
-        <label for="wizProjectName">Project name
-          <input id="wizProjectName" type="text" autocomplete="off" placeholder="e.g. My first app" value="${esc(wizardProject.name)}" />
+        <p class="summary">Calvin greets you by your first name (for example, “Good evening, Alex.”).</p>
+        <label for="wizUserName">Your name
+          <input id="wizUserName" type="text" autocomplete="off" placeholder="e.g. Alex" value="${esc(wizardName)}" />
         </label>
-        <label for="wizRepoPath">Repository folder
-          <input id="wizRepoPath" type="text" autocomplete="off" placeholder="/Users/you/code/my-app" value="${esc(wizardProject.repoPath)}" />
-        </label>
-        <p class="hint" id="wizProjectNote" hidden></p>`
+        <p class="hint" id="wizNameNote" hidden></p>`
       foot.innerHTML = `
         <button class="btn" id="wizSkip">Skip for now</button>
         <button class="btn primary" id="wizNext">Next</button>`
       foot.querySelector('#wizSkip').addEventListener('click', () => { wizardIndex++; renderWizard() })
       foot.querySelector('#wizNext').addEventListener('click', async () => {
-        wizardProject = { name: body.querySelector('#wizProjectName').value.trim(), repoPath: body.querySelector('#wizRepoPath').value.trim() }
-        if (!wizardProject.name) {
-          const note = body.querySelector('#wizProjectNote')
-          note.hidden = false
-          note.textContent = 'Give the project a name to continue, or skip for now.'
-          return
-        }
-        try {
-          await api('/api/projects', { name: wizardProject.name, repoPath: wizardProject.repoPath })
-        } catch (err) {
-          const note = body.querySelector('#wizProjectNote')
-          note.hidden = false
-          note.textContent = err.message || 'Could not save the project'
-          return
+        wizardName = body.querySelector('#wizUserName').value.trim()
+        if (wizardName) {
+          try {
+            await api('/api/settings/user-name', { name: wizardName }, 'PUT')
+            await refresh()
+            await onSettingsChanged(settings)
+          } catch (err) {
+            const note = body.querySelector('#wizNameNote')
+            note.hidden = false
+            note.textContent = err.message || 'Could not save your name'
+            return
+          }
         }
         wizardIndex++
         renderWizard()
@@ -422,7 +417,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
         resultEl.className = 'test-result'
         resultEl.textContent = 'Downloading and starting local CodePlans…'
         try {
-          const res = await api('/api/local-codeplans/setup', { projectName: wizardProject.name || 'My first project' }, 'POST')
+          const res = await api('/api/local-codeplans/setup', { projectName: 'My first project' }, 'POST')
           if (!res.ok) throw new Error(res.error || 'Local CodePlans setup failed')
           // The local instance mints a review key and an author-scoped write key.
           await saveAccount(
@@ -507,7 +502,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
       body.innerHTML = `
         <p class="summary">Calvin is ready.</p>
         <ul class="summary-list">
-          <li><strong>Project:</strong> ${esc(wizardProject.name || 'not set')}${wizardProject.repoPath ? ` — ${esc(wizardProject.repoPath)}` : ''}</li>
+          <li><strong>Your name:</strong> ${esc(s.userName || wizardName || 'not set')}</li>
           <li><strong>Spec registry:</strong> CodePlans${s.account?.url || s.account?.mcpUrl ? ` — ${esc(s.account.url || s.account.mcpUrl)}` : ' — not connected'}${s.account?.name ? ` (${esc(s.account.name)})` : ''}</li>
           <li><strong>Inference:</strong> ${s.inference?.enabled ? `${esc(s.inference.provider)} · ${esc(s.inference.model)}` : 'off (built-in replies only)'}</li>
           <li><strong>Voice:</strong> ${esc(s.voice?.voice || 'af_heart')} · speed ${esc(s.voice?.speed ?? 1)} · ${esc(s.voice?.language || 'en')}</li>
@@ -535,6 +530,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     wizardIndex = startAt
     wizardAccountState = { status: 'idle' }
     wizardSkippedTest = false
+    wizardName = String(settings?.userName || '')
     renderWizard()
     updateWizardFoot()
     wizard.hidden = false
@@ -977,31 +973,18 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
   }
   sections.push({ id: 'memory', title: 'Memory', render: renderMemorySection })
 
-  // ---------- History: reachable from Settings (and ⌘K) ----------
-  function renderHistorySection(el, ctx) {
-    el.innerHTML = `
-      <h3>History</h3>
-      <p class="hint">Search past sessions, plans, hand-offs, explanations and decisions. Also available from ⌘K.</p>
-      <div class="section-actions"><button type="button" class="btn" id="openHistoryPanel">Open history</button></div>`
-    el.querySelector('#openHistoryPanel').addEventListener('click', () => {
-      closeSettings()
-      ctx.openPanel?.('history')
-    })
-  }
-  sections.push({ id: 'history', title: 'History', render: renderHistorySection })
-
-  // ---------- Offers (experimental): proactive offers, off by default ----------
+  // ---------- Engineering assistant (proactive offers) ----------
   function renderForemanSection(el, ctx) {
-    const f = ctx.settings?.foreman || { enabled: false, morningTriageAt: '08:30' }
+    const f = ctx.settings?.foreman || { enabled: true, morningTriageAt: '08:30' }
     el.innerHTML = `
-      <h3>Offers (experimental)</h3>
-      <p class="hint">Off by default. When on, Calvin watches your Claude Code sessions, blocking reviews and scheduled rituals, and offers to act (the bell in the top bar, the Offers panel and the switch in the left rail appear). It never acts on its own — every offer waits for your yes.</p>
-      <label class="radio-card"><input type="checkbox" id="foremanEnabled" ${f.enabled ? 'checked' : ''} /><span><strong>Offers (experimental)</strong><small>Offer to act when something finishes, becomes blocking, or is due.</small></span></label>
-      <label for="foremanTriageAt">Morning check-in time <small class="hint">(local time, 24-hour)</small>
+      <h3>Engineering assistant</h3>
+      <p class="hint">Calvin watches your Claude Code sessions, blocking reviews and scheduled rituals, and offers to act. It never acts on its own — every offer waits for your yes. Turn it off here to stop all proactive offers.</p>
+      <label class="radio-card"><input type="checkbox" id="foremanEnabled" ${f.enabled ? 'checked' : ''} /><span><strong>Proactive offers</strong><small>Offers to act when something finishes, becomes blocking, or is due.</small></span></label>
+      <label for="foremanTriageAt">Morning triage time <small class="hint">(local time, 24-hour)</small>
         <input id="foremanTriageAt" type="time" value="${esc(f.morningTriageAt || '08:30')}" />
       </label>
       <div class="section-actions">
-        <button type="button" class="btn primary" id="foremanSave">Save offers settings</button>
+        <button type="button" class="btn primary" id="foremanSave">Save engineering assistant settings</button>
         <span class="test-result" id="foremanResult" aria-live="polite"></span>
       </div>`
     const enabledEl = el.querySelector('#foremanEnabled')
@@ -1015,17 +998,17 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
       try {
         const res = await api('/api/settings/foreman', { enabled: enabledEl.checked, morningTriageAt: timeEl.value }, 'PUT')
         if (!res.ok) return setResult(`✗ ${res.error?.message || 'Could not save'}`, 'error')
-        setResult(res.foreman?.enabled ? '✓ Saved — offers are on' : '✓ Saved — offers are off', 'ok')
+        setResult(res.foreman?.enabled ? '✓ Saved — engineering assistant is on' : '✓ Saved — engineering assistant is off', 'ok')
         await ctx.refresh?.()
         await ctx.onSettingsChanged?.()
-        toast(res.foreman?.enabled ? 'Offers on' : 'Offers off — no proactive offers')
+        toast(res.foreman?.enabled ? 'Engineering assistant on' : 'Engineering assistant off — no proactive offers')
       } catch (err) {
         setResult(`✗ ${err.message}`, 'error')
       }
     })
   }
 
-  sections.push({ id: 'foreman', title: 'Offers (experimental)', render: renderForemanSection })
+  sections.push({ id: 'foreman', title: 'Engineering assistant', render: renderForemanSection })
 
   return {
     registerSection(section) {

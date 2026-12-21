@@ -738,8 +738,8 @@ tools: approve_spec, decide_review
   assert.equal(yes.state.ritual.completed, true)
 
   const stop = await o.handle('stop the ritual')
-  assert.equal(stop.intent, 'exit_ritual')
-  assert.equal(stop.state.ritual, null, 'exit returns home; a completed ritual is not kept as paused')
+  assert.equal(stop.intent, 'stop_ritual')
+  assert.equal(stop.state.ritual, null)
 })
 
 test('a smart review brief is added when inference summarize is available', async () => {

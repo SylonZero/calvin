@@ -421,10 +421,9 @@ test('queue walkthrough: stop the ritual and reset still work through the determ
   await o.handle('Start the queue walkthrough', { modality: 'text' })
   await o.handle('Yes', { modality: 'text' })
   let res = await o.handle('Stop the ritual', { modality: 'text' })
-  assert.equal(res.intent, 'exit_ritual')
-  assert.match(res.spoken, /Review pass paused at item 1 of 12\./)
-  assert.equal(o.ctx.ritual, null, 'exiting returns home')
-  assert.equal(res.state.pausedWalkthrough.label, 'Review pass paused · item 1 of 12', 'the pass is kept as paused so it can be resumed')
+  assert.equal(res.intent, 'stop_ritual')
+  assert.match(res.spoken, /Stopped the Review pass ritual\./)
+  assert.equal(o.ctx.ritual, null)
   // Cancel while a read-back is pending records nothing.
   await o.handle('Start the queue walkthrough', { modality: 'text' })
   await o.handle('Yes', { modality: 'text' })
@@ -436,4 +435,43 @@ test('queue walkthrough: stop the ritual and reset still work through the determ
   res = await o.handle('Reset', { modality: 'text' })
   assert.equal(res.intent, 'reset')
   assert.equal(o.ctx.ritual, null)
+})
+
+test('product follows the item on screen: the walkthrough switches the active product to the item\'s product', async () => {
+  // Opening a Tally item while Fieldkit is active switches to Tally.
+  const a = makeOrchestrator(scriptedProvider([]), { checkedAt: SITTING_CONSTANTS.CHECKED_AT_LAST })
+  a.o.ctx.activeProduct = { id: 'prod-fieldkit', name: 'Fieldkit', slug: 'fieldkit' }
+  await a.o.handle('Start the queue walkthrough', { modality: 'text' })
+  await a.o.handle('Yes', { modality: 'text' })
+  assert.equal(a.o.ctx.focusReview.subjectId, 'p1')
+  assert.equal(a.o.ctx.activeProduct.name, 'Tally')
+  assert.equal(a.o.ctx.activeProduct.id, 'prod-tally')
+
+  // Starting on the Fieldkit item (fourth in the sitting) switches back to Fieldkit.
+  const b = makeOrchestrator(scriptedProvider([]), { checkedAt: SITTING_CONSTANTS.CHECKED_AT_LAST })
+  b.o.ctx.activeProduct = { id: 'prod-tally', name: 'Tally', slug: 'tally' }
+  await b.o.handle('Start the queue walkthrough', { modality: 'text' })
+  await b.o.handle('Start with the fourth one', { modality: 'text' })
+  assert.equal(b.o.ctx.focusReview.subjectId, 'f2')
+  assert.equal(b.o.ctx.activeProduct.name, 'Fieldkit')
+})
+
+test('leaving the review pass (direct stop_ritual) pauses it; Resume review pass returns to the same item', async () => {
+  const { o, fake } = makeOrchestrator(scriptedProvider([]), { checkedAt: SITTING_CONSTANTS.CHECKED_AT_LAST })
+  await o.handle('Start the queue walkthrough', { modality: 'text' })
+  await o.handle('Yes', { modality: 'text' })
+  assert.equal(o.ctx.focusReview.subjectId, 'p1')
+  // The header's "exit" is a direct UI action: no utterance, no router, no model.
+  const res = await o.handle('', { modality: 'card', direct: 'stop_ritual' })
+  assert.equal(res.intent, 'stop_ritual')
+  assert.match(res.spoken, /^Stopped the .* ritual\. The review pass is paused — say "Resume review pass" to go back\./)
+  assert.equal(o.ctx.ritual, null)
+  assert.equal(o.ctx.focusReview, null)
+  assert.equal(o.ctx.pausedWalk.walk.cursor, 0, 'the pass keeps its cursor')
+  assert.equal(res.state.pausedWalkthrough.label, 'Review pass paused · item 1 of 12')
+  // Resume goes back to the same item.
+  const back = await o.handle('Resume review pass', { modality: 'text' })
+  assert.equal(o.ctx.ritual?.id, 'queue-walkthrough')
+  assert.equal(o.ctx.focusReview.subjectId, 'p1')
+  assert.equal(fake.state.writes.length, 0)
 })

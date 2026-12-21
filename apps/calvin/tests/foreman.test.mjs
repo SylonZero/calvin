@@ -119,20 +119,18 @@ async function startSession(base) {
   return res.data.sessionId
 }
 
-test('/api/config and /api/settings expose the offers switch (Offers (experimental): default off, 08:30)', async (t) => {
+test('/api/config and /api/settings expose the foreman switch (default on, 08:30)', async (t) => {
   const clock = { t: local(7, 0) }
   const { base } = await startApp(t, { clock })
   const config = await jsonReq(`${base}/api/config`, 'GET')
-  assert.deepEqual(config.data.foreman, { enabled: false, morningTriageAt: '08:30' }, 'offers are off by default')
+  assert.deepEqual(config.data.foreman, { enabled: true, morningTriageAt: '08:30' })
   const settings = await jsonReq(`${base}/api/settings`, 'GET')
-  assert.deepEqual(settings.data.foreman, { enabled: false, morningTriageAt: '08:30' })
+  assert.deepEqual(settings.data.foreman, { enabled: true, morningTriageAt: '08:30' })
 })
 
 test('foreman offer end to end: queued during a pending confirmation, claimed when quiet, "yes" runs the stored intent', async (t) => {
   const clock = { t: local(7, 0) }
   const { base, app, harness } = await startApp(t, { clock })
-  // Offers are experimental and off by default: turn them on for this test.
-  await jsonReq(`${base}/api/settings/foreman`, 'PUT', { enabled: true, morningTriageAt: '08:30' })
   const sessionId = await startSession(base)
   const session = app.sessions.get(sessionId)
   const foreman = session.foreman
@@ -186,7 +184,6 @@ test('foreman offer end to end: queued during a pending confirmation, claimed wh
 test('foreman offer: "no" declines it; "snooze" re-queues it for later', async (t) => {
   const clock = { t: local(7, 0) }
   const { base, app, harness, registry } = await startApp(t, { clock })
-  await jsonReq(`${base}/api/settings/foreman`, 'PUT', { enabled: true, morningTriageAt: '08:30' })
   const sessionId = await startSession(base)
   const foreman = app.sessions.get(sessionId).foreman
 
@@ -260,7 +257,6 @@ test('the Settings switch turns the foreman off and on; morning triage time is v
 test('scheduled morning triage fires at the configured time from the session foreman', async (t) => {
   const clock = { t: local(8, 29) }
   const { base, app } = await startApp(t, { clock })
-  await jsonReq(`${base}/api/settings/foreman`, 'PUT', { enabled: true, morningTriageAt: '08:30' })
   const sessionId = await startSession(base)
   const foreman = app.sessions.get(sessionId).foreman
   assert.deepEqual(await foreman.tick(clock.t), [])
@@ -283,7 +279,6 @@ test('a restart over the same database neither re-fires a finished event nor los
 
   // First run: the hand-off finishes and the event is queued (never claimed).
   const first = await startApp(t, { db, clock, harness })
-  await jsonReq(`${first.base}/api/settings/foreman`, 'PUT', { enabled: true, morningTriageAt: '08:30' })
   const firstSession = await startSession(first.base)
   const firstForeman = first.app.sessions.get(firstSession).foreman
   firstForeman.noteHandoff({ sessionId: 'sess-1', task: 'the login task', at: clock.t })
@@ -292,7 +287,6 @@ test('a restart over the same database neither re-fires a finished event nor los
 
   // "Restart": a new app + session over the same database and harness state.
   const second = await startApp(t, { db, clock, harness })
-  await jsonReq(`${second.base}/api/settings/foreman`, 'PUT', { enabled: true, morningTriageAt: '08:30' })
   const secondSession = await startSession(second.base)
   const secondForeman = second.app.sessions.get(secondSession).foreman
   assert.deepEqual(await secondForeman.tick(clock.t), [], 'the finished event is not fired again after restart')

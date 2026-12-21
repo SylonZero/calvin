@@ -95,6 +95,33 @@ export async function switchProduct(ctx, { callTool }, { query }) {
   }
 }
 
+/**
+ * Make the product of the item on screen the active product (best effort).
+ * Product is the only level: when a review item or a spec/plan from another
+ * product is opened, the active product follows it.
+ */
+export async function focusProduct(ctx, { callTool }, nameOrId) {
+  const wanted = String(nameOrId || '').toLowerCase().trim()
+  if (!wanted) return null
+  const same = (p) => p && [p.name, p.slug, p.id].some((v) => String(v || '').toLowerCase() === wanted)
+  if (same(ctx.activeProduct)) return ctx.activeProduct
+  let products = []
+  try {
+    // Prefer the untraced lookup when the orchestrator provides one, so the
+    // product switch never shows up as a model tool call.
+    const caller = typeof ctx.lookupCallTool === 'function' ? { callTool: ctx.lookupCallTool } : { callTool }
+    products = await getProducts(ctx, caller)
+  } catch {
+    return null
+  }
+  const match = products.find(same) || products.find((p) => String(p.name || '').toLowerCase() === wanted || String(p.slug || '').toLowerCase() === wanted)
+  if (match) {
+    setActiveProduct(ctx, match)
+    return match
+  }
+  return null
+}
+
 async function getProductDetail(ctx, { callTool }, product) {
   const detail = await callTool('get_product', { slug: product.slug })
   const assets = Array.isArray(detail?.assets) ? detail.assets : []

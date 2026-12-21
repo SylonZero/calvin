@@ -104,18 +104,8 @@ const S = {
   toastTimer: null,
   histTimer: null,
   lastPendingTurn: null,
-  // Home is a real screen: 'home' | 'product' | 'conversation'
-  view: 'home',
-  productView: null,
-  digestCard: null,
-  products: [],
-  productsLoaded: false,
-  productMenuOpen: false,
-  pausedMenuOpen: false,
-  paletteOpen: false,
-  paletteQuery: '',
-  paletteIndex: 0,
-  drawerView: null, // 'memory' | 'history' | 'offers' — the side panel opened from ⌘K / Settings
+  view: 'conversation',
+  exitConfirm: false,
 }
 
 function toast(message, ms = 4000) {
@@ -227,15 +217,6 @@ function applyResult(result) {
   const spoken = result.spoken ?? result.speech ?? result.reply ?? ''
   const display = result.reply && result.reply !== result.detail ? result.reply : spoken
   if (result.state) S.state = result.state
-  // Exit / home returns to the Home screen; anything that starts or resumes a
-  // ritual stays in the conversation.
-  if (result.intent === 'exit_ritual') {
-    S.view = 'home'
-    S.productView = null
-  } else if (result.intent && result.intent !== 'empty') {
-    S.view = 'conversation'
-  }
-  if (result.intent === 'confirm' && result.state?.ritual?.id === 'start-a-project') S.productsLoaded = false
   const pendingTurn = S.lastPendingTurn
   // A new DRAFT card replaces the previous proposal on screen: the old one was
   // not written (the server's reply says so once).
@@ -306,22 +287,11 @@ async function refreshMemory() {
   }
 }
 
-async function refreshProducts() {
-  try {
-    const res = await api('/api/products')
-    S.products = Array.isArray(res.products) ? res.products : []
-    S.productsLoaded = true
-  } catch {
-    if (!S.productsLoaded) S.products = []
-  }
-}
-
-async function startSession({ keepSetup = false } = {}) {
+async function startSession() {
   const cfg = S.cfg
   if (!cfg) return
   if (cfg.needsSetup || !cfg.users?.length) {
     S.setupNeeded = true
-    S.view = 'conversation'
     if (!S.thread.some((t) => t.t === 'setup')) S.thread.push({ t: 'setup', id: S.nextId++ })
     renderAll()
     return
@@ -333,15 +303,11 @@ async function startSession({ keepSetup = false } = {}) {
     S.sessionId = res.sessionId
     S.user = res.user
     S.state = res.state
-    S.setupNeeded = Boolean(keepSetup)
-    S.view = keepSetup ? 'conversation' : 'home'
-    S.productView = null
-    S.digestCard = res.greetingCard || null
-    S.thread = S.thread.filter((t) => t.t !== 'error' && (!keepSetup || t.t !== 'setup'))
+    S.setupNeeded = false
+    S.thread = S.thread.filter((t) => t.t !== 'setup' && t.t !== 'error')
     pushTurn({ t: 'calvin', say: res.greeting || `Session started as ${res.user?.name || 'you'}.`, model: null, card: res.greetingCard || null, spoken: 0 })
     await refreshDesk()
     await refreshMemory()
-    await refreshProducts()
     renderAll()
     S.speakOn ? speakTurn(S.thread[S.thread.length - 1]) : settleVoice()
   } catch (err) {
@@ -352,9 +318,9 @@ async function startSession({ keepSetup = false } = {}) {
   }
 }
 
-async function sendTurn(text, { modality = 'text', via = 'typed', direct = null } = {}) {
+async function sendTurn(text, { modality = 'text', via = 'typed', direct = null, quiet = false } = {}) {
   const utterance = String(text ?? '').trim()
-  if (!utterance) return
+  if (!utterance && !direct) return
   if (!S.sessionId) {
     toast('Start a session first — open Settings to connect CodePlans')
     return
@@ -362,10 +328,10 @@ async function sendTurn(text, { modality = 'text', via = 'typed', direct = null 
   if (S.busy) return
   if (S.speakingTurnId) bargeIn()
   S.busy = true
-  // Sending anything leaves Home for the conversation.
-  if (S.view !== 'conversation') S.view = 'conversation'
-  S.productMenuOpen = false
-  pushTurn({ t: 'user', text: utterance, via })
+  // Any real turn brings the conversation back to the centre; a direct UI
+  // action (leaving an action) keeps whatever view the caller sets after it.
+  if (!quiet) S.view = 'conversation'
+  if (!quiet) pushTurn({ t: 'user', text: utterance, via })
   setVoice('thinking', '')
   const thinking = { t: 'thinking', id: S.nextId++, ack: 'One moment.' }
   S.thread.push(thinking)
@@ -375,7 +341,6 @@ async function sendTurn(text, { modality = 'text', via = 'typed', direct = null 
     const res = await fetch('/api/turn', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      // A direct action (Run a ritual, Exit, Resume, home) bypasses the router and the model.
       body: JSON.stringify({ sessionId: S.sessionId, modality, text: utterance, stream: true, ...(direct ? { direct } : {}) }),
     })
     let result = null
@@ -417,6 +382,12 @@ async function sendTurn(text, { modality = 'text', via = 'typed', direct = null 
     const idx = S.thread.indexOf(thinking)
     if (idx >= 0) S.thread.splice(idx, 1)
     applyResult(result)
+    // Leaving the current action: the centre goes back to the product home
+    // and the side panel to Context.
+    if (direct === 'stop_ritual') {
+      S.view = 'home'
+      S.panel = 'context'
+    }
   } catch (err) {
     const idx = S.thread.indexOf(thinking)
     if (idx >= 0) S.thread.splice(idx, 1)
@@ -591,41 +562,6 @@ const queueSections = () => {
   return Object.entries(counts).map(([section, count]) => ({ section, label: KIND_FALLBACK[section] || section, count }))
 }
 const pausedWalk = () => S.state?.pausedWalkthrough || null
-const pausedRitual = () => S.state?.pausedRitual || null
-const offersEnabled = () => S.cfg?.foreman?.enabled === true
-const ritualActive = () => Boolean(S.state?.ritual && !S.state.ritual.completed)
-const onHome = () => S.view === 'home'
-const onProduct = () => S.view === 'product'
-const onConversation = () => S.view === 'conversation'
-// The product crumb follows the registry item on screen, else the active product.
-const activeProductName = () => S.state?.focus?.productName || S.state?.product?.name || null
-/** Everything paused right now (the review pass and/or another ritual). */
-function pausedItems() {
-  const out = []
-  const pw = pausedWalk()
-  if (pw) {
-    const where = `item ${Number(pw.cursor) + 1} of ${Number(pw.total) || 1}`
-    out.push({ kind: 'walk', title: 'Review pass', line: `Review pass paused · ${where}`, row: `Resume review pass · ${where}`, resume: 'Resume review pass' })
-  }
-  const pr = pausedRitual()
-  if (pr) {
-    const where = `step ${Number(pr.step) || 1} of ${Number(pr.total) || 1}`
-    out.push({ kind: 'ritual', title: pr.title, line: `${pr.title} paused · ${where}`, row: `Resume ${pr.title} · ${where}`, resume: `Resume ${pr.title}` })
-  }
-  return out
-}
-/** "Next" in the Now panel: at most two rituals that fit what is on screen. */
-function nextRituals() {
-  const r = S.state?.ritual
-  if (!r) return []
-  const byId = (id) => (S.cfg?.rituals || []).find((x) => x.id === id)
-  const pick = (ids) => ids.map(byId).filter(Boolean)
-  if (r.id === 'queue-walkthrough' && !r.completed) return pick(['plan-a-feature', 'record-a-design-note'])
-  if (r.id === 'plan-a-feature') return r.completed ? pick(['review-what-the-harness-did']) : pick(['hand-off-to-harness'])
-  if (r.id === 'hand-off-to-harness' && r.completed) return pick(['review-what-the-harness-did'])
-  return []
-}
-const CHIP_MAX = 40
 const sessionCost = () => S.thread.reduce((sum, t) => sum + (Number(t.costUsd) || 0), 0)
 const focusRow = () => {
   const f = S.state?.focus
@@ -733,11 +669,11 @@ function renderTop() {
   const c = connections()
   const m = modelDisplay()
   const nOff = (S.foreman ? 1 : 0) + (S.state?.pendingConfirmation ? 1 : 0)
-  // Breadcrumb: Calvin / <Product> / <Item>. The product always comes from the
-  // registry item on screen; a local project is never a level.
-  const product = activeProductName()
+  // Product is the only level: the product always comes from the registry item
+  // on screen (state.product follows the item). A local project name is never
+  // a parent in the breadcrumb.
+  const product = S.state?.product?.name || null
   const focus = S.state?.focus?.title || null
-  const otherProducts = (S.products || []).map((p) => p.name).filter((n) => n && n !== product)
   const inf = S.cfg?.inference || null
   const turns = S.thread.filter((t) => t.t === 'calvin').length
   const lastTurn = lastCalvinTurn()
@@ -750,10 +686,11 @@ function renderTop() {
     ? `Quick questions run on ${inf.locality === 'local' ? `${m.name} on this Mac` : 'the configured model'}. Planning, reviews and memory run on ${m.name} through ${inf.label || 'the configured provider'}${inf.locality === 'cloud' ? ' (open model, leaves this Mac)' : ''}.`
     : 'Model off — Calvin answers from built-in replies only. Open Settings to turn on a model.'
   el.innerHTML = `
-    <button class="brand" data-act="home" aria-label="Calvin — home"><span class="bdot ${S.voice === 'waiting' ? 'ask' : S.voice !== 'idle' ? 'live' : ''}" aria-hidden="true"></span>Calvin</button>
+    <div class="brand"><span class="bdot ${S.voice === 'waiting' ? 'ask' : S.voice !== 'idle' ? 'live' : ''}" aria-hidden="true"></span>Calvin</div>
     <nav class="crumbs" aria-label="Where you are">
-      ${product ? `<span class="crumb-prod"><button class="prod crumb-product" data-act="product" data-v="${esc(product)}" aria-label="Open the ${esc(product)} page">${esc(product)}</button><button class="sw" data-act="productMenu" aria-label="Switch product" aria-haspopup="menu" aria-expanded="${S.productMenuOpen}">▾</button>${S.productMenuOpen ? `<div class="pop crumb-pop" role="menu" aria-label="Products">${otherProducts.length ? otherProducts.map((n) => `<button class="opt" role="menuitem" data-act="product" data-v="${esc(n)}"><span><b>${esc(n)}</b></span></button>`).join('') : '<span class="muted">No other products yet</span>'}</div>` : ''}</span>` : ''}
-      ${focus && onConversation() ? `<span>/</span><button class="crumb-item" data-act="sugg" data-v="Tell me about ${esc(focus)}" aria-label="Open ${esc(focus)}">${esc(focus)}</button>` : ''}
+      ${product ? `<button class="prod" data-act="goHome" aria-label="Product: ${esc(product)} — go to the product home">${esc(product)}</button>` : ''}
+      ${product && focus ? '<span>/</span>' : ''}
+      ${focus ? `<b>${esc(focus)}</b>` : ''}
     </nav>
     <div class="spacer"></div>
     <button class="tbtn conn" data-act="panel" data-v="context" aria-label="Connections: Registry · CodePlans ${esc(c.codeplans)}, Claude Code ${c.agent ? 'ready' : 'not found'}, voice ${c.voice ? 'ready' : 'not running'}">
@@ -777,12 +714,19 @@ function renderTop() {
         <div class="usage">This session: ${turns} repl${turns === 1 ? 'y' : 'ies'}${spentText ? ` · ${esc(spentText)}` : ''}${lastTurn?.model ? ` · last reply by ${esc(friendlyModel(lastTurn.model))}` : ''}. ${inf?.enabled ? 'Pick a model to change who answers.' : 'Open Settings to configure a model.'}</div>
       </div>` : ''}
     </div>
-    ${offersEnabled() ? `<button class="tbtn" data-act="openPanel" data-v="offers" aria-label="Offers, ${nOff} open">${ICON.bell}<span class="lbl">Offers</span>${nOff ? `<span class="count">${nOff}</span>` : ''}</button>` : ''}
-    <button class="tbtn" data-act="palette" aria-label="Search rituals, products and history (⌘K)">${ICON.search}<kbd style="margin:0">⌘K</kbd></button>
-    <button class="tbtn" data-act="settings" aria-label="Settings">Settings</button>`
+    <button class="tbtn" data-act="panel" data-v="offers" aria-label="Alerts${nOff ? `, ${nOff} open` : ''}" title="Alerts">${ICON.bell}${nOff ? `<span class="count">${nOff}</span>` : ''}</button>
+    ${showIncomplete() ? '<button class="tbtn" data-act="panel" data-v="history" aria-label="Search the past">' + ICON.search + '<kbd style="margin:0">⌘K</kbd></button>' : ''}
+    <button class="tbtn" data-act="settings" aria-label="Settings">Settings</button>
+    <button class="tbtn only-narrow" data-act="panel" data-v="${S.panel}" aria-label="Open side panel">${ICON.panel}</button>`
 }
 
 // ---------- render: desk ----------
+// Feature flag from the server (SHOW_INCOMPLETE_FEATURES in .env.local): off
+// unless turned on, so features still being finished stay out of the demo.
+function showIncomplete() {
+  return S.cfg?.flags?.showIncompleteFeatures === true
+}
+
 function renderDesk() {
   const el = $('desk')
   if (!el) return
@@ -790,22 +734,22 @@ function renderDesk() {
     el.innerHTML = `
       <div class="dsec"><div class="dsec-h"><span class="eyebrow">Waiting on you</span></div><p class="empty">Nothing yet. Once your spec registry is connected, anything that needs your decision shows up here.</p></div>
       <div class="dsec"><div class="dsec-h"><span class="eyebrow">Running</span></div><p class="empty">No coding sessions. When Calvin hands work to Claude Code, you can follow it here.</p></div>
-      <div class="dsec"><div class="dsec-h"><span class="eyebrow">To review</span></div><p class="empty">Nothing yet.</p></div>
+      ${showIncomplete() ? '<div class="dsec"><div class="dsec-h"><span class="eyebrow">To review</span></div><p class="empty">Nothing yet.</p></div>' : ''}
       <div class="dsec"><div class="dsec-h"><span class="eyebrow">Recorded today</span></div><p class="empty">Nothing recorded.</p></div>
-      ${offersEnabled() ? `<div class="dfoot"><span>Offers ${S.offersOpen ? 'on' : 'off'}</span><button class="switch" role="switch" aria-checked="${S.offersOpen}" aria-label="Proactive offers" data-act="toggleOffers"></button></div>` : ''}`
+      <div class="dfoot"><span>Offers ${S.offersOpen ? 'on' : 'off'}</span><button class="switch" role="switch" aria-checked="${S.offersOpen}" aria-label="Proactive offers" data-act="toggleOffers"></button></div>`
     return
   }
   const c = connections()
   const w = []
   const pend = S.state?.pendingConfirmation
   if (pend) w.push(`<button class="ditem ask" data-act="focusGate"><span class="k">Needs your yes</span><span class="t">${esc(pend.title || 'Confirm')}</span><span class="s">${esc(String(pend.decision || '').replace(/_/g, ' '))}</span></button>`)
-  if (S.foreman?.offer) w.push(`<button class="ditem ask" data-act="openPanel" data-v="offers"><span class="k">Offer</span><span class="t">${esc(S.foreman.offer.title || 'Calvin')}</span><span class="s">${esc(S.foreman.offer.question || '')}</span></button>`)
+  if (S.foreman?.offer) w.push(`<button class="ditem ask" data-act="panel" data-v="offers"><span class="k">Offer</span><span class="t">${esc(S.foreman.offer.title || 'Calvin')}</span><span class="s">${esc(S.foreman.offer.question || '')}</span></button>`)
   // Same rule as the review card: never say "Needs your decision" for a row
   // the user can only comment on.
   for (const row of queueRows().filter((r) => r.section === 'blocking')) {
     const canDecide = row.canDecide !== false
     const label = row.sectionLabel || (canDecide ? 'Needs your decision' : 'Waiting on your comment')
-    w.push(`<button class="ditem ${canDecide ? 'ask' : ''}" data-act="ritual" data-v="queue-walkthrough"><span class="k">${esc(label)}</span><span class="t">${esc(row.title)}</span><span class="s">${esc(row.line || '')}</span></button>`)
+    w.push(`<button class="ditem ${canDecide ? 'ask' : ''}" data-act="sugg" data-v="Start a review pass"><span class="k">${esc(label)}</span><span class="t">${esc(row.title)}</span><span class="s">${esc(row.line || '')}</span></button>`)
   }
   const sessions = S.desk?.sessions || []
   const runningCount = sessions.filter((s) => s.status === 'running').length
@@ -819,20 +763,20 @@ function renderDesk() {
     <div class="dsec"><div class="dsec-h"><span class="eyebrow">Running</span><span class="n">${runningCount}</span></div>
       ${sessions.length ? sessions.map((s) => {
         const label = s.status === 'running' ? 'Claude Code · running' : s.status === 'finished' ? 'Claude Code · finished, needs a look' : s.status === 'error' ? 'Claude Code · error' : 'Claude Code · idle'
-        const finished = s.status === 'finished'
-        const click = finished ? 'Start the what-claude-code-built ritual' : "What's Claude Code doing?"
+        const click = s.status === 'finished' ? 'Start the what-claude-code-built ritual' : "What's Claude Code doing?"
         const pct = s.total > 0 ? Math.min(100, Math.round((s.done / s.total) * 100)) : 0
-        return `<button class="ditem" ${finished ? 'data-act="ritual" data-v="review-what-the-harness-did"' : `data-act="sugg" data-v="${esc(click)}"`}><span class="k">${label}</span><span class="t">${esc(s.title)}</span><span class="s">${s.total > 0 ? `${s.done} of ${s.total} tasks` : esc(s.lastMessage || 'No tasks reported yet')}</span>${s.total > 0 ? `<span class="bar" aria-hidden="true"><i style="width:${pct}%"></i></span>` : ''}</button>`
+        return `<button class="ditem" data-act="sugg" data-v="${esc(click)}"><span class="k">${label}</span><span class="t">${esc(s.title)}</span><span class="s">${s.total > 0 ? `${s.done} of ${s.total} tasks` : esc(s.lastMessage || 'No tasks reported yet')}</span>${s.total > 0 ? `<span class="bar" aria-hidden="true"><i style="width:${pct}%"></i></span>` : ''}</button>`
       }).join('') : '<p class="empty">Nothing running.</p>'}</div>
-    <div class="dsec"><div class="dsec-h"><span class="eyebrow">To review</span><span class="n">${openCount}</span></div>
+    ${showIncomplete() ? `<div class="dsec"><div class="dsec-h"><span class="eyebrow">To review</span><span class="n">${openCount}</span></div>
+      ${pausedWalk() ? `<button class="ditem" data-act="sugg" data-v="Resume review pass"><span class="k">Review pass paused</span><span class="t">item ${Number(pausedWalk().cursor) + 1} of ${Number(pausedWalk().total) || 1}</span><span class="s">Resume</span></button>` : ''}
       ${sections.filter((s) => SECTION_ORDER.includes(s.section)).map((s) => {
         return `<div class="qrow ${s.section === 'blocking' && String(s.label || '').toLowerCase() === 'needs your decision' ? 'blk' : ''}"><span>${esc(s.label || KIND_FALLBACK[s.section] || s.section)}</span><b>${Number(s.count) || 0}</b></div>`
       }).join('')}
-      ${openCount && !activeWalk ? '<button class="btn full" data-act="ritual" data-v="queue-walkthrough" style="margin-top:4px">Start a pass</button>' : ''}
-      ${activeWalk ? '<p class="empty">Pass in progress</p>' : ''}${!openCount ? '<p class="empty">All clear.</p>' : ''}</div>
+      ${openCount && !activeWalk ? '<button class="btn full" data-act="sugg" data-v="Start a review pass" style="margin-top:4px">Start a pass</button>' : ''}
+      ${activeWalk ? '<p class="empty">Pass in progress</p>' : ''}${!openCount ? '<p class="empty">All clear.</p>' : ''}</div>` : ''}
     <div class="dsec"><div class="dsec-h"><span class="eyebrow">Recorded today</span><span class="n">${records.length}</span></div>
       ${records.length ? records.map((r) => `<div class="rec">${ICON.check}<span><span class="rk">${esc(r.kind)} · </span>${esc(r.title)}</span></div>`).join('') : '<p class="empty">Nothing recorded yet today.</p>'}</div>
-    ${offersEnabled() ? `<div class="dfoot"><span>Offers ${S.offersOpen ? 'on' : 'off'}</span><button class="switch" role="switch" aria-checked="${S.offersOpen}" aria-label="Proactive offers" data-act="toggleOffers"></button></div>` : ''}`
+    <div class="dfoot"><span>Offers ${S.offersOpen ? 'on' : 'off'}</span><button class="switch" role="switch" aria-checked="${S.offersOpen}" aria-label="Proactive offers" data-act="toggleOffers"></button></div>`
 }
 
 // ---------- render: stage ----------
@@ -874,96 +818,32 @@ function passSegments(w) {
   }).join('')}</ol>`
 }
 
-function sessionsForProduct(s, p, rows) {
-  const words = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter((w) => w.length > 3)
-  const hay = new Set([...rows.map((r) => r.title), ...((p?.specs) || []).map((x) => x.title), ...((p?.plans) || []).map((x) => x.title)].flatMap(words))
-  return words(`${s.title || ''} ${s.task || ''} ${s.lastMessage || ''}`).some((w) => hay.has(w))
-}
-
-function renderHome() {
-  const el = $('stage')
-  if (!el) return
-  const paused = pausedItems()
-  const prods = (S.products || []).map((p) => p.name).filter(Boolean)
-  const digest = S.digestCard ? cardHTML(S.digestCard, null) : ''
-  el.innerHTML = `<div class="home">
-    <div class="home-in">
-      ${digest}
-      ${paused.length ? `<section class="home-paused" aria-label="Paused"><span class="eyebrow">Paused</span><ul>${paused.map((it) => `<li><span class="t">${esc(it.row)}</span><button class="btn" data-act="sugg" data-v="${esc(it.resume)}">Resume</button></li>`).join('')}</ul></section>` : ''}
-      <div class="home-start" role="group" aria-label="Start">
-        <button class="btn solid" data-act="ritual" data-v="queue-walkthrough">Review pass</button>
-        <button class="btn" data-act="ritual" data-v="plan-a-feature">Build a feature</button>
-        <button class="btn" data-act="ritual" data-v="morning-triage">Morning check-in</button>
-        <button class="link more-rituals" data-act="palette">More rituals</button>
-      </div>
-      ${prods.length ? `<div class="home-products" aria-label="Products"><span class="eyebrow">Products</span>${prods.map((n) => `<button class="chip" data-act="product" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
-    </div>
-  </div>`
-}
-
-function renderProduct() {
-  const el = $('stage')
-  if (!el) return
-  const name = S.productView
-  const p = (S.products || []).find((x) => x.name === name) || null
-  const rows = queueRows().filter((r) => String(r.product || '').toLowerCase() === String(name || '').toLowerCase())
-  const sessions = (S.desk?.sessions || []).filter((s) => sessionsForProduct(s, p, rows))
-  const specs = p?.specs || []
-  const plans = p?.plans || []
-  el.innerHTML = `<div class="home product-page">
-    <div class="home-in">
-      <div class="product-h"><h2>${esc(name || 'Product')}</h2>${p?.description ? `<span class="muted">${esc(p.description)}</span>` : ''}</div>
-      <div class="home-start" role="group" aria-label="Start in ${esc(name || '')}">
-        <button class="btn solid" data-act="ritual" data-v="queue-walkthrough" data-product="${esc(name)}">Review pass</button>
-        <button class="btn" data-act="ritual" data-v="plan-a-feature" data-product="${esc(name)}">Build a feature</button>
-      </div>
-      <section class="home-sec" aria-label="Waiting on you in ${esc(name || '')}"><span class="eyebrow">Waiting on you</span>
-        ${rows.length ? `<ul class="rows">${rows.map((r) => `<li><button class="rowbtn" data-act="sugg" data-v="Tell me about ${esc(r.title)}"><span class="tag ${r.section === 'blocking' ? 'ask' : ''}">${esc(r.sectionLabel || '')}</span><span class="rt">${esc(r.title)}<br><span class="muted">${esc(r.line || '')}</span></span></button></li>`).join('')}</ul>` : `<p class="empty">Nothing waiting on you in ${esc(name || 'this product')}.</p>`}
-      </section>
-      <section class="home-sec" aria-label="Running in ${esc(name || '')}"><span class="eyebrow">Running</span>
-        ${sessions.length ? sessions.map((s) => `<div class="rec"><span class="rk">${esc(s.status)}</span><span>${esc(s.title)}</span></div>`).join('') : '<p class="empty">Nothing running.</p>'}
-      </section>
-      <div class="cols">
-        <section class="home-sec" aria-label="Recent specs"><span class="eyebrow">Recent specs</span>${specs.length ? `<ul class="slist">${specs.map((x) => `<li><b>${esc(x.title)}</b><span class="sz">${x.version != null ? `v${esc(x.version)}` : ''}${x.status ? ` · ${esc(String(x.status).replace(/_/g, ' '))}` : ''}</span></li>`).join('')}</ul>` : '<p class="empty">No specs yet.</p>'}</section>
-        <section class="home-sec" aria-label="Recent code plans"><span class="eyebrow">Recent code plans</span>${plans.length ? `<ul class="slist">${plans.map((x) => `<li><b>${esc(x.title)}</b><span class="sz">${x.status ? esc(String(x.status).replace(/_/g, ' ')) : ''}${x.revision != null ? ` · rev ${esc(x.revision)}` : ''}</span></li>`).join('')}</ul>` : '<p class="empty">No code plans yet.</p>'}</section>
-      </div>
-      ${p?.id ? `<section class="home-sec" aria-label="Repository folder"><span class="eyebrow">Repository folder <span class="muted">(optional, this Mac only)</span></span><div class="keys"><input id="productFolder" type="text" autocomplete="off" placeholder="/Users/you/code/${esc(String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'))}" aria-label="Repository folder for ${esc(name || '')}" value="${esc(p.folder || '')}" /><button class="btn" data-act="productFolderSave" data-v="${esc(p.id)}">Save folder</button></div></section>` : ''}
-    </div>
-  </div>`
-}
-
 function renderStage() {
   const el = $('stage')
   if (!el) return
-  if (onHome()) return renderHome()
-  if (onProduct()) return renderProduct()
   let h = ''
   const c = connections()
   if (c.codeplans === 'down') {
-    h += `<div class="banner err" role="alert">${ICON.alert}<div><b>CodePlans isn’t answering.</b><span class="muted">Calvin can still talk, but can’t see what’s waiting for you or save anything until it’s back.</span></div><button class="btn" data-act="refresh">Try again</button><button class="btn ghost" data-act="openPanel" data-v="context">Check connections</button></div>`
+    h += `<div class="banner err" role="alert">${ICON.alert}<div><b>CodePlans isn’t answering.</b><span class="muted">Calvin can still talk, but can’t see what’s waiting for you or save anything until it’s back.</span></div><button class="btn" data-act="refresh">Try again</button><button class="btn ghost" data-act="panel" data-v="context">Check connections</button></div>`
   }
   const offer = S.foreman?.offer
-  if (offer && offersEnabled()) {
+  if (offer) {
     h += `<div class="banner offer" role="status"><span class="badge ask">Offer</span><div><b>${esc(offer.title || 'Calvin')}</b><span class="muted">${esc(offer.body || offer.question || '')}</span></div><button class="btn yes" data-act="foreman" data-v="yes">Yes</button><button class="btn ghost" data-act="foreman" data-v="no">Not now</button><button class="btn ghost" data-act="foreman" data-v="snooze">Snooze 1h</button></div>`
   }
   const ritual = S.state?.ritual
   const w = S.state?.walkthrough
-  // At most one slim line above the active ritual's header when something else
-  // is paused: "Review pass paused · item 4 of 12 · Resume" or "2 paused · Resume ▾".
-  const paused = pausedItems()
-  if (ritualActive() && paused.length) {
-    if (paused.length === 1) {
-      h += `<div class="paused-line" role="status"><span>${esc(paused[0].line)}</span><button class="btn ghost" data-act="sugg" data-v="${esc(paused[0].resume)}">Resume</button></div>`
-    } else {
-      h += `<div class="paused-line" role="status"><span>${paused.length} paused</span><button class="btn ghost" data-act="pausedMenu" aria-haspopup="menu" aria-expanded="${S.pausedMenuOpen}">Resume ▾</button>${S.pausedMenuOpen ? `<div class="pop paused-pop" role="menu" aria-label="Paused">${paused.map((it) => `<button class="opt" role="menuitem" data-act="sugg" data-v="${esc(it.resume)}"><span><b>${esc(it.title)}</b><span class="d">${esc(it.line)}</span></span></button>`).join('')}</div>` : ''}</div>`
-    }
+  const pw = pausedWalk()
+  if (pw && !(walkPresent() && w && w.phase !== 'closed')) {
+    h += `<div class="walk paused" aria-label="Review pass paused">
+      <div class="walk-h"><span class="eyebrow">Review pass paused</span><b>item ${Number(pw.cursor) + 1} of ${Number(pw.total) || 1}</b>${pw.item ? `<span class="muted">${esc(pw.item)}</span>` : ''}<button class="btn" data-act="sugg" data-v="Resume review pass">Resume</button></div>
+    </div>`
   }
   if (walkPresent() && w) {
     const total = Number(w.total) || (w.agenda || []).length || 0
     const cursor = Number(w.cursor) || 0
     const completed = w.phase === 'closed' || ritual?.completed
     h += `<div class="walk" aria-label="Review pass">
-      <div class="walk-h"><span class="eyebrow">Review pass</span><b>${esc(passHeader({ ...w, completed }))}</b><button class="btn ghost exit" data-act="exitRitual" aria-label="Exit the review pass">Exit</button></div>
+      <div class="walk-h"><span class="eyebrow">Review pass</span><b>${esc(passHeader({ ...w, completed }))}</b></div>
       ${passSegments({ ...w, completed })}`
     if (!completed && w.phase === 'item') {
       const f = S.state.focus
@@ -1001,12 +881,12 @@ function renderStage() {
     const steps = ritual.steps || []
     const next = steps[ritual.stepIndex + 1]?.title || null
     h += `<div class="loop" aria-label="Ritual progress">
-      <div class="loop-h"><span class="eyebrow">${esc(roleLabel(ritual.role) || 'Ritual')}</span><b>${esc(ritual.title)}</b>${next ? `<span class="next">Next: ${esc(next)}</span>` : ''}<button class="btn ghost exit" data-act="exitRitual" aria-label="Exit ${esc(ritual.title)}">Exit</button></div>
+      <div class="loop-h"><span class="eyebrow">${esc(roleLabel(ritual.role) || 'Ritual')}</span><b>${esc(ritual.title)}</b>${next ? `<span class="next">Next: ${esc(next)}</span>` : ''}</div>
       <ol class="stages">${steps.map((s, i) => `<li class="${s.status === 'done' ? 'done' : s.status === 'now' ? 'now' : ''}"><span class="seg"></span><span class="l">${s.status === 'done' ? ICON.check : ''}${esc(s.title)}</span></li>`).join('')}</ol>
     </div>`
   } else if (ritual?.completed) {
     h += `<div class="loop" aria-label="Ritual complete">
-      <div class="loop-h"><span class="eyebrow">${esc(roleLabel(ritual.role) || 'Ritual')}</span><b>${esc(ritual.title)}</b><span class="next">Complete</span><button class="btn ghost exit" data-act="exitRitual" aria-label="Exit ${esc(ritual.title)}">Exit</button></div>
+      <div class="loop-h"><span class="eyebrow">${esc(roleLabel(ritual.role) || 'Ritual')}</span><b>${esc(ritual.title)}</b><span class="next">Complete</span></div>
     </div>`
   }
   el.innerHTML = h
@@ -1126,8 +1006,6 @@ function setupCardHTML() {
   const c = connections()
   const inf = cfg.inference || null
   const linked = c.codeplans === 'ok'
-  const prods = S.products || []
-  const picked = S.state?.product?.name || null
   const modelLine = inf?.enabled
     ? `Model is on: ${esc(friendlyModel(inf.model))} · ${esc(modelWhere(inf))}. You can change this any time from the model button.`
     : 'Model off · keyword mode. Open Settings to choose a model; Calvin answers from built-in replies only.'
@@ -1135,13 +1013,8 @@ function setupCardHTML() {
     <li><span class="num ${linked ? 'ok' : ''}">${linked ? ICON.check : '1'}</span><div class="c"><b>Choose where your specs live</b><p>${esc(REGISTRY_COPY)}</p>
       ${registryCardsHtml(cfg.registries || DEFAULT_REGISTRIES, { selected: S.registryPick || cfg.registry || 'codeplans', action: 'registry', connected: linked })}
       ${linked && !S.setupChangeOpen ? `<p class="registry-connected">Connected to CodePlans. <button class="btn ghost" data-act="setupChange">Change</button></p>` : `<div class="keys setup-form"><input id="setupUrl" type="text" autocomplete="off" placeholder="CodePlans URL (e.g. http://localhost:4123)" aria-label="CodePlans URL" value="${esc(cfg.mcpUrl ? String(cfg.mcpUrl).replace(/\/api\/mcp.*$/, '') : 'http://localhost:4123')}" /><input id="setupKey" type="password" autocomplete="off" placeholder="Read key (cpk_…)" aria-label="Read key" /><input id="setupWriteKey" type="password" autocomplete="off" placeholder="Write key (optional, cpk_…)" aria-label="Write key" /><button class="btn solid" data-act="setupConnect">Connect</button></div><p class="hint">Calvin needs a read key to see your work and a write key to record decisions, which it only uses after your yes. You can also <button class="btn ghost" data-act="settings">open Settings</button> to set up a local CodePlans.</p>`}</div></li>
-    <li><span class="num ${picked ? 'ok' : ''}">${picked ? ICON.check : '2'}</span><div class="c"><b>Pick a product</b>
-      ${!linked ? '<p>Connect your spec registry first — your products come from the registry.</p>' : `<p>Which product are you working in? <span class="muted">A repository folder is optional and stays on this Mac.</span></p>
-        ${prods.length ? `<ul class="setup-products">${prods.map((p) => `<li class="${picked === p.name ? 'on' : ''}"><div class="sp-h"><b>${esc(p.name)}</b>${p.description ? `<span class="muted">${esc(p.description)}</span>` : ''}${picked === p.name ? '<span class="badge on">Current</span>' : ''}<button class="btn ${picked === p.name ? 'ghost' : ''}" data-act="pickProduct" data-v="${esc(p.name)}">${picked === p.name ? 'Selected' : 'Use this product'}</button></div>${p.id ? `<div class="keys"><input id="setupFolder-${esc(p.id)}" type="text" autocomplete="off" placeholder="Repository folder (optional)" aria-label="Repository folder for ${esc(p.name)}" value="${esc(p.folder || '')}" /><button class="btn ghost" data-act="setupFolderSave" data-v="${esc(p.id)}">Save folder</button></div>` : ''}</li>`).join('')}</ul>` : '<p class="muted">No products in the registry yet — create one.</p>'}
-        <div><button class="btn" data-act="ritual" data-v="start-a-project">New product</button></div>`}
-    </div></li>
-    <li><span class="num ${inf?.enabled ? 'ok' : ''}">${inf?.enabled ? ICON.check : '3'}</span><div class="c"><b>Choose who answers</b><p>${modelLine}</p></div></li>
-    <li><span class="num ${c.voice ? 'ok' : ''}">${c.voice ? ICON.check : '4'}</span><div class="c"><b>Voice (optional)</b><p>Everything works by typing and clicking. Voice is an extra — ${c.voice ? 'the local speech service is running.' : 'the local speech service is not running right now.'}</p></div></li>
+    <li><span class="num ${inf?.enabled ? 'ok' : ''}">${inf?.enabled ? ICON.check : '2'}</span><div class="c"><b>Choose who answers</b><p>${modelLine}</p></div></li>
+    <li><span class="num ${c.voice ? 'ok' : ''}">${c.voice ? ICON.check : '3'}</span><div class="c"><b>Voice (optional)</b><p>Everything works by typing and clicking. Voice is an extra — ${c.voice ? 'the local speech service is running.' : 'the local speech service is not running right now.'}</p></div></li>
   </ol></div>`
 }
 
@@ -1170,18 +1043,68 @@ function turnHTML(t) {
   </article>`
 }
 
+// The three rituals that live on the product home as cards (not in Skills).
+const HOME_RITUAL_IDS = ['morning-triage', 'queue-walkthrough', 'release-check']
+const homeRituals = () => HOME_RITUAL_IDS.map((id) => (S.cfg?.rituals || []).find((r) => r.id === id)).filter(Boolean)
+
+function actionInProgress() {
+  const r = S.state?.ritual
+  return Boolean(r && !r.completed)
+}
+
+// Product home: what is going on with the product on screen — the centre
+// after leaving an action (or clicking the product in the header).
+function homeHTML() {
+  const st = S.state || {}
+  const product = st.product?.name || null
+  const desc = st.product?.description || ''
+  const rows = queueRows().filter((r) => !product || String(r.product || '').toLowerCase() === String(product).toLowerCase())
+  const sessions = (S.desk?.sessions || []).filter((s) => s.status === 'running')
+  const records = S.desk?.records || []
+  const pw = pausedWalk()
+  return `<div class="home"><div class="home-in">
+    <div class="home-h"><span class="eyebrow">Home</span><h2>${esc(product || 'Nothing open')}</h2>${desc ? `<p class="muted">${esc(desc)}</p>` : ''}</div>
+    ${pw ? `<section class="home-sec home-paused"><span class="eyebrow">Paused</span><div class="hrow"><span>Resume review pass · item ${Number(pw.cursor) + 1} of ${Number(pw.total) || 1}${pw.item ? ` · ${esc(pw.item)}` : ''}</span><button class="btn" data-act="sugg" data-v="Resume review pass">Resume</button></div></section>` : ''}
+    ${homeRituals().length ? `<section class="home-rituals" aria-label="Rituals">${homeRituals().map((r) => `<button class="ritual-card" data-act="sugg" data-v="Start the ${esc(r.title)} ritual"><span class="rc-t">${esc(r.title)}</span><span class="rc-d">${esc(r.description || '')}</span><span class="rc-go">Run</span></button>`).join('')}</section>` : ''}
+    <section class="home-sec"><span class="eyebrow">Waiting on you${product ? ` · ${esc(product)}` : ''}</span>
+      ${rows.length ? rows.map((r) => `<button class="hitem" data-act="sugg" data-v="Tell me about ${esc(r.title)}"><span class="hk">${esc(r.sectionLabel || KIND_FALLBACK[r.section] || r.section || '')}</span><span class="ht">${esc(r.title)}</span><span class="hs">${esc(r.line || (r.whyPlain && r.whyPlain[0]) || '')}</span></button>`).join('') : '<p class="empty">Nothing is waiting on you for this product.</p>'}</section>
+    <section class="home-sec"><span class="eyebrow">Running</span>${sessions.length ? sessions.map((s) => `<div class="hitem"><span class="hk">Claude Code · running</span><span class="ht">${esc(s.title)}</span></div>`).join('') : '<p class="empty">Nothing is running.</p>'}</section>
+    <section class="home-sec"><span class="eyebrow">Recorded today</span>${records.length ? records.map((r) => `<div class="hitem"><span class="hk">${esc(r.kind)}</span><span class="ht">${esc(r.title)}</span></div>`).join('') : '<p class="empty">Nothing recorded yet today.</p>'}</section>
+    <div class="home-foot"><button class="btn ghost" data-act="backToConversation">Back to the conversation</button></div>
+  </div></div>`
+}
+
 function renderThread() {
   const el = $('thread')
   if (!el) return
-  // Home and the product page are their own screens: the old thread is not
-  // shown there (it stays in History).
-  el.hidden = !onConversation()
-  if (el.hidden) {
-    el.innerHTML = ''
+  if (S.view === 'home') {
+    el.innerHTML = homeHTML()
+    el.scrollTop = 0
     return
   }
   el.innerHTML = `<div class="thread-in">${S.thread.map(turnHTML).join('')}</div>`
   el.scrollTop = el.scrollHeight
+}
+
+// "Leave this action?" — shown when the user clicks the product in the header
+// while a ritual is running.
+function renderExitConfirm() {
+  const el = $('exitConfirm')
+  if (!el) return
+  if (!S.exitConfirm) {
+    el.hidden = true
+    el.innerHTML = ''
+    return
+  }
+  const r = S.state?.ritual
+  const product = S.state?.product?.name || 'the product'
+  el.hidden = false
+  el.innerHTML = `<div class="exit-box" role="dialog" aria-modal="true" aria-labelledby="exitTitle">
+    <span class="eyebrow">Leave this action?</span>
+    <h3 id="exitTitle">Exit ${esc(r?.title || 'the current action')}?</h3>
+    <p class="muted">${r?.walk ? 'The review pass is paused at the item you are on — you can resume it from the home screen.' : 'It stops where it is.'} The centre goes back to ${esc(product)} home.</p>
+    <div class="acts"><button class="btn ghost" data-act="cancelExit">Keep going</button><button class="btn solid" data-act="exitHome">Exit and go home</button></div>
+  </div>`
 }
 
 // ---------- render: suggestions ----------
@@ -1194,9 +1117,8 @@ function suggList() {
     if (s && !out.includes(s) && out.length < 4) out.push(s)
   }
   const running = focusRunning()
-  // A paused review pass (or any paused ritual): resuming is a chip only, never a spoken question.
+  // A paused review pass: resuming is a chip only, never a spoken question.
   if (pausedWalk() && !walkActive()) add('Resume review pass')
-  else if (pausedRitual() && !S.state?.ritual) add(`Resume ${pausedRitual().title}`)
   // During a review pass the chips are short actions for the focused item.
   if (walkActive() && S.state?.walkthrough?.phase === 'item') {
     const cursor = Number(S.state.walkthrough.cursor) || 0
@@ -1226,16 +1148,8 @@ function suggList() {
 function renderSugg() {
   const el = $('sugg')
   if (!el) return
-  el.hidden = !onConversation()
-  if (el.hidden) {
-    el.innerHTML = ''
-    return
-  }
   const v = S.voiceMode || S.voice === 'listening'
-  // Chips stay short (about 40 characters); a long step prompt becomes the
-  // input placeholder instead.
-  const chips = suggList().filter((s) => String(s).length <= CHIP_MAX)
-  el.innerHTML = `<span class="eyebrow">${v ? 'Say or click' : 'Next'}</span>` + chips.map((s) => `<button class="chip" data-act="sugg" data-v="${esc(s)}">${ICON.arrow}${esc(s)}</button>`).join('')
+  el.innerHTML = `<span class="eyebrow">${v ? 'Say or click' : 'Next'}</span>` + suggList().map((s) => `<button class="chip" data-act="sugg" data-v="${esc(s)}">${ICON.arrow}${esc(s)}</button>`).join('')
 }
 
 // ---------- render: voice state ----------
@@ -1260,139 +1174,96 @@ function renderVoiceState() {
 }
 
 // ---------- render: side panel ----------
-// The right pane is one panel, no tabs. During a ritual it is the Now panel
-// (Working on / Look at this as / Next); on home and the product page it is
-// hidden. Memory and History open as an overlay drawer from ⌘K and Settings.
-function connectionsBody() {
+function renderPanel() {
+  const el = $('side')
+  if (!el) return
+  // History is an incomplete feature: while the flag is off it has no tab, so a
+  // remembered history panel falls back to Context.
+  const p = S.panel === 'history' && !showIncomplete() ? 'context' : S.panel
+  const nOff = (S.foreman ? 1 : 0) + (S.state?.pendingConfirmation ? 1 : 0)
+  const tab = (k, l, extra = '') => `<button role="tab" aria-selected="${p === k}" data-act="tab" data-v="${k}">${l}${extra}</button>`
+  let b = ''
   const c = connections()
-  return `<div class="psec"><span class="eyebrow">Connections</span><ul class="plist">
+  if (p === 'context') {
+    const st = S.state || {}
+    const ritual = st.ritual
+    const linked = c.codeplans === 'ok'
+    b += `<div class="psec"><span class="eyebrow">In focus</span><dl class="kvl"><dt>Product</dt><dd>${esc(st.product?.name || '—')}</dd><dt>Item</dt><dd>${esc(st.focus?.title || '—')}</dd><dt>Lens</dt><dd>${esc(lensLabel(st.lens || st.defaultLens || '—'))}</dd><dt>Ritual</dt><dd>${esc(ritual ? `${ritual.title}${ritual.completed ? ' · complete' : ''}` : '—')}</dd></dl></div>`
+    if (ritual && Array.isArray(ritual.steps) && ritual.steps.length) {
+      b += `<div class="psec"><span class="eyebrow">${esc(ritual.title)} · step ${Math.min(ritual.stepIndex + 1, ritual.steps.length)} of ${ritual.steps.length}</span><ol class="rsteps">${ritual.steps.map((s, i) => `<li class="${s.status === 'done' ? 'done' : s.status === 'now' ? 'now' : ''}"><span class="n">${s.status === 'done' ? '✓' : i + 1}</span>${esc(s.title)}</li>`).join('')}</ol></div>`
+    }
+    const lenses = lensChips(st.lenses)
+    if (showIncomplete()) b += `<div class="psec"><span class="eyebrow">Look at this as</span><div class="chips">${lenses.map((l) => `<button class="chip" data-act="lens" data-v="${esc(l.value)}">${esc(l.label)}</button>`).join('')}</div></div>`
+    b += `<div class="psec"><span class="eyebrow">Connections</span><ul class="plist">
       <li><div class="row"><span class="dot ${c.codeplans === 'down' ? 'down' : c.codeplans === 'missing' ? 'missing' : ''}"></span><span class="t">Registry · CodePlans</span><span class="s">${c.codeplans === 'down' ? 'Not answering' : c.codeplans === 'missing' ? 'Not connected' : 'Connected'}</span></div>${c.codeplans !== 'ok' ? '<div class="acts"><button data-act="settings">Open Settings</button><button data-act="refresh">Try again</button></div>' : ''}</li>
       <li><div class="row"><span class="dot ${c.agent ? '' : 'missing'}"></span><span class="t">Claude Code</span><span class="s">${c.agent ? 'Ready' : 'Not found on PATH'}</span></div></li>
       <li><div class="row"><span class="dot ${c.voice ? '' : 'missing'}"></span><span class="t">Voice</span><span class="s">${c.voice ? 'Local speech ready' : 'Speech service not running'}</span></div></li>
     </ul></div>`
-}
-
-function memoryBody() {
-  if (S.memory.error) return `<div class="psec"><p class="empty">Memory is unavailable: ${esc(S.memory.error)}</p></div>`
-  const facts = S.memory.facts || []
-  const closed = S.memory.history || []
-  const projectName = activeProductName() || 'this product'
-  const historyFor = (f) => closed.filter((h) => h.supersededBy === f.id)
-  const factHTML = (f) => {
-    const prev = historyFor(f)
-    const editing = S.memEditing === f.id
-    return `<li><div class="row">${editing ? `<input class="mem-edit" id="mem-edit-${esc(f.id)}" value="${esc(f.text)}" aria-label="Edit fact" />` : `<span class="t">${esc(f.text)}</span>`}</div>
-      <span class="s">${memoryProvenance(f)}</span>
-      ${prev.length && S.openHist[f.id] ? `<div class="prev">${prev.map((h) => `Before: <s>${esc(h.text)}</s><br>${esc(formatDay(h.validFrom))} – ${esc(formatDay(h.validTo))}`).join('<br>')}</div>` : ''}
-      <div class="acts">${editing ? `<button data-act="memSave" data-v="${esc(f.id)}">Save</button><button data-act="memCancel">Cancel</button>` : `<button data-act="memEdit" data-v="${esc(f.id)}">Edit</button><button data-act="memRemove" data-v="${esc(f.id)}">Remove</button>${prev.length ? `<button data-act="memHist" data-v="${esc(f.id)}">${S.openHist[f.id] ? 'Hide history' : 'What we believed before'}</button>` : ''}`}</div></li>`
-  }
-  const userFacts = facts.filter((f) => f.scope !== 'project')
-  const projectFacts = facts.filter((f) => f.scope === 'project')
-  let b = `<div class="psec"><p class="s muted" style="font-size:12.5px">What Calvin uses to answer you. Nothing is added without your yes, and anything can be removed.</p></div>`
-  b += `<div class="psec"><span class="eyebrow">About you</span><ul class="plist">${userFacts.length ? userFacts.map(factHTML).join('') : '<li><span class="s">Nothing yet.</span></li>'}</ul></div>`
-  b += `<div class="psec"><span class="eyebrow">About ${esc(projectName)}</span><ul class="plist">${projectFacts.length ? projectFacts.map(factHTML).join('') : '<li><span class="s">Nothing yet.</span></li>'}</ul></div>`
-  b += `<div class="psec"><span class="eyebrow">Add a fact</span>${S.memAdding ? `<div class="search mem-add"><input id="memText" placeholder="e.g. We use pnpm workspaces" aria-label="Fact to remember" /><select id="memScope" aria-label="Scope"><option value="user">About you</option><option value="project">About ${esc(projectName)}</option></select><button class="btn" data-act="memAdd">Save</button><button class="btn ghost" data-act="memAddCancel">Cancel</button></div>` : '<div><button class="btn" data-act="memAddOpen">Add fact</button></div>'}</div>`
-  const learned = (S.cfg?.rituals || []).filter((r) => r.learned)
-  b += `<div class="psec"><span class="eyebrow">Rituals Calvin wrote</span>${learned.length ? `<ul class="plist">${learned.map((r) => `<li><div class="row"><span class="t">${esc(r.title)}</span><button class="btn" data-act="ritual" data-v="${esc(r.id)}" aria-label="Run ${esc(r.title)}">Run</button></div><span class="s">${esc(r.description || '')}${r.steps ? ` · ${r.steps} step${r.steps === 1 ? '' : 's'}` : ''}</span></li>`).join('')}</ul>` : '<p class="empty">None yet. Calvin may suggest one after a session goes well.</p>'}</div>`
-  return b
-}
-
-function historyBody() {
-  const chips = (S.products || []).map((p) => p.name).filter(Boolean).slice(0, 4)
-  return `<div class="psec"><div class="search"><label class="sr-only" for="hq"><span class="sr-only">Search sessions and decisions</span></label><input id="hq" placeholder="Search sessions and decisions" value="${esc(S.history.q)}" autocomplete="off" /></div>
-      ${chips.length ? `<div class="chips">${chips.map((q) => `<button class="chip" data-act="hq" data-v="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}</div>
-      <div class="psec" id="hres">${histResultsHTML()}</div>`
-}
-
-function offersBody() {
-  const open = S.foreman?.offer
-  const pend = S.state?.pendingConfirmation
-  let b = `<div class="psec"><span class="eyebrow">Open</span>${open || pend ? `<ul class="plist">
+  } else if (p === 'skills') {
+    // Skills: the things Calvin can do for you. These are the actions that
+    // used to sit under "Start a ritual" in Context; most of them are skills.
+    // Rituals and skills are still two different things — a proper Rituals
+    // heading comes in a later step.
+    // The three home rituals live on the product home; the rest are skills,
+    // listed alphabetically.
+    const skills = (S.cfg?.rituals || [])
+      .filter((r) => !HOME_RITUAL_IDS.includes(r.id))
+      .sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')))
+    b += `<div class="psec"><span class="eyebrow">Skills</span>${skills.length ? `<ul class="plist">${skills.map((r) => `<li><div class="row"><span class="t">${esc(r.title)}${r.learned ? ' <span class="newtag">by Calvin</span>' : ''}</span><button class="btn" data-act="sugg" data-v="Start the ${esc(r.title)} ritual">Run</button></div><span class="s">${esc(r.description || '')}${r.steps ? ` · ${r.steps} step${r.steps === 1 ? '' : 's'}` : ''}</span></li>`).join('')}</ul>` : '<p class="empty">No skills yet.</p>'}</div>`
+  } else if (p === 'offers') {
+    const open = S.foreman?.offer
+    const pend = S.state?.pendingConfirmation
+    b += `<div class="psec"><span class="eyebrow">Open</span>${open || pend ? `<ul class="plist">
       ${open ? `<li><span class="t">${esc(open.title || 'Calvin')}</span><span class="s">${esc(open.body || open.question || '')}</span><div class="acts"><button data-act="foreman" data-v="yes">Yes</button><button data-act="foreman" data-v="no">Not now</button><button data-act="foreman" data-v="snooze">Snooze 1h</button></div></li>` : ''}
       ${pend ? `<li><span class="t">${esc(pend.title || 'Confirmation')}</span><span class="s">${esc(String(pend.decision || '').replace(/_/g, ' '))} · waiting for your yes</span><div class="acts"><button data-act="sugg" data-v="Yes">Yes</button><button data-act="sugg" data-v="Cancel">Cancel</button></div></li>` : ''}
     </ul>` : '<p class="empty">No open offers.</p>'}</div>`
-  b += `<div class="psec"><span class="eyebrow">Earlier</span>${S.pastOffers.length ? `<ul class="plist">${S.pastOffers.map((o) => `<li><span class="t">${esc(o.title)}</span><span class="s">${esc(o.outcome)} · ${esc(o.when)}</span></li>`).join('')}</ul>` : '<p class="empty">No offers handled yet this session.</p>'}</div>`
-  b += `<div class="psec"><span class="eyebrow">How offers behave</span><ul class="plist">
+    b += `<div class="psec"><span class="eyebrow">Earlier</span>${S.pastOffers.length ? `<ul class="plist">${S.pastOffers.map((o) => `<li><span class="t">${esc(o.title)}</span><span class="s">${esc(o.outcome)} · ${esc(o.when)}</span></li>`).join('')}</ul>` : '<p class="empty">No offers handled yet this session.</p>'}</div>`
+    b += `<div class="psec"><span class="eyebrow">How offers behave</span><ul class="plist">
       <li><div class="row"><span class="t">Offers</span><button class="switch" role="switch" aria-checked="${S.offersOpen}" aria-label="Proactive offers" data-act="toggleOffers"></button></div><span class="s">One switch turns them all off.</span></li>
       <li><div class="row"><span class="t">Never interrupt a proposal</span><span class="s">Always</span></div><span class="s">Offers wait while Calvin is waiting for your yes.</span></li>
       <li><div class="row"><span class="t">Act without asking</span><span class="s">Never</span></div><span class="s">An offer only acts after you accept it.</span></li>
     </ul></div>`
-  return b
-}
-
-function nowBody() {
-  const st = S.state || {}
-  const ritual = st.ritual
-  if (!ritual) return ''
-  const total = Number(ritual.total) || (ritual.steps || []).length || 1
-  const step = Math.min(Number(ritual.stepIndex) + 1, total)
-  const item = st.focus?.title || null
-  const product = activeProductName()
-  const lenses = lensChips(st.lenses)
-  const next = nextRituals().slice(0, 2)
-  let b = `<div class="psec"><span class="eyebrow">Working on</span><dl class="kvl"><dt>Ritual</dt><dd>${esc(`${ritual.title} · step ${step} of ${total}`)}</dd><dt>Item</dt><dd>${esc(item || '—')}</dd><dt>Product</dt><dd>${esc(product || '—')}</dd></dl></div>`
-  b += `<div class="psec"><span class="eyebrow">Look at this as</span><div class="chips">${lenses.map((l) => `<button class="chip" data-act="lens" data-v="${esc(l.value)}">${esc(l.label)}</button>`).join('')}</div></div>`
-  if (next.length) {
-    b += `<div class="psec"><span class="eyebrow">Next</span><ul class="plist">${next.map((r) => `<li><div class="row"><span class="t">${esc(r.title)}</span><button class="btn" data-act="ritual" data-v="${esc(r.id)}" aria-label="Run ${esc(r.title)}">Run</button></div><span class="s">${esc(r.description || '')}</span></li>`).join('')}</ul></div>`
+  } else if (p === 'memory') {
+    if (S.memory.error) {
+      b += `<div class="psec"><p class="empty">Memory is unavailable: ${esc(S.memory.error)}</p></div>`
+    } else {
+      const facts = S.memory.facts || []
+      const closed = S.memory.history || []
+      const projectName = S.desk?.projects?.active?.name || 'this project'
+      const historyFor = (f) => closed.filter((h) => h.supersededBy === f.id)
+      const factHTML = (f) => {
+        const prev = historyFor(f)
+        const editing = S.memEditing === f.id
+        return `<li><div class="row">${editing ? `<input class="mem-edit" id="mem-edit-${esc(f.id)}" value="${esc(f.text)}" aria-label="Edit fact" />` : `<span class="t">${esc(f.text)}</span>`}</div>
+          <span class="s">${memoryProvenance(f)}</span>
+          ${prev.length && S.openHist[f.id] ? `<div class="prev">${prev.map((h) => `Before: <s>${esc(h.text)}</s><br>${esc(formatDay(h.validFrom))} – ${esc(formatDay(h.validTo))}`).join('<br>')}</div>` : ''}
+          <div class="acts">${editing ? `<button data-act="memSave" data-v="${esc(f.id)}">Save</button><button data-act="memCancel">Cancel</button>` : `<button data-act="memEdit" data-v="${esc(f.id)}">Edit</button><button data-act="memRemove" data-v="${esc(f.id)}">Remove</button>${prev.length ? `<button data-act="memHist" data-v="${esc(f.id)}">${S.openHist[f.id] ? 'Hide history' : 'What we believed before'}</button>` : ''}`}</div></li>`
+      }
+      const userFacts = facts.filter((f) => f.scope !== 'project')
+      const projectFacts = facts.filter((f) => f.scope === 'project')
+      b += `<div class="psec"><p class="s muted" style="font-size:12.5px">What Calvin uses to answer you. Nothing is added without your yes, and anything can be removed.</p></div>`
+      b += `<div class="psec"><span class="eyebrow">About you</span><ul class="plist">${userFacts.length ? userFacts.map(factHTML).join('') : '<li><span class="s">Nothing yet.</span></li>'}</ul></div>`
+      b += `<div class="psec"><span class="eyebrow">About ${esc(projectName)}</span><ul class="plist">${projectFacts.length ? projectFacts.map(factHTML).join('') : '<li><span class="s">Nothing yet.</span></li>'}</ul></div>`
+      b += `<div class="psec"><span class="eyebrow">Add a fact</span>${S.memAdding ? `<div class="search mem-add"><input id="memText" placeholder="e.g. We use pnpm workspaces" aria-label="Fact to remember" /><select id="memScope" aria-label="Scope"><option value="user">About you</option><option value="project">About ${esc(projectName)}</option></select><button class="btn" data-act="memAdd">Save</button><button class="btn ghost" data-act="memAddCancel">Cancel</button></div>` : '<div><button class="btn" data-act="memAddOpen">Add fact</button></div>'}</div>`
+      const learned = (S.cfg?.rituals || []).filter((r) => r.learned)
+      b += `<div class="psec"><span class="eyebrow">Rituals Calvin wrote</span>${learned.length ? `<ul class="plist">${learned.map((r) => `<li><div class="row"><span class="t">${esc(r.title)}</span><button class="btn" data-act="sugg" data-v="Start the ${esc(r.title)} ritual">Run</button></div><span class="s">${esc(r.description || '')}${r.steps ? ` · ${r.steps} step${r.steps === 1 ? '' : 's'}` : ''}</span></li>`).join('')}</ul>` : '<p class="empty">None yet. Calvin may suggest one after a session goes well.</p>'}</div>`
+    }
+  } else if (p === 'history') {
+    const chips = (S.desk?.projects?.list || []).map((pr) => pr.name).slice(0, 4)
+    b += `<div class="psec"><div class="search"><label class="sr-only" for="hq"><span class="sr-only">Search sessions and decisions</span></label><input id="hq" placeholder="Search sessions and decisions" value="${esc(S.history.q)}" autocomplete="off" /></div>
+      ${chips.length ? `<div class="chips">${chips.map((q) => `<button class="chip" data-act="hq" data-v="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}</div>
+      <div class="psec" id="hres">${histResultsHTML()}</div>`
   }
-  return b
-}
-
-function renderPanel() {
-  const el = $('side')
-  if (!el) return
-  const drawer = S.drawerView
-  const nowMode = !drawer && onConversation() && ritualActive()
-  // Hidden on home and the product page; the Now panel during a ritual; the
-  // overlay drawer when Memory/History/Offers/Connections is opened.
-  el.classList.toggle('hidden', !drawer && !nowMode)
-  el.classList.toggle('overlay', Boolean(drawer))
-  el.classList.toggle('open', Boolean(drawer))
-  $('scrim')?.classList.toggle('on', Boolean(drawer))
-  const titles = { memory: 'Memory', history: 'History', offers: 'Offers', context: 'Connections' }
-  const head = drawer ? `<div class="phead"><span class="ptitle">${esc(titles[drawer] || '')}</span><button class="x" data-act="closePanel" aria-label="Close panel">${ICON.x}</button></div>` : ''
-  const body = drawer === 'memory' ? memoryBody() : drawer === 'history' ? historyBody() : drawer === 'offers' ? offersBody() : drawer === 'context' ? connectionsBody() : nowMode ? nowBody() : ''
-  el.innerHTML = `${head}<div class="pbody">${body}</div>`
-}
-
-// ---------- ⌘K palette: every ritual, the products, Memory, History, Settings ----------
-const PAL_KIND = { ritual: 'Ritual', product: 'Product', memory: 'Panel', history: 'Panel', settings: 'Settings' }
-function paletteItems() {
-  const q = S.paletteQuery.trim().toLowerCase()
-  const items = []
-  for (const r of S.cfg?.rituals || []) items.push({ kind: 'ritual', label: r.title, sub: r.description || '', run: () => ACT.ritual(r.id) })
-  for (const p of S.products || []) items.push({ kind: 'product', label: p.name, sub: p.description || '', run: () => ACT.product(p.name) })
-  items.push({ kind: 'memory', label: 'Memory', sub: 'What Calvin remembers about you and this product', run: () => ACT.openPanel('memory') })
-  items.push({ kind: 'history', label: 'History', sub: 'Search past sessions, plans and decisions', run: () => ACT.openPanel('history') })
-  items.push({ kind: 'settings', label: 'Settings', sub: 'Spec registry, model, voice, offers', run: () => ACT.settings() })
-  return q ? items.filter((it) => `${it.label} ${it.sub}`.toLowerCase().includes(q)) : items
-}
-function renderPalette() {
-  let el = $('palette')
-  if (!el) {
-    el = document.createElement('div')
-    el.id = 'palette'
-    el.className = 'palette-overlay'
-    el.innerHTML = `<div class="palette" role="dialog" aria-modal="true" aria-label="Commands"><input id="palQ" autocomplete="off" placeholder="Search rituals, products, memory, history…" aria-label="Search commands" /><ul class="pal-list" id="palList" role="listbox"></ul></div>`
-    document.body.appendChild(el)
-  }
-  el.hidden = !S.paletteOpen
-  if (!S.paletteOpen) return
-  const input = $('palQ')
-  if (input && input.value !== S.paletteQuery) input.value = S.paletteQuery
-  const list = $('palList')
-  const items = paletteItems()
-  if (S.paletteIndex >= items.length) S.paletteIndex = Math.max(0, items.length - 1)
-  if (list) {
-    list.innerHTML = items.length
-      ? items.map((it, i) => `<li role="option" aria-selected="${i === S.paletteIndex}"><button class="pal-item ${i === S.paletteIndex ? 'sel' : ''}" data-act="paletteRun" data-v="${i}"><span class="k">${esc(PAL_KIND[it.kind] || it.kind)}</span><span class="t">${esc(it.label)}</span>${it.sub ? `<span class="s">${esc(it.sub)}</span>` : ''}</button></li>`).join('')
-      : '<li class="empty">Nothing matches.</li>'
-  }
+  el.innerHTML = `<div class="tabs" role="tablist">${tab('context', 'Context')}${tab('skills', 'Skills')}${tab('offers', 'Offers', nOff ? ` <span class="count">${nOff}</span>` : '')}${tab('memory', 'Memory')}${showIncomplete() ? tab('history', 'History') : ''}<button class="x" data-act="closeDrawer" aria-label="Close panel">${ICON.x}</button></div><div class="pbody">${b}</div>`
+  el.classList.toggle('open', S.drawer)
+  $('scrim')?.classList.toggle('on', S.drawer)
 }
 
 function histResultsHTML() {
   const h = S.history
-  if (!h.q.trim()) return '<p class="empty">Search past sessions, plans, hand-offs, explanations and decisions.</p>'
+  // With no query the panel shows the latest items (decisions included), so
+  // something recorded today is visible without typing.
+  if (!h.q.trim()) return '<span class="eyebrow">Latest</span>' + (h.matches.length ? h.matches.map((m) => `<button class="hres" data-act="histOpen" data-v="${esc(m.text.split(/\s+/).slice(0, 6).join(' '))}"><span class="eyebrow">${esc(m.kind)}${m.date ? ` · ${esc(m.date)}` : ''}</span><span class="t">${esc(m.text.slice(0, 140))}</span></button>`).join('') : '<p class="empty">Nothing recorded yet.</p>')
   if (h.loading) return '<p class="empty">Searching…</p>'
   if (!h.matches.length) return '<p class="empty">Nothing found. Try fewer words.</p>'
   return `<span class="eyebrow">${h.matches.length} result${h.matches.length === 1 ? '' : 's'}</span>` + h.matches.map((m) => `<button class="hres" data-act="histOpen" data-v="${esc(h.q)}"><span class="eyebrow">${esc(m.kind)}${m.date ? ` · ${esc(m.date)}` : ''}</span><span class="t">${esc(m.text.slice(0, 140))}</span></button>`).join('')
@@ -1401,7 +1272,15 @@ function histResultsHTML() {
 async function searchHistory(q) {
   S.history.q = q
   if (!q.trim()) {
-    S.history.matches = []
+    // Empty box → load the latest items instead of clearing the panel.
+    S.history.loading = true
+    try {
+      const res = await api(`/api/history?limit=10`)
+      S.history.matches = Array.isArray(res.matches) ? res.matches : []
+    } catch {
+      S.history.matches = []
+    }
+    S.history.loading = false
     renderPanel()
     return
   }
@@ -1423,157 +1302,38 @@ function renderAll() {
   renderDesk()
   renderStage()
   renderThread()
-  renderSugg()
   renderVoiceState()
   renderPanel()
-  renderPalette()
-  // A long step prompt is the input placeholder for that step, not a chip.
-  const inp = $('inp')
-  if (inp) {
-    const prompt = onConversation() && ritualActive() ? S.state?.ritual?.prompt : null
-    inp.placeholder = prompt && String(prompt).length > CHIP_MAX ? `${String(prompt).slice(0, 120)}${String(prompt).length > 120 ? '…' : ''}` : 'Message Calvin, or hold Space to talk'
-  }
-  $('tSpeak')?.setAttribute('aria-pressed', String(S.speakOn))
-  $('tCards')?.setAttribute('aria-pressed', String(S.cardsOn))
+  renderExitConfirm()
 }
 
 // ---------- actions ----------
-/** Ritual id a chip starts (chips that start a ritual call the ritual path directly). */
-function ritualStartForChip(text) {
-  const t = String(text || '').trim()
-  if (!t) return null
-  const m = t.match(/^Start the (.+) ritual$/i)
-  if (m) {
-    const r = (S.cfg?.rituals || []).find((x) => x.title.toLowerCase() === m[1].toLowerCase() || x.id === m[1])
-    return r ? r.id : null
-  }
-  if (/^(?:start (?:a |the )?)?review pass$/i.test(t)) return 'queue-walkthrough'
-  if (/^(?:plan|build) a feature$/i.test(t)) return 'plan-a-feature'
-  if (/^record (?:the )?design note$/i.test(t)) return 'record-a-design-note'
-  if (/^start a project$/i.test(t)) return 'start-a-project'
-  if (/^morning check-?in$/i.test(t)) return 'morning-triage'
-  if (/^(?:what claude code built|review what claude code (?:built|changed|did))$/i.test(t)) return 'review-what-the-harness-did'
-  if (/^hand off to claude code$/i.test(t)) return 'hand-off-to-harness'
-  return null
-}
-
 const ACT = {
-  // Chat text goes through the router/model.
-  sugg: (v, el) => {
-    const rid = ritualStartForChip(v)
-    if (rid) return ACT.ritual(rid, el)
-    return sendTurn(v, { modality: 'card', via: 'click' })
-  },
-  // Run on a ritual: a direct action — never chat text through the router or the model.
-  // A ritual started from a product page is scoped to that product.
-  ritual: (id, el) => {
-    const r = (S.cfg?.rituals || []).find((x) => x.id === id)
-    const title = r?.title || id
-    const product = el?.dataset?.product || null
-    // Starting a ritual from the setup card finishes first run (e.g. New product).
-    if (S.setupNeeded) {
-      S.setupNeeded = false
-      S.thread = S.thread.filter((t) => t.t !== 'setup')
-    }
-    return sendTurn(`Started: ${title}`, {
-      modality: 'card',
-      via: 'click',
-      direct: { type: 'start_ritual', ritualId: id, ...(id === 'queue-walkthrough' ? { start: true } : {}), ...(product ? { product } : {}) },
-    })
-  },
-  // Exit pauses the active ritual and returns home.
-  exitRitual: () => {
-    const title = S.state?.ritual?.title || (pausedWalk() ? 'Review pass' : null)
-    return sendTurn(title ? `Exit: ${title}` : 'Exit', { modality: 'card', via: 'click', direct: { type: 'exit_ritual' } })
-  },
-  // The Calvin breadcrumb: home (pauses an active ritual, same as Exit).
-  home: () => {
-    if (S.state?.ritual) return ACT.exitRitual()
-    S.view = 'home'
-    S.productView = null
-    S.productMenuOpen = false
-    renderAll()
-  },
-  // Product page: home filtered to one registry product.
-  product: (name) => {
-    if (!name) return
-    S.view = 'product'
-    S.productView = name
-    S.productMenuOpen = false
-    S.pausedMenuOpen = false
-    renderAll()
-    refreshProducts().then(() => renderAll())
-  },
-  productMenu: () => {
-    S.productMenuOpen = !S.productMenuOpen
-    if (S.productMenuOpen) refreshProducts().then(() => renderTop())
-    renderTop()
-  },
-  pausedMenu: () => {
-    S.pausedMenuOpen = !S.pausedMenuOpen
-    renderStage()
-  },
-  palette: () => {
-    S.paletteOpen = true
-    S.paletteQuery = ''
-    S.paletteIndex = 0
-    renderPalette()
-    setTimeout(() => $('palQ')?.focus(), 20)
-  },
-  closePalette: () => {
-    S.paletteOpen = false
-    renderPalette()
-  },
-  paletteRun: (i) => {
-    const it = paletteItems()[Number(i)]
-    S.paletteOpen = false
-    renderPalette()
-    it?.run?.()
-  },
-  // Memory / History / Offers / Connections open as an overlay drawer (no tabs).
-  openPanel: (v) => {
-    S.drawerView = v
-    S.drawer = true
-    S.pausedMenuOpen = false
-    S.productMenuOpen = false
-    renderPanel()
-    if (v === 'history') setTimeout(() => $('hq')?.focus(), 30)
-  },
-  closePanel: () => {
-    S.drawerView = null
-    S.drawer = false
-    renderPanel()
-  },
-  pickProduct: async (name) => {
-    if (!name) return
-    S.setupNeeded = false
-    S.thread = S.thread.filter((t) => t.t !== 'setup')
-    await sendTurn(`Switch to ${name}`, { modality: 'card', via: 'click' })
-    S.view = 'home'
-    S.productView = null
-    renderAll()
-  },
-  setupFolderSave: async (productId) => {
-    const repoPath = $(`setupFolder-${productId}`)?.value?.trim() || ''
-    try {
-      await api('/api/products/folder', { productId, repoPath }, 'PUT')
-      await refreshProducts()
-      renderThread()
-      toast(repoPath ? 'Folder saved' : 'Folder cleared')
-    } catch (err) {
-      toast(err.message)
-    }
-  },
-  productFolderSave: async (productId) => {
-    const repoPath = $('productFolder')?.value?.trim() || ''
-    try {
-      await api('/api/products/folder', { productId, repoPath }, 'PUT')
-      await refreshProducts()
+  sugg: (v) => sendTurn(v, { modality: 'card', via: 'click' }),
+  // Product in the header (or Home): while a ritual is running, ask first.
+  goHome: () => {
+    if (actionInProgress()) {
+      S.exitConfirm = true
       renderAll()
-      toast(repoPath ? 'Folder saved' : 'Folder cleared')
-    } catch (err) {
-      toast(err.message)
+      return
     }
+    S.exitConfirm = false
+    S.view = 'home'
+    S.panel = 'context'
+    renderAll()
+  },
+  cancelExit: () => {
+    S.exitConfirm = false
+    renderAll()
+  },
+  exitHome: () => {
+    S.exitConfirm = false
+    renderAll()
+    sendTurn('', { direct: 'stop_ritual', quiet: true })
+  },
+  backToConversation: () => {
+    S.view = 'conversation'
+    renderAll()
   },
   review: (v) => {
     const map = { approve: 'Approve it', changes: 'Request changes', comment: 'Comment on it', defer: 'Do it tomorrow', skip: 'Skip it' }
@@ -1581,7 +1341,25 @@ const ACT = {
     if (map[v]) sendTurn(map[v], { modality: 'card', via: 'click' })
   },
   foreman: (v) => answerForeman(v),
-  closeDrawer: () => ACT.closePanel(),
+  tab: (v) => {
+    S.panel = v
+    renderPanel()
+  },
+  panel: (v) => {
+    if (v === 'history' && !showIncomplete()) v = 'context'
+    S.panel = v
+    S.drawer = true
+    renderPanel()
+    if (v === 'history') {
+      // Opening History loads the latest items unless a search is already showing.
+      if (!S.history.q.trim() && !S.history.matches.length) searchHistory('')
+      setTimeout(() => $('hq')?.focus(), 30)
+    }
+  },
+  closeDrawer: () => {
+    S.drawer = false
+    renderPanel()
+  },
   model: () => {
     S.modelOpen = !S.modelOpen
     renderTop()
@@ -1605,7 +1383,7 @@ const ACT = {
     const next = !S.offersOpen
     try {
       const res = await api('/api/settings/foreman', { enabled: next }, 'PUT')
-      S.offersOpen = res.foreman?.enabled === true
+      S.offersOpen = res.foreman?.enabled !== false
       if (S.cfg) S.cfg.foreman = res.foreman || { ...(S.cfg.foreman || {}), enabled: S.offersOpen }
       if (!S.offersOpen) S.foreman = null
       renderAll()
@@ -1708,16 +1486,10 @@ const ACT = {
       const res = await api('/api/settings/account', { url, apiKey, ...(writeApiKey ? { writeApiKey } : {}) }, 'PUT')
       if (res.ok === false) throw new Error(res.error?.message || res.error || 'Could not connect')
       S.cfg = await api('/api/config')
+      S.setupNeeded = false
       S.setupChangeOpen = false
-      // The setup card stays: step 1 is done and step 2 (Pick a product) opens.
-      if (!S.sessionId) await startSession({ keepSetup: true })
-      else {
-        S.setupNeeded = true
-        S.view = 'conversation'
-        renderAll()
-      }
-      await refreshProducts()
-      renderAll()
+      if (!S.sessionId) await startSession()
+      else renderAll()
       toast(res.reachable === false ? 'Saved — CodePlans did not answer the test yet' : 'Connected to CodePlans')
     } catch (err) {
       toast(err.message)
@@ -1821,30 +1593,12 @@ document.addEventListener('click', (e) => {
     S.modelOpen = false
     renderTop()
   }
-  if (S.productMenuOpen && !e.target.closest('.crumb-prod')) {
-    S.productMenuOpen = false
-    renderTop()
-  }
-  if (S.pausedMenuOpen && !e.target.closest('.paused-line')) {
-    S.pausedMenuOpen = false
-    if (onConversation()) renderStage()
-  }
-  if (e.target.id === 'palette') {
-    ACT.closePalette()
-    return
-  }
   if (!el) return
   const act = ACT[el.dataset.act]
-  if (act) act(el.dataset.v, el)
+  if (act) act(el.dataset.v)
 })
 
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'palQ') {
-    S.paletteQuery = e.target.value || ''
-    S.paletteIndex = 0
-    renderPalette()
-    return
-  }
   if (e.target.id === 'hq') {
     const q = e.target.value
     S.history.q = q
@@ -1867,44 +1621,10 @@ $('mic')?.addEventListener('click', micToggle)
 
 document.addEventListener('keydown', (e) => {
   const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)
-  if (S.paletteOpen) {
-    const items = paletteItems()
-    if (e.key === 'Escape') {
-      e.preventDefault()
-      ACT.closePalette()
-      return
-    }
-    if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      S.paletteIndex = Math.min(items.length - 1, S.paletteIndex + 1)
-      renderPalette()
-      return
-    }
-    if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      S.paletteIndex = Math.max(0, S.paletteIndex - 1)
-      renderPalette()
-      return
-    }
-    if (e.key === 'Enter') {
-      e.preventDefault()
-      ACT.paletteRun(S.paletteIndex)
-      return
-    }
-  }
   if (e.key === 'Escape') {
     if (S.modelOpen) {
       S.modelOpen = false
       renderTop()
-      return
-    }
-    if (S.productMenuOpen) {
-      S.productMenuOpen = false
-      renderTop()
-      return
-    }
-    if (S.drawerView) {
-      ACT.closePanel()
       return
     }
     if (S.speakingTurnId) {
@@ -1912,16 +1632,15 @@ document.addEventListener('keydown', (e) => {
       e.preventDefault()
       return
     }
-    // Esc with nothing pending exits the active ritual (pauses it, back home).
-    if (!S.state?.pendingConfirmation && S.state?.ritual) {
-      e.preventDefault()
-      ACT.exitRitual()
+    if (S.drawer && window.innerWidth <= 1180) {
+      S.drawer = false
+      renderPanel()
     }
     return
   }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
-    ACT.palette()
+    if (showIncomplete()) ACT.panel('history')
     return
   }
   if (inField || e.metaKey || e.ctrlKey || e.altKey) return
@@ -1959,18 +1678,24 @@ async function init() {
   renderAll()
   try {
     S.cfg = await api('/api/config')
-    S.offersOpen = S.cfg?.foreman?.enabled === true
+    S.offersOpen = S.cfg?.foreman?.enabled !== false
   } catch (err) {
     toast(`Config failed: ${err.message}`)
+  }
+  try {
+    const projects = await api('/api/projects')
+    const first = projects?.active || (projects?.projects || [])[0] || null
+    if (first) S.setupProject = { name: first.name || '', repoPath: first.repoPath || '', saved: true }
+  } catch {
+    /* no database: the setup card still collects a project name */
   }
   S.settingsUi = createSettingsUi({
     api,
     toast,
-    openPanel: (v) => ACT.openPanel(v),
     onSettingsChanged: async () => {
       try {
         S.cfg = await api('/api/config')
-        S.offersOpen = S.cfg?.foreman?.enabled === true
+        S.offersOpen = S.cfg?.foreman?.enabled !== false
         if (!S.sessionId && !S.cfg.needsSetup) await startSession()
         else await refreshDesk()
         renderAll()
@@ -1984,11 +1709,9 @@ async function init() {
   requestAnimationFrame(draw)
   renderAll()
   if (S.cfg?.needsSetup) {
-    // First run: one in-conversation setup card (registry, then Pick a
-    // product, model, voice). No wizard modal pops over it; Settings can still
-    // open the wizard.
+    // First run: one in-conversation setup card (project + CodePlans + model +
+    // voice). No wizard modal pops over it; Settings can still open the wizard.
     S.setupNeeded = true
-    S.view = 'conversation'
     S.thread.push({ t: 'setup', id: S.nextId++ })
     renderAll()
     return

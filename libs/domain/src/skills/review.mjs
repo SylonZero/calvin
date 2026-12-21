@@ -4,10 +4,11 @@
  * explicit confirmation gate.
  */
 
-import { createPendingConfirmation, clearPending, pendingIsExpired, setActiveProduct } from '../context.mjs'
+import { createPendingConfirmation, clearPending, pendingIsExpired } from '../context.mjs'
 import { lensLabel, sectionSpeechLabel } from './my-work.mjs'
 import { plainRowLine } from '../../../infrastructure/plain.mjs'
 import { SAVE_WORDING } from '../walkthrough.mjs'
+import { focusProduct } from './navigation.mjs'
 
 /** Local wall-clock time as HH:MM (for "Approved at 14:02." on a finished card). */
 function clockTime(now = new Date()) {
@@ -284,12 +285,6 @@ export async function readSubject(ctx, { callTool }, { subject, item = {} }) {
 
   const title = subjectData.title || item.title
   const productName = subjectData.productName || item.productName || item.product
-  // The product crumb follows the registry item on screen: reading a spec or
-  // plan from another product switches the active product to it.
-  if (productName && ctx.activeProduct?.name !== productName) {
-    const known = (ctx.productsCache?.products || []).find((p) => String(p.name || '').toLowerCase() === String(productName).toLowerCase())
-    setActiveProduct(ctx, known || { id: null, name: productName, slug: null, description: null })
-  }
   ctx.focusReview = {
     subjectType,
     subjectId,
@@ -311,6 +306,8 @@ export async function readSubject(ctx, { callTool }, { subject, item = {} }) {
     dueAt: current?.dueAt || null,
     status: subjectData.status || null,
   }
+  // Product comes from the registry item on screen.
+  if (productName) await focusProduct(ctx, { callTool }, productName)
 
   let bodySummary
   let tasksSummary = ''

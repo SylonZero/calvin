@@ -126,38 +126,35 @@ test('review item 8: the model chip uses friendly labels and says Model off · k
   assert.match(js, /function friendlyModel\(id\)/)
 })
 
-test('review item 9: first run keeps the in-conversation setup card (registry, then Pick a product); no auto wizard modal', () => {
+test('review item 9: first run keeps the in-conversation setup card (spec registry first + connect inputs); no auto wizard modal', () => {
   const js = UI_FILES['libs/ui/public/factory.js']
   const settings = read('libs/ui/public/settings.js')
   assert.equal(/maybeAutoWizard\(\)/.test(js), false, 'the first run does not call maybeAutoWizard')
   assert.match(settings, /async maybeAutoWizard\(\) \{\n      return false/)
-  // Setup order: connect the spec registry first, then Pick a product.
-  assert.match(js, /<b>Choose where your specs live<\/b>/)
-  assert.match(js, /<b>Pick a product<\/b>/)
-  assert.ok(js.indexOf('<b>Choose where your specs live</b>') < js.indexOf('<b>Pick a product</b>'), 'the registry comes before Pick a product')
-  assert.match(js, /data-act="pickProduct" data-v="\$\{esc\(p\.name\)\}"/)
-  assert.match(js, /data-act="ritual" data-v="start-a-project">New product<\/button>/)
-  assert.match(js, /id="setupFolder-\$\{esc\(p\.id\)\}"/)
   assert.match(js, /id="setupKey"/)
   assert.match(js, /data-act="setupConnect"/)
-  assert.equal(js.includes('id="setupProjectName"'), false, 'no local project naming step')
-  assert.equal(js.includes('id="setupRepoPath"'), false)
+  // Step 1 is the spec registry; the old "Name your project" step is gone.
+  assert.equal(/Name your project/.test(js), false, 'no New project step in the setup wizard')
+  assert.equal(/id="setupProjectName"/.test(js), false)
+  assert.equal(/id="setupRepoPath"/.test(js), false)
+  const card = js.slice(js.indexOf('function setupCardHTML()'), js.indexOf('// ---------- render: thread ----------'))
+  const reg = card.indexOf('Choose where your specs live')
+  const who = card.indexOf('Choose who answers')
+  const voice = card.indexOf('Voice (optional)')
+  assert.ok(reg > 0 && who > reg && voice > who, 'wizard order: spec registry → who answers → voice')
+  assert.match(card.slice(reg - 120, reg), /\$\{linked \? ICON\.check : '1'\}/, 'the spec registry is step 1')
+  assert.match(card.slice(who - 120, who), /\$\{inf\?\.enabled \? ICON\.check : '2'\}/)
+  assert.match(card.slice(voice - 120, voice), /\$\{c\.voice \? ICON\.check : '3'\}/)
 })
 
-test('round 2 fix 1: a paused review pass shows one slim line above the active ritual header and the home Paused row', () => {
+test('round 2 fix 1: a paused review pass shows "Review pass paused · item N of M · Resume" in the header and left rail', () => {
   const js = UI_FILES['libs/ui/public/factory.js']
   assert.match(js, /const pausedWalk = \(\) => S\.state\?\.pausedWalkthrough \|\| null/)
-  // Slim line above the active ritual header: "Review pass paused · item 4 of 12 · Resume".
-  assert.match(js, /const where = `item \$\{Number\(pw\.cursor\) \+ 1\} of \$\{Number\(pw\.total\) \|\| 1\}`\n    out\.push\(\{ kind: 'walk', title: 'Review pass', line: `Review pass paused · \$\{where\}`, row: `Resume review pass · \$\{where\}`, resume: 'Resume review pass' \}\)/)
-  assert.match(js, /<div class="paused-line" role="status"><span>\$\{esc\(paused\[0\]\.line\)\}<\/span><button class="btn ghost" data-act="sugg" data-v="\$\{esc\(paused\[0\]\.resume\)\}">Resume<\/button><\/div>/)
-  // Two paused: "2 paused · Resume ▾".
-  assert.match(js, /<span>\$\{paused\.length\} paused<\/span><button class="btn ghost" data-act="pausedMenu"/)
-  // Home: the Paused list with a Resume button per row.
-  assert.match(js, /<section class="home-paused" aria-label="Paused"><span class="eyebrow">Paused<\/span><ul>\$\{paused\.map\(\(it\) => `<li><span class="t">\$\{esc\(it\.row\)\}<\/span><button class="btn" data-act="sugg" data-v="\$\{esc\(it\.resume\)\}">Resume<\/button><\/li>`\)/)
-  assert.match(js, /row: `Resume review pass · \$\{where\}`/)
-  assert.match(js, /row: `Resume \$\{pr\.title\} · \$\{where\}`/)
-  // No duplicate Resume rows in the left rail.
-  assert.equal(/<span class="k">Review pass paused<\/span>/.test(js), false)
+  // Header (stage): "Review pass paused · item 1 of 7 · Resume".
+  assert.match(js, /<span class="eyebrow">Review pass paused<\/span><b>item \$\{Number\(pw\.cursor\) \+ 1\} of \$\{Number\(pw\.total\) \|\| 1\}<\/b>/)
+  assert.match(js, /data-act="sugg" data-v="Resume review pass">Resume<\/button>/)
+  // Left rail (desk).
+  assert.match(js, /<span class="k">Review pass paused<\/span><span class="t">item \$\{Number\(pausedWalk\(\)\.cursor\) \+ 1\} of \$\{Number\(pausedWalk\(\)\.total\) \|\| 1\}<\/span><span class="s">Resume<\/span>/)
   // Resuming is offered as a chip only.
   assert.match(js, /if \(pausedWalk\(\) && !walkActive\(\)\) add\('Resume review pass'\)/)
   // The DRAFT card renders its structured items (goal, in scope, out of scope, done when) and the card's own actions.
@@ -209,118 +206,78 @@ test('round 3: one confirmation said once, finished cards, kind in the segment s
   // Segment titles carry the kind: "(spec)" / "(plan)".
   assert.match(js, /const kind = it\?\.subjectType === 'code_plan' \? 'plan' : it\?\.subjectType === 'spec' \? 'spec' : ''/)
   assert.match(js, /return `\$\{it\?\.title \|\| ''\}\$\{kind \? ` \(\$\{kind\}\)` : ''\}`/)
-  // Breadcrumb: "Calvin / <Product> / <Item>" — the product comes from the
-  // registry item on screen; a local project is never a level.
-  assert.match(js, /const product = activeProductName\(\)/)
-  assert.equal(js.includes('showProduct'), false, 'no project/product dedupe: there is no project crumb')
-})
-
-test('round 4: Run buttons are direct actions, every ritual header has Exit, breadcrumbs are clickable buttons', () => {
-  const js = UI_FILES['libs/ui/public/factory.js']
-  // Run buttons call the ritual path directly (data-act="ritual"), never chat text.
-  assert.equal((js.match(/data-act="ritual" data-v="\$\{esc\(r\.id\)\}" aria-label="Run \$\{esc\(r\.title\)\}">Run<\/button>/g) || []).length, 2, 'Run buttons in the ritual list and the learned-rituals list')
-  assert.equal(js.includes('Start the ${esc(r.title)} ritual'), false, 'no "Start the X ritual" chat text from Run buttons')
-  assert.match(js, /data-act="ritual" data-v="queue-walkthrough" style="margin-top:4px">Start a pass<\/button>/)
-  // Direct actions: ACT.ritual / ACT.exitRitual / ACT.home, sent with a `direct` body field.
-  assert.match(js, /ritual: \(id, el\) => \{\n    const r = \(S\.cfg\?\.rituals \|\| \[\]\)\.find\(\(x\) => x\.id === id\)\n    const title = r\?\.title \|\| id\n    const product = el\?\.dataset\?\.product \|\| null/)
-  assert.match(js, /direct: \{ type: 'start_ritual', ritualId: id, \.\.\.\(id === 'queue-walkthrough' \? \{ start: true \} : \{\}\), \.\.\.\(product \? \{ product \} : \{\}\) \},/)
-  assert.match(js, /exitRitual: \(\) => \{\n    const title = S\.state\?\.ritual\?\.title \|\| \(pausedWalk\(\) \? 'Review pass' : null\)\n    return sendTurn\(title \? `Exit: \$\{title\}` : 'Exit', \{ modality: 'card', via: 'click', direct: \{ type: 'exit_ritual' \} \}\)/)
-  assert.match(js, /home: \(\) => \{\n    if \(S\.state\?\.ritual\) return ACT\.exitRitual\(\)/)
-  assert.match(js, /const rid = ritualStartForChip\(v\)\n    if \(rid\) return ACT\.ritual\(rid, el\)/, 'a ritual chip starts the ritual directly')
-  assert.match(js, /stream: true, \.\.\.\(direct \? \{ direct \} : \{\}\) \}\)/, 'the turn request carries the direct action')
-  // Exit button on every ritual header (review pass, running ritual, completed ritual).
-  assert.match(js, /<b>\$\{esc\(passHeader\(\{ \.\.\.w, completed \}\)\)\}<\/b><button class="btn ghost exit" data-act="exitRitual" aria-label="Exit the review pass">Exit<\/button>/)
-  assert.equal((js.match(/<button class="btn ghost exit" data-act="exitRitual" aria-label="Exit \$\{esc\(ritual\.title\)\}">Exit<\/button>/g) || []).length, 2, 'Exit on the running and completed ritual headers')
-  // Esc with nothing pending exits the active ritual.
-  assert.match(js, /if \(!S\.state\?\.pendingConfirmation && S\.state\?\.ritual\) \{\n      e\.preventDefault\(\)\n      ACT\.exitRitual\(\)/)
-  // Home shows the Paused list with a Resume button per row.
-  assert.match(js, /<section class="home-paused" aria-label="Paused">/)
-  assert.match(js, /row: `Resume review pass · \$\{where\}`/)
-  // Clickable breadcrumbs: Calvin → home, product → product page (+ switcher), item → the item.
-  assert.match(js, /<button class="brand" data-act="home" aria-label="Calvin — home"><span class="bdot/)
-  assert.match(js, /<button class="prod crumb-product" data-act="product" data-v="\$\{esc\(product\)\}" aria-label="Open the \$\{esc\(product\)\} page">/)
-  assert.match(js, /<button class="sw" data-act="productMenu" aria-label="Switch product"/)
-  assert.match(js, /<button class="crumb-item" data-act="sugg" data-v="Tell me about \$\{esc\(focus\)\}" aria-label="Open \$\{esc\(focus\)\}">/)
-})
-
-test('round 5 (A): Home is a real screen — digest card, Paused list, three start buttons, More rituals; no thread, no stacked banners', () => {
-  const js = UI_FILES['libs/ui/public/factory.js']
-  assert.match(js, /function renderHome\(\) \{[\s\S]*?<div class="home-in">\s*\$\{digest\}/)
-  // Only the digest card, the Paused list, three start buttons and More rituals (+ products).
-  assert.match(js, /<section class="home-paused" aria-label="Paused"><span class="eyebrow">Paused<\/span><ul>/)
-  assert.match(js, /<button class="btn solid" data-act="ritual" data-v="queue-walkthrough">Review pass<\/button>\n        <button class="btn" data-act="ritual" data-v="plan-a-feature">Build a feature<\/button>\n        <button class="btn" data-act="ritual" data-v="morning-triage">Morning check-in<\/button>\n        <button class="link more-rituals" data-act="palette">More rituals<\/button>/)
-  // Going home clears the centre: the thread and chips are hidden; Home renders in the stage.
-  assert.match(js, /el\.hidden = !onConversation\(\)\n  if \(el\.hidden\) \{\n    el\.innerHTML = ''\n    return\n  \}\n  el\.innerHTML = `<div class="thread-in">/)
-  assert.match(js, /if \(onHome\(\)\) return renderHome\(\)/)
-  assert.match(js, /if \(onProduct\(\)\) return renderProduct\(\)/)
-  assert.match(js, /S\.digestCard = res\.greetingCard \|\| null/)
-  assert.match(js, /S\.view = 'home'/)
-  // Chips max ~40 characters; a long step prompt is the input placeholder.
-  assert.match(js, /const CHIP_MAX = 40/)
-  assert.match(js, /const chips = suggList\(\)\.filter\(\(s\) => String\(s\)\.length <= CHIP_MAX\)/)
-  assert.match(js, /inp\.placeholder = prompt && String\(prompt\)\.length > CHIP_MAX \?/)
-  // At most one slim line above the active ritual's header; two paused → "2 paused · Resume ▾".
-  assert.match(js, /<div class="paused-line" role="status"><span>\$\{esc\(paused\[0\]\.line\)\}<\/span>/)
-  assert.match(js, /<span>\$\{paused\.length\} paused<\/span><button class="btn ghost" data-act="pausedMenu"/)
-  // No paused banners on home and no duplicate Resume rows in the left rail.
-  assert.equal(/<span class="k">Review pass paused<\/span>/.test(js), false)
-})
-
-test('round 5 (B): Product is the only level — breadcrumb, setup order, product page', () => {
-  const js = UI_FILES['libs/ui/public/factory.js']
-  // Breadcrumb is Calvin / <Product> / <Item>: the product comes from the registry item on screen.
-  assert.match(js, /const activeProductName = \(\) => S\.state\?\.focus\?\.productName \|\| S\.state\?\.product\?\.name \|\| null/)
-  assert.match(js, /const product = activeProductName\(\)/)
-  assert.equal(/Switch project|data-v="context" aria-label="Switch project"/.test(js), false, 'no project crumb')
+  // Breadcrumb: Product is the only level — "Calvin / <Product> / <Item>"; a
+  // local project name is never a parent crumb.
+  assert.match(js, /const product = S\.state\?\.product\?\.name \|\| null\n  const focus = S\.state\?\.focus\?\.title \|\| null/)
+  assert.equal(/showProduct/.test(js), false, 'no project-vs-product breadcrumb logic')
+  assert.equal(/S\.desk\?\.projects\?\.active\?\.name \|\| product/.test(js), false, 'the breadcrumb never falls back to the local project name')
+  assert.match(js, /<button class="prod" data-act="goHome" aria-label="Product: \$\{esc\(product\)\} — go to the product home">\$\{esc\(product\)\}<\/button>/)
+  assert.match(js, /\$\{product && focus \? '<span>\/<\/span>' : ''\}/)
+  // In focus: no Project row; Context has no project switcher.
   assert.equal(/<dt>Project<\/dt>/.test(js), false, 'no Project row in the In focus panel')
-  // Setup: registry first, then Pick a product (registry products + New product + optional folder).
-  assert.ok(js.indexOf('<b>Choose where your specs live</b>') < js.indexOf('<b>Pick a product</b>'))
-  assert.match(js, /data-act="pickProduct" data-v="\$\{esc\(p\.name\)\}"/)
-  assert.match(js, /data-act="ritual" data-v="start-a-project">New product<\/button>/)
-  assert.match(js, /id="setupFolder-\$\{esc\(p\.id\)\}"/)
-  assert.match(js, /await startSession\(\{ keepSetup: true \}\)/)
-  // Product page: home filtered to that product, its items, 5 recent specs/plans, scoped buttons.
-  assert.match(js, /function renderProduct\(\) \{/)
-  assert.match(js, /<button class="btn solid" data-act="ritual" data-v="queue-walkthrough" data-product="\$\{esc\(name\)\}">Review pass<\/button>\n        <button class="btn" data-act="ritual" data-v="plan-a-feature" data-product="\$\{esc\(name\)\}">Build a feature<\/button>/)
-  assert.match(js, /const rows = queueRows\(\)\.filter\(\(r\) => String\(r\.product \|\| ''\)\.toLowerCase\(\) === String\(name \|\| ''\)\.toLowerCase\(\)\)/)
-  assert.match(js, /<span class="eyebrow">Recent specs<\/span>/)
-  assert.match(js, /<span class="eyebrow">Recent code plans<\/span>/)
-  // The product crumb opens the product page; a switcher lists the other products.
-  assert.match(js, /<button class="prod crumb-product" data-act="product" data-v="\$\{esc\(product\)\}" aria-label="Open the \$\{esc\(product\)\} page">/)
-  assert.match(js, /<button class="sw" data-act="productMenu" aria-label="Switch product"/)
-  assert.match(js, /const otherProducts = \(S\.products \|\| \[\]\)\.map\(\(p\) => p\.name\)\.filter\(\(n\) => n && n !== product\)/)
-  // A ritual started from a product page carries the product.
-  assert.match(js, /const product = el\?\.dataset\?\.product \|\| null/)
+  assert.equal(/Switch project/.test(js), false, 'no project switcher in the Context tab')
 })
 
-test('round 5 (C): one Now panel, no tabs; hidden on home; Next at most two rituals; Memory/History via ⌘K and Settings; Offers hidden by default', () => {
-  const js = UI_FILES['libs/ui/public/factory.js']
-  const settings = read('libs/ui/public/settings.js')
-  // No tabs anywhere: the side panel is the Now panel or the overlay drawer.
-  assert.equal(/role="tablist"|function tab\(k, l/.test(js), false, 'no tabs in the right pane')
-  assert.match(js, /const nowMode = !drawer && onConversation\(\) && ritualActive\(\)/)
-  assert.match(js, /el\.classList\.toggle\('hidden', !drawer && !nowMode\)/)
-  assert.match(js, /<span class="eyebrow">Working on<\/span><dl class="kvl"><dt>Ritual<\/dt><dd>\$\{esc\(`\$\{ritual\.title\} · step \$\{step\} of \$\{total\}`\)\}<\/dd><dt>Item<\/dt><dd>\$\{esc\(item \|\| '—'\)\}<\/dd><dt>Product<\/dt><dd>\$\{esc\(product \|\| '—'\)\}<\/dd><\/dl>/)
-  assert.match(js, /<span class="eyebrow">Look at this as<\/span><div class="chips">/)
-  assert.match(js, /<span class="eyebrow">Next<\/span>/)
-  // Next: at most two suggested rituals that fit what is on screen.
-  assert.match(js, /function nextRituals\(\) \{[\s\S]*?if \(r\.id === 'queue-walkthrough' && !r\.completed\) return pick\(\['plan-a-feature', 'record-a-design-note'\]\)\n  if \(r\.id === 'plan-a-feature'\) return r\.completed \? pick\(\['review-what-the-harness-did'\]\) : pick\(\['hand-off-to-harness'\]\)\n  if \(r\.id === 'hand-off-to-harness' && r\.completed\) return pick\(\['review-what-the-harness-did'\]\)\n  return \[\]/)
-  assert.match(js, /const next = nextRituals\(\)\.slice\(0, 2\)/)
-  // The full ritual list lives on Home ("More rituals") and in ⌘K only.
-  assert.equal(/<span class="eyebrow">Start a ritual<\/span>/.test(js), false, 'no full ritual list in the right pane')
-  assert.match(js, /<button class="link more-rituals" data-act="palette">More rituals<\/button>/)
-  assert.match(js, /function paletteItems\(\) \{[\s\S]*?for \(const r of S\.cfg\?\.rituals \|\| \[\]\) items\.push\(\{ kind: 'ritual'/)
-  assert.match(js, /items\.push\(\{ kind: 'memory', label: 'Memory'/)
-  assert.match(js, /items\.push\(\{ kind: 'history', label: 'History'/)
-  // Memory and History reachable from Settings too.
-  assert.match(settings, /id="openHistoryPanel">Open history<\/button>/)
-  assert.match(settings, /ctx\.openPanel\?\.\('history'\)/)
-  // Offers: hidden by default — no bell, no left-rail switch unless the experimental toggle is on.
-  assert.match(js, /const offersEnabled = \(\) => S\.cfg\?\.foreman\?\.enabled === true/)
-  assert.match(js, /\$\{offersEnabled\(\) \? `<button class="tbtn" data-act="openPanel" data-v="offers" aria-label="Offers, \$\{nOff\} open">/)
-  assert.match(js, /\$\{offersEnabled\(\) \? `<div class="dfoot"><span>Offers \$\{S\.offersOpen \? 'on' : 'off'\}<\/span>/)
-  assert.match(js, /S\.offersOpen = S\.cfg\?\.foreman\?\.enabled === true/)
-  assert.match(settings, /<h3>Offers \(experimental\)<\/h3>/)
-  assert.match(settings, /<strong>Offers \(experimental\)<\/strong>/)
-  assert.match(settings, /const f = ctx\.settings\?\.foreman \|\| \{ enabled: false, morningTriageAt: '08:30' \}/)
+test('round 5 (flags): SHOW_INCOMPLETE_FEATURES hides To review, Start a pass and Look at this as', () => {
+  const js = fs.readFileSync(path.join(HERE, '..', '..', '..', 'libs', 'ui', 'public', 'factory.js'), 'utf8')
+  // The flag comes from /api/config and is off unless explicitly true.
+  assert.match(js, /function showIncomplete\(\) \{\s*return S\.cfg\?\.flags\?\.showIncompleteFeatures === true/)
+  // Left rail: the whole To review section (counts, paused row, Start a pass) is gated.
+  assert.match(js, /\$\{showIncomplete\(\) \? `<div class="dsec"><div class="dsec-h"><span class="eyebrow">To review<\/span>/)
+  assert.match(js, /\$\{showIncomplete\(\) \? '<div class="dsec"><div class="dsec-h"><span class="eyebrow">To review<\/span><\/div><p class="empty">Nothing yet\.<\/p><\/div>' : ''\}/)
+  // Right panel: Look at this as (the lens chips) is gated the same way.
+  assert.match(js, /if \(showIncomplete\(\)\) b \+= `<div class="psec"><span class="eyebrow">Look at this as<\/span>/)
+  // Server: flag parsed from the env and exposed on /api/config.
+  const server = fs.readFileSync(path.join(HERE, '..', '..', '..', 'libs', 'infrastructure', 'server', 'http-server.mjs'), 'utf8')
+  assert.match(server, /showIncompleteFeatures: \['1', 'true', 'yes', 'on'\]\.includes\(String\(env\.SHOW_INCOMPLETE_FEATURES \|\| ''\)\.trim\(\)\.toLowerCase\(\)\)/)
+  assert.match(server, /flags: FLAGS,/)
+  // Header: the alert bell is icon-only (no "Offers" word next to it); the
+  // Search button is hidden behind the same incomplete-features flag.
+  assert.match(js, /<button class="tbtn" data-act="panel" data-v="offers" aria-label="Alerts\$\{nOff \? `, \$\{nOff\} open` : ''\}" title="Alerts">\$\{ICON\.bell\}\$\{nOff \? `<span class="count">\$\{nOff\}<\/span>` : ''\}<\/button>/)
+  assert.equal(/<span class="lbl">Offers<\/span>/.test(js), false, 'the bell carries no visible text label')
+  assert.match(js, /\$\{showIncomplete\(\) \? '<button class="tbtn" data-act="panel" data-v="history" aria-label="Search the past">' \+ ICON\.search/)
+  // Side panel: a Skills tab carries the list that used to sit under "Start a
+  // ritual" in Context; the History tab (and its ⌘K shortcut) is behind the flag.
+  assert.match(js, /\$\{tab\('context', 'Context'\)\}\$\{tab\('skills', 'Skills'\)\}/)
+  assert.match(js, /\$\{showIncomplete\(\) \? tab\('history', 'History'\) : ''\}/)
+  assert.equal(/eyebrow">Start a ritual</.test(js), false, 'the Start a ritual section is gone from Context')
+  assert.match(js, /\} else if \(p === 'skills'\) \{/)
+  assert.match(js, /const skills = \(S\.cfg\?\.rituals \|\| \[\]\)/)
+  assert.match(js, /if \(showIncomplete\(\)\) ACT\.panel\('history'\)/)
+  assert.match(js, /if \(v === 'history' && !showIncomplete\(\)\) v = 'context'/)
+  // Setup wizard (settings.js): step 1 is the user's name (for the greeting),
+  // then the spec registry; the old project-name step is gone.
+  const settingsJs = read('libs/ui/public/settings.js')
+  assert.match(settingsJs, /const WIZARD_STEPS = \[\s*\{ id: 'name', title: 'What should Calvin call you\?' \},\s*\{ id: 'welcome', title: 'Spec registry' \},/)
+  assert.equal(/wizProjectName|wizRepoPath|What are you building\?/.test(settingsJs), false, 'no project step in the setup wizard')
+  assert.match(settingsJs, /id="wizUserName"/)
+  assert.match(settingsJs, /api\('\/api\/settings\/user-name', \{ name: wizardName \}, 'PUT'\)/)
+  // Header product crumb → product home; while a ritual is running it asks
+  // "Leave this action?" first, then exits (direct stop_ritual) and shows the
+  // product home in the centre with Context in the side panel.
+  assert.match(js, /<button class="prod" data-act="goHome" aria-label="Product: \$\{esc\(product\)\} — go to the product home">/)
+  assert.match(js, /goHome: \(\) => \{\s*if \(actionInProgress\(\)\) \{\s*S\.exitConfirm = true/)
+  assert.match(js, /exitHome: \(\) => \{\s*S\.exitConfirm = false\s*renderAll\(\)\s*sendTurn\('', \{ direct: 'stop_ritual', quiet: true \}\)/)
+  assert.match(js, /if \(direct === 'stop_ritual'\) \{\s*S\.view = 'home'\s*S\.panel = 'context'/)
+  assert.match(js, /if \(S\.view === 'home'\) \{\s*el\.innerHTML = homeHTML\(\)/)
+  assert.match(js, /function homeHTML\(\) \{/)
+  assert.match(js, /<h3 id="exitTitle">Exit \$\{esc\(r\?\.title \|\| 'the current action'\)\}\?<\/h3>/)
+  assert.match(read('apps/calvin/public/index.html'), /<div id="exitConfirm" class="exit-confirm" hidden><\/div>/)
+  // Product home: Morning check-in, Review pass and Release check are cards
+  // (below the optional Paused row, before Waiting on you) and out of Skills;
+  // the remaining Skills are sorted alphabetically.
+  assert.match(js, /const HOME_RITUAL_IDS = \['morning-triage', 'queue-walkthrough', 'release-check'\]/)
+  assert.match(js, /const homeRituals = \(\) => HOME_RITUAL_IDS\.map\(\(id\) => \(S\.cfg\?\.rituals \|\| \[\]\)\.find\(\(r\) => r\.id === id\)\)\.filter\(Boolean\)/)
+  const home = js.slice(js.indexOf('function homeHTML()'), js.indexOf('function renderThread()'))
+  const iPaused = home.indexOf('home-paused')
+  const iRituals = home.indexOf('home-rituals')
+  const iWaiting = home.indexOf('Waiting on you${product')
+  assert.ok(iPaused > 0 && iRituals > iPaused && iWaiting > iRituals, 'home order: Paused → ritual cards → Waiting on you')
+  assert.match(home, /<button class="ritual-card" data-act="sugg" data-v="Start the \$\{esc\(r\.title\)\} ritual"><span class="rc-t">/)
+  assert.match(js, /\.filter\(\(r\) => !HOME_RITUAL_IDS\.includes\(r\.id\)\)\s*\.sort\(\(a, b\) => String\(a\.title \|\| ''\)\.localeCompare\(String\(b\.title \|\| ''\)\)\)/)
+  // .env.local is read by the sidecar entry and is gitignored.
+  const entry = fs.readFileSync(path.join(HERE, '..', 'src', 'server.mjs'), 'utf8')
+  assert.match(entry, /loadEnvLocal\(path\.join\(REPO_ROOT, '\.env\.local'\)\)/)
+  const gitignore = fs.readFileSync(path.join(HERE, '..', '..', '..', '.gitignore'), 'utf8')
+  assert.match(gitignore, /^\.env\.local$/m)
 })
