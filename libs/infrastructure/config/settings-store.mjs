@@ -229,7 +229,15 @@ export class SettingsStore {
     const envRegistry = env.CODEPLANS_API_KEY || env.CODEPLANS_URL || env.CODEPLANS_MCP_URL ? 'codeplans' : DEFAULT_REGISTRY
     const registry = normalizeRegistry(file.registry || envRegistry)
 
-    return { account, inference, voice, foreman, registry }
+    // The name the user typed in the setup wizard (local only). Used to greet
+    // them ("Good evening, Alex.") instead of the registry identity's name.
+    const userName = String(file.userName || '').trim().slice(0, 80)
+
+    return { account, inference, voice, foreman, registry, userName }
+  }
+
+  get userName() {
+    return this.read().userName
   }
 
   get account() {
@@ -260,8 +268,9 @@ export class SettingsStore {
 
   /** Settings safe to return over HTTP: no raw keys. */
   redacted() {
-    const { account, inference, voice, foreman, registry } = this.read()
+    const { account, inference, voice, foreman, registry, userName } = this.read()
     return {
+      userName,
       configured: Boolean((account.apiKey || account.apiKeyRef) && account.mcpUrl),
       needsSetup: !((account.apiKey || account.apiKeyRef) && account.mcpUrl),
       account: {
@@ -280,6 +289,12 @@ export class SettingsStore {
       registry,
       registries: registryOptions(),
     }
+  }
+
+  updateUserName(name) {
+    const userName = String(name || '').trim().slice(0, 80)
+    this.#writeFile({ userName })
+    return userName
   }
 
   updateAccount(account) {
