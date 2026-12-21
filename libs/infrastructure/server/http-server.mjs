@@ -574,6 +574,13 @@ export function createAppServer({
       return sendJson(res, 200, result)
     }
 
+    // The user's name (setup wizard step 1): local only, used by the greeting.
+    if (req.method === 'PUT' && url.pathname === '/api/settings/user-name') {
+      const body = await readBody(req)
+      const userName = store.updateUserName(body.name)
+      return sendJson(res, 200, { ok: true, userName, settings: store.redacted() })
+    }
+
     if (req.method === 'PUT' && url.pathname === '/api/settings/account') {
       const body = await readBody(req)
       const norm = normalizeAccountUrl(body.url)
@@ -881,6 +888,9 @@ export function createAppServer({
       } else {
         return sendJson(res, 400, { error: 'Provide userId or apiKey' })
       }
+      // The name from the setup wizard (local setting) is how Calvin greets
+      // and addresses the user, instead of the registry identity's name.
+      if (store.userName) user = { ...user, name: store.userName }
       const sessionMcpUrl = DEMO_MODE ? MCP_URL : store.account.mcpUrl || MCP_URL
       const rawClient = new CodePlansClient({ url: sessionMcpUrl, apiKey })
       // The real Claude Code runner: headless CLI with permissionMode default.

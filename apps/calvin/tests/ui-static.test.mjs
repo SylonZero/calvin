@@ -238,6 +238,13 @@ test('round 5 (flags): SHOW_INCOMPLETE_FEATURES hides To review, Start a pass an
   assert.match(js, /const skills = S\.cfg\?\.rituals \|\| \[\]/)
   assert.match(js, /if \(showIncomplete\(\)\) ACT\.panel\('history'\)/)
   assert.match(js, /if \(v === 'history' && !showIncomplete\(\)\) v = 'context'/)
+  // Setup wizard (settings.js): step 1 is the user's name (for the greeting),
+  // then the spec registry; the old project-name step is gone.
+  const settingsJs = read('libs/ui/public/settings.js')
+  assert.match(settingsJs, /const WIZARD_STEPS = \[\s*\{ id: 'name', title: 'What should Calvin call you\?' \},\s*\{ id: 'welcome', title: 'Spec registry' \},/)
+  assert.equal(/wizProjectName|wizRepoPath|What are you building\?/.test(settingsJs), false, 'no project step in the setup wizard')
+  assert.match(settingsJs, /id="wizUserName"/)
+  assert.match(settingsJs, /api\('\/api\/settings\/user-name', \{ name: wizardName \}, 'PUT'\)/)
   // .env.local is read by the sidecar entry and is gitignored.
   const entry = fs.readFileSync(path.join(HERE, '..', 'src', 'server.mjs'), 'utf8')
   assert.match(entry, /loadEnvLocal\(path\.join\(REPO_ROOT, '\.env\.local'\)\)/)

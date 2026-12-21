@@ -345,7 +345,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
 
   // ---------- First-run wizard ----------
   const WIZARD_STEPS = [
-    { id: 'project', title: 'What are you building?' },
+    { id: 'name', title: 'What should Calvin call you?' },
     { id: 'welcome', title: 'Spec registry' },
     { id: 'inference', title: 'Model' },
     { id: 'harness', title: 'Claude Code' },
@@ -355,7 +355,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
   let wizardIndex = 0
   let wizardAccountState = { status: 'idle' }
   let wizardSkippedTest = false
-  let wizardProject = { name: '', repoPath: '' }
+  let wizardName = String(settings?.userName || '')
 
   function renderWizard() {
     const step = WIZARD_STEPS[wizardIndex]
@@ -366,35 +366,30 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     body.innerHTML = ''
     foot.innerHTML = ''
 
-    if (step.id === 'project') {
+    if (step.id === 'name') {
       body.innerHTML = `
-        <p class="summary">Tell Calvin what you are building and where the code lives. It keeps this project's registry product, code host and Claude Code sessions together.</p>
-        <label for="wizProjectName">Project name
-          <input id="wizProjectName" type="text" autocomplete="off" placeholder="e.g. My first app" value="${esc(wizardProject.name)}" />
+        <p class="summary">Calvin greets you by your first name (for example, “Good evening, Alex.”).</p>
+        <label for="wizUserName">Your name
+          <input id="wizUserName" type="text" autocomplete="off" placeholder="e.g. Alex" value="${esc(wizardName)}" />
         </label>
-        <label for="wizRepoPath">Repository folder
-          <input id="wizRepoPath" type="text" autocomplete="off" placeholder="/Users/you/code/my-app" value="${esc(wizardProject.repoPath)}" />
-        </label>
-        <p class="hint" id="wizProjectNote" hidden></p>`
+        <p class="hint" id="wizNameNote" hidden></p>`
       foot.innerHTML = `
         <button class="btn" id="wizSkip">Skip for now</button>
         <button class="btn primary" id="wizNext">Next</button>`
       foot.querySelector('#wizSkip').addEventListener('click', () => { wizardIndex++; renderWizard() })
       foot.querySelector('#wizNext').addEventListener('click', async () => {
-        wizardProject = { name: body.querySelector('#wizProjectName').value.trim(), repoPath: body.querySelector('#wizRepoPath').value.trim() }
-        if (!wizardProject.name) {
-          const note = body.querySelector('#wizProjectNote')
-          note.hidden = false
-          note.textContent = 'Give the project a name to continue, or skip for now.'
-          return
-        }
-        try {
-          await api('/api/projects', { name: wizardProject.name, repoPath: wizardProject.repoPath })
-        } catch (err) {
-          const note = body.querySelector('#wizProjectNote')
-          note.hidden = false
-          note.textContent = err.message || 'Could not save the project'
-          return
+        wizardName = body.querySelector('#wizUserName').value.trim()
+        if (wizardName) {
+          try {
+            await api('/api/settings/user-name', { name: wizardName }, 'PUT')
+            await refresh()
+            await onSettingsChanged(settings)
+          } catch (err) {
+            const note = body.querySelector('#wizNameNote')
+            note.hidden = false
+            note.textContent = err.message || 'Could not save your name'
+            return
+          }
         }
         wizardIndex++
         renderWizard()
@@ -422,7 +417,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
         resultEl.className = 'test-result'
         resultEl.textContent = 'Downloading and starting local CodePlans…'
         try {
-          const res = await api('/api/local-codeplans/setup', { projectName: wizardProject.name || 'My first project' }, 'POST')
+          const res = await api('/api/local-codeplans/setup', { projectName: 'My first project' }, 'POST')
           if (!res.ok) throw new Error(res.error || 'Local CodePlans setup failed')
           // The local instance mints a review key and an author-scoped write key.
           await saveAccount(
@@ -507,7 +502,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
       body.innerHTML = `
         <p class="summary">Calvin is ready.</p>
         <ul class="summary-list">
-          <li><strong>Project:</strong> ${esc(wizardProject.name || 'not set')}${wizardProject.repoPath ? ` — ${esc(wizardProject.repoPath)}` : ''}</li>
+          <li><strong>Your name:</strong> ${esc(s.userName || wizardName || 'not set')}</li>
           <li><strong>Spec registry:</strong> CodePlans${s.account?.url || s.account?.mcpUrl ? ` — ${esc(s.account.url || s.account.mcpUrl)}` : ' — not connected'}${s.account?.name ? ` (${esc(s.account.name)})` : ''}</li>
           <li><strong>Inference:</strong> ${s.inference?.enabled ? `${esc(s.inference.provider)} · ${esc(s.inference.model)}` : 'off (built-in replies only)'}</li>
           <li><strong>Voice:</strong> ${esc(s.voice?.voice || 'af_heart')} · speed ${esc(s.voice?.speed ?? 1)} · ${esc(s.voice?.language || 'en')}</li>
@@ -535,6 +530,7 @@ export function createSettingsUi({ api, toast = () => {}, onSettingsChanged = ()
     wizardIndex = startAt
     wizardAccountState = { status: 'idle' }
     wizardSkippedTest = false
+    wizardName = String(settings?.userName || '')
     renderWizard()
     updateWizardFoot()
     wizard.hidden = false

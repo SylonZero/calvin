@@ -336,3 +336,20 @@ test('SHOW_INCOMPLETE_FEATURES flag: off unless set, exposed on /api/config as f
   const noCfg = await jsonReq(`${no.base}/api/config`, 'GET')
   assert.equal(noCfg.data.flags.showIncompleteFeatures, false)
 })
+
+test('setup name: PUT /api/settings/user-name is what the session greeting uses', async (t) => {
+  const { base } = await startApp(t)
+  const saved = await jsonReq(`${base}/api/settings/user-name`, 'PUT', { name: '  Priya  ' })
+  assert.equal(saved.status, 200)
+  assert.equal(saved.data.ok, true)
+  assert.equal(saved.data.userName, 'Priya')
+  assert.equal(saved.data.settings.userName, 'Priya')
+
+  const cfg = await jsonReq(`${base}/api/settings`, 'GET')
+  assert.equal(cfg.data.userName, 'Priya')
+
+  const session = await jsonReq(`${base}/api/session`, 'POST', { userId: 'api-key' })
+  assert.equal(session.status, 200)
+  assert.match(session.data.greeting, /^Good (morning|afternoon|evening), Priya\./)
+  assert.equal(session.data.user.name, 'Priya', 'the conversation addresses the user by the local name')
+})
