@@ -703,8 +703,8 @@ function renderTop() {
         <div class="usage">This session: ${turns} repl${turns === 1 ? 'y' : 'ies'}${spentText ? ` · ${esc(spentText)}` : ''}${lastTurn?.model ? ` · last reply by ${esc(friendlyModel(lastTurn.model))}` : ''}. ${inf?.enabled ? 'Pick a model to change who answers.' : 'Open Settings to configure a model.'}</div>
       </div>` : ''}
     </div>
-    <button class="tbtn" data-act="panel" data-v="offers" aria-label="Offers, ${nOff} open">${ICON.bell}<span class="lbl">Offers</span>${nOff ? `<span class="count">${nOff}</span>` : ''}</button>
-    <button class="tbtn" data-act="panel" data-v="history" aria-label="Search the past">${ICON.search}<kbd style="margin:0">⌘K</kbd></button>
+    <button class="tbtn" data-act="panel" data-v="offers" aria-label="Alerts${nOff ? `, ${nOff} open` : ''}" title="Alerts">${ICON.bell}${nOff ? `<span class="count">${nOff}</span>` : ''}</button>
+    ${showIncomplete() ? '<button class="tbtn" data-act="panel" data-v="history" aria-label="Search the past">' + ICON.search + '<kbd style="margin:0">⌘K</kbd></button>' : ''}
     <button class="tbtn" data-act="settings" aria-label="Settings">Settings</button>
     <button class="tbtn only-narrow" data-act="panel" data-v="${S.panel}" aria-label="Open side panel">${ICON.panel}</button>`
 }
