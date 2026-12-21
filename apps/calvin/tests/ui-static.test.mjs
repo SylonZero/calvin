@@ -215,6 +215,11 @@ test('round 5 (flags): SHOW_INCOMPLETE_FEATURES hides To review, Start a pass an
   const server = fs.readFileSync(path.join(HERE, '..', '..', '..', 'libs', 'infrastructure', 'server', 'http-server.mjs'), 'utf8')
   assert.match(server, /showIncompleteFeatures: \['1', 'true', 'yes', 'on'\]\.includes\(String\(env\.SHOW_INCOMPLETE_FEATURES \|\| ''\)\.trim\(\)\.toLowerCase\(\)\)/)
   assert.match(server, /flags: FLAGS,/)
+  // Header: the alert bell is icon-only (no "Offers" word next to it); the
+  // Search button is hidden behind the same incomplete-features flag.
+  assert.match(js, /<button class="tbtn" data-act="panel" data-v="offers" aria-label="Alerts\$\{nOff \? `, \$\{nOff\} open` : ''\}" title="Alerts">\$\{ICON\.bell\}\$\{nOff \? `<span class="count">\$\{nOff\}<\/span>` : ''\}<\/button>/)
+  assert.equal(/<span class="lbl">Offers<\/span>/.test(js), false, 'the bell carries no visible text label')
+  assert.match(js, /\$\{showIncomplete\(\) \? '<button class="tbtn" data-act="panel" data-v="history" aria-label="Search the past">' \+ ICON\.search/)
   // .env.local is read by the sidecar entry and is gitignored.
   const entry = fs.readFileSync(path.join(HERE, '..', 'src', 'server.mjs'), 'utf8')
   assert.match(entry, /loadEnvLocal\(path\.join\(REPO_ROOT, '\.env\.local'\)\)/)
