@@ -36,7 +36,7 @@ import { acceptHumanizedSpeech, validateInferredRoute } from '../inference/polic
 import { SettingsStore } from '../config/settings-store.mjs'
 import { KOKORO_VOICES, SPEED_DEFAULT, SPEED_MAX, SPEED_MIN, SUPPORTED_LANGUAGES, VALID_VOICE_IDS, voiceLabel } from '../config/voice-options.mjs'
 import { normalizeAccountUrl, testAccountConnection } from './account.mjs'
-import { buildGreeting, buildSessionGreeting } from './greeting.mjs'
+import { buildGreeting, buildSessionGreeting, buildSituation } from './greeting.mjs'
 import { loadRitualsFromDir } from '../rituals.mjs'
 import { createLearnedRitualStore, learnedRitualsDir } from '../learned-rituals.mjs'
 import { openDatabase, importLegacyConfig, recordDecision, startRitualRun, updateRitualRun, getRitualRun, upsertProject, listProjects, setActiveProject, getActiveProject, listForemanEvents, createMemoryStore, createSessionSearch, decisionSearchText, MEMORY_CAPS, MEMORY_SCOPES, createForemanStore, createMemoryForemanStore } from '../db/index.mjs'
@@ -528,7 +528,12 @@ export function createAppServer({
         voiceUrl: VOICE_HTTP_URL,
         sectionLabel: sectionLabel || defaultSectionLabel,
       })
-      return sendJson(res, 200, desk)
+      // The live greeting line ("Good evening, Alex. One thing needs your
+      // decision: …") for My Desk, built from this snapshot so it stays true
+      // after turns; the session greeting at startup uses the same function.
+      const timeZone = url.searchParams.get('timeZone') || null
+      const greeting = buildGreeting({ name: session?.user?.name || null, timeZone, situation: buildSituation(desk) })
+      return sendJson(res, 200, { ...desk, greeting })
     }
 
     // Past-session search for the History tab: read-only HTTP twin of the
