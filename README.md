@@ -6,7 +6,7 @@ If you build alone with coding agents, you are the bottleneck: you write the spe
 
 Built for the **Fireworks Ultra-fast Buildathon** (Indie track, open-weight models) by [Sai Prakash](https://www.linkedin.com/in/saips/).
 
-**Demo video:** `<add link>`
+**Demo video:** [Calvin demo](https://youtu.be/lvqfwKgwJK0)
 
 **Presentation:** [Calvin demo deck](https://artifacts.mindstaq.ai/p/51ac88fd34af13e5ba000005/b0b197b7f1962413757e4b862851be79)
 
