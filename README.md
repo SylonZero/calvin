@@ -1,89 +1,161 @@
-# Calvin — CodePlans voice assistant (fireworks buildathon)
+# Calvin
+
+**A personal agent that runs a solo builder's software factory.**
+
+If you build alone with coding agents, you are the bottleneck: you write the specs, review the plans, hand off the work, and remember what you decided. Calvin does that with you. It plans features from a sentence, walks you through what's waiting for review, hands work to a coding agent, and keeps every spec, plan and decision on record. You can type, click or talk.
+
+Built for the **Fireworks Ultra-fast Buildathon** (Indie track, open-weight models) by [Sai Prakash](https://www.linkedin.com/in/saips/).
+
+**Demo video:** `<add link>`
+
+**Presentation:** [Calvin demo deck](https://artifacts.mindstaq.ai/p/51ac88fd34af13e5ba000005/b0b197b7f1962413757e4b862851be79)
+
+![My Desk, Calvin's opening screen](docs/my-desk/my-desk.png)
+
+## What it does
+
+| | |
+| --- | --- |
+| **Plan** | Say "plan a feature: let customers export their invoices as CSV". Calvin drafts the spec (goal, in scope, out of scope, done when), then a code plan with concrete tasks. |
+| **Review** | "Start a review pass" walks you through what's waiting, most important first, and tells you what changed and why it matters. |
+| **Hand off** | Gives the spec and plan to a coding agent (Claude Code today) and follows the session. |
+| **Remember** | Every spec, plan and decision is saved in a spec registry, marked as done by Calvin. |
+
+Two rules hold everywhere:
+
+- **Nothing is written until you say yes.** Every write appears as a draft card with Yes, Edit and Not now.
+- **It tells you what it can't do.** If you aren't allowed to approve something, Calvin doesn't offer to.
+
+**A review pass**, most important item first, with what changed and why it matters:
+
+![A review pass in Calvin](calvin-review-pass.png)
+
+**A draft spec** written from one sentence, waiting for a yes:
+
+![A draft spec card in Calvin](calvin-draft-spec.png)
+
+## How it fits together
+
+```
+You  ──►  Calvin  ──►  Spec registry  ──►  Coding agent
+(type,    (plans,      (CodePlans         (Claude Code)
+ click,    reviews,     today)
+ talk)     hands off)
+```
 
 Calvin keeps specs, plans and decisions in a spec registry. CodePlans is the registry supported today; GitHub folder, local folder and Notion are planned.
 
-An assistant that works with a CodePlans instance (via its MCP server), with three ways in — voice, typed text (paste errors and paths freely) and card/suggestion clicks — all producing the same turn from one conversation engine: switch between products and assets, and work through the My Work queue — including architect and engineering-manager lenses — with a confirmation gate before any mutation. Every reply has a short spoken form and a richer card, each switchable.
+Calvin's own thinking runs on open-weight models through Fireworks Nexus. Claude Code is the coding agent it delegates to; other agents are planned.
 
-Calvin connects to CodePlans' **voice toolset endpoint** (`/api/mcp/voice/mcp`) for reads and review decisions, and writes (create/update spec, plan, task, design note) go to `/api/mcp/mcp` with an author-scoped key in `CODEPLANS_WRITE_API_KEY` (or the Write key field in Settings; the voice key in `CODEPLANS_API_KEY` / the Review key field should be review scope) — a smaller MCP surface with voice instructions plus `get_spec_outline`, `get_spec_section`, `diff_spec`, `defer_review_item` and channel/lens-aware decisions — and its UI follows `docs/calvin-mockup-1.html` (reactive state ring, conversation card, captions, up-next panel).
+## Fireworks
 
-The repo is an **NX workspace** (Nx + pnpm workspaces, Node 24 ESM) with two apps that share the same libraries:
+**In the product.** Every model reply goes through **Fireworks Nexus with Auto routing**, which picks an ultra-fast open-weight model per request (DeepSeek, GLM and Kimi in our usage). Each reply shows its model and cost, and the top bar shows the session total.
 
-| Project | Path | What it is |
+Measured with the repo's sitting eval (a full 12-item review session):
+
+| | Fireworks Nexus Auto | Claude Sonnet 5.5 |
 | --- | --- | --- |
-| `@calvin/calvin` | `apps/calvin` | **Calvin** — the main product app an end user connects to their own CodePlans account (packaged by the desktop shell) |
-| `@calvin/calvin-harness` | `apps/calvin-harness` | **calvin-harness** — the original MVP voice assistant kept as a testing tool (demo keys file, demo-user picker, 29-beat demo script); browser/dev only |
-| `@calvin/desktop` | `apps/desktop` | Electron desktop shell — wraps **calvin** only |
-| `@calvin/ui` | `libs/ui` | Shared UI: transcript, context bar, voice client + AudioWorklet, styles, settings/wizard views |
-| `@calvin/domain` | `libs/domain` | Pure domain logic: session context, deterministic intent router, skills, confirmation gate, orchestrator |
-| `@calvin/infrastructure` | `libs/infrastructure` | I/O: CodePlans MCP client, inference provider clients, config store, HTTP server transport |
-| `@calvin/voice` | `services/voice` | Python Pipecat speech service (Silero VAD, Smart Turn v3.2, Moonshine STT, Kokoro TTS) + bundled MLX inference |
+| Median turn latency | 1.5 s | 3.2 s |
+| p90 turn latency | 1.9 s | 3.5 s |
+| Average cost per sitting | $0.0042 | $0.0179 |
 
-Dependency direction (enforced by `pnpm lint:boundaries`): `apps/* → libs/*`; `libs/domain → libs/infrastructure`; `libs/infrastructure` imports nothing above it; apps never import another app; `libs/ui` is browser-only; `libs/domain` is pure logic.
+**In the build.** Calvin was built by a coding agent running on Fireworks open-weight models through Nexus Auto: 1.82 billion tokens between Dec 15 and Dec 21, most of it on Dec 19 and 20. That speed is why 31 of the project's 39 releases shipped in the final 30 hours, around a day job.
 
-Design lives in CodePlans (fireworks instance, product *Calvin*): monorepo architecture spec `9eabec63`, account settings `ef4cdb08`, inference providers `f7a2ecca`, voice settings `558a6fae`.
+![Nexus usage by model, Dec 15 to Dec 21](nexus-usage.png)
 
-`codeplans-local/` (the local seeded CodePlans instance used for destructive testing) is **not** part of this repo — it is a separate clone with its own SQLite database and local dev keys. See `apps/calvin-harness/README.md` for how to stand it up on port 4123.
+![Nexus savings](nexus-savings.png)
 
-## Quick start
+**What it taught us.** Fast is a gift, and it also gets you lost faster. Two quick UI passes shipped with every test passing and an app that didn't hold together in live use. The fix was to go back to a stable tag (v1.8.2), repair it by hand, keep the good parts, and check every change in the running app. The full story, phase by phase with token spend, is in [docs/journey.html](docs/journey.html).
 
-From the repo root:
+## Try it
+
+Requirements: Node 24, pnpm, a CodePlans instance with a review key and an author key, and a Fireworks API key. Python 3.11 is only needed for voice.
 
 ```bash
-pnpm install              # Nx + workspace links
-pnpm setup            # one-time: Python 3.11 voice venv + desktop (Electron) deps
-pnpm dev              # calvin-harness test harness: Node :4177 + speech service :4180
-pnpm dev:calvin       # calvin product app: Node :4177 + speech service :4180
-pnpm desktop          # desktop app around calvin (spawns both sidecars itself — don't run dev at the same time)
+pnpm install
 ```
+
+```bash
+pnpm setup
+```
+
+```bash
+pnpm desktop
+```
+
+`pnpm setup` is a one-time step that installs the desktop shell's dependencies and the voice environment. `pnpm desktop` opens Calvin as a desktop app and starts its services itself. The first-run wizard asks what Calvin should call you, connects the spec registry (CodePlans URL and keys), and sets the model. Choose **Nexus** as the provider with the model set to **auto**, and paste your Fireworks key. Keys are stored in the OS keychain.
+
+Things to try once connected:
+
+- `start a review pass`
+- `tell me more`
+- `plan a feature: let customers export their invoices as CSV`
+- `yes` to save the draft spec, `yes` again for the plan
+
+Other ways to run it:
 
 | Command | What it does |
 | --- | --- |
-| `pnpm setup` | `setup:voice` (venv + `services/voice/requirements.txt`) and `setup:desktop` (`apps/desktop` pnpm install) |
-| `pnpm setup:voice` | Create `services/voice/.venv` and install Pipecat deps (`PYTHON_BIN` picks the interpreter, 3.11 recommended) |
-| `pnpm dev` / `pnpm dev:harness` | Start **calvin-harness** (orchestrator :4177 + speech service :4180) with prefixed logs; Ctrl+C stops both (text-only if no venv) |
-| `pnpm dev:calvin` | Start **calvin** (orchestrator :4177 + speech service :4180) |
-| `pnpm dev:inference` | `dev` with optional local MLX inference enabled (defaults to Gemma 4 12B; override with `INFERENCE_MODEL`) |
-| `pnpm dev:assistant` / `pnpm dev:voice` | Start one service on its own (calvin-harness server / speech service) |
-| `pnpm dev:codeplans` | Start the local seeded CodePlans test instance on :4123 (needs `codeplans-local/` clone; seeds on first run) |
-| `pnpm desktop` | Launch the Electron desktop app around **calvin** (owns its own sidecars) |
-| `pnpm desktop:inference` | Launch the desktop app with optional local MLX inference turned on (`--inference`) |
-| `pnpm desktop:smoke` / `desktop:smoke:inference` | `electron . --smoke-test` (with/without inference) — sidecars healthy → window loaded → SMOKE OK |
-| `pnpm desktop:harness` / `desktop:harness:inference` | Launch the desktop app in **test-harness mode** (`--harness`): the shell wraps **calvin-harness** (demo keys + demo-user picker) instead of calvin; with inference on, the harness defaults to Gemma 4 12B (`mlx-community/gemma-4-12B-it-OptiQ-4bit`; set `INFERENCE_MODEL=mlx-community/gemma-4-e2b-it-4bit` for the faster 3.6 GB variant); dev-only, ignored when packaged |
-| `pnpm desktop:smoke:harness` | `electron . --smoke-test --harness` — harness-mode smoke check |
-| `pnpm desktop:build` | electron-builder unsigned macOS `.app` → `apps/desktop/dist/` |
-| Account settings / wizard | In Calvin: **Settings** (topbar) or the automatic first-run wizard; stored in `config.json` `account` block (0600) — see [apps/calvin/README.md](apps/calvin/README.md) |
-| `pnpm test` | `nx run-many -t test` — all JS test targets (domain, infrastructure, calvin, calvin-harness, desktop) |
-| `pnpm test:voice` | Python inference + voice-settings unit checks (`services/voice/test_inference_unit.py`) |
-| `pnpm lint:boundaries` | Dependency-direction lint for the monorepo |
-| `pnpm graph` | `nx graph` — the project graph |
-| `pnpm demo` / `pnpm demo:dry` | Demo script against the local instance (full / without the mutating beat) |
-| `pnpm voice:check --say "What's on my plate?" --expect "My Work"` | Headless speech-stack check |
-| `pnpm eval:routing` | Routing eval over 39 golden utterances through the deterministic + model pipeline; per-category accuracy, latency stats, misses (`-- --min 0.8 --verbose --json`) |
+| `pnpm dev:calvin` | Calvin in the browser at http://localhost:4177 (don't run it alongside `pnpm desktop`) |
+| `pnpm dev:codeplans` | A local seeded CodePlans on port 4123 (needs a `codeplans-local/` clone) |
+| `pnpm dev` | The original test harness (demo keys and demo users) |
 
-## Rituals
+Voice is optional. Everything works by typing and clicking; with the speech service running, hold Space to talk.
 
-Ritual skill files live in `rituals/*.md` — plain markdown with a small front-matter block and numbered steps. Each step can name a deterministic `action:` that runs as soon as the step begins, a `prompt:` for a choice, the MCP `tools:` that complete it, and an `exit:` criterion; `allowedTools:` limits what MCP calls the ritual may make while it is running (anything else is refused before it reaches CodePlans). Built-in actions: `queue_top` (top 3 specs with clickable choices), `diff`, `outline` (sections as choices), `discussion`, `decide`, `needs_you`, `blocking`, `panel`. Starting a ritual runs its first action immediately — Spec review opens with the top three unreviewed or in-progress specs, not instructions — and picking one reads the spec (with an inference-written brief and key points when inference is on), runs `diff_spec`, and offers the sections to read. Rituals that ship today: **Spec review** (architect), **Morning triage** (code owner), **Release check** (eng manager), the beginner path (**Start a project**, **Plan a feature**, **Hand off to the harness**, **Review what the harness did**, **Record a design note**) and **Queue walkthrough** (chief of staff): a sitting through the review queue where the engine owns the agenda (built from `get_review_queue`'s `suggestedPass`), cursor, outcomes and `checkedAt`, while the model-led tier handles one item at a time — opening brief, per-item diff/comments, read-back and explicit-yes decisions with `expectedVersion` and `channel`, `untilChanged` deferrals, next-item offers, and a closing summary. Add your own file and restart.
-
-Evals: `pnpm eval:routing` (51-case intent routing), `pnpm eval:model-led` (single model-led tasks, fixtures for CI, `--live`/`--record` with Claude or OpenAI), and `pnpm eval:sitting` (whole queue-walkthrough sittings typed and by voice over a seeded 12-item queue: brief, order, momentum, change awareness, safety, defer, close, and turns/tokens per item; fixtures for CI, `--live`/`--record`).
+## Tests and evals
 
 ```bash
-# in the harness / product app
-"start the spec review ritual"   # runs step 1 at once: top 3 specs, with choices in the card
-"the second one"                 # pick a choice (or click it); the next steps run automatically
-"next step"                      # advance manually
-"where are we in the ritual"     # status
-"stop the ritual"
+pnpm test
 ```
-
-The parser and loader live in `libs/infrastructure/rituals.mjs`; `libs/domain/src/orchestrator.mjs` runs the active ritual, enforces `allowedTools`, advances a step when one of its tools runs, and suggests the current step's prompt in Up next. `CALVIN_RITUALS_DIR` overrides the folder.
-
-## Tests
 
 ```bash
-pnpm test                 # 83 JS tests across the workspace (domain, infrastructure, calvin, calvin-harness, desktop)
-pnpm test:voice       # 6 Python inference unit checks
-pnpm lint:boundaries  # 0 violations expected
-pnpm demo --dry    # demo script without the mutating beat (needs a fresh local seed)
+pnpm lint:boundaries
 ```
 
-App details: [apps/calvin-harness/README.md](apps/calvin-harness/README.md) (MVP test harness, demo script, local inference), [apps/calvin/README.md](apps/calvin/README.md) (product app: account settings, first-run wizard, inference providers, voice settings).
+```bash
+pnpm eval:sitting
+```
+
+```bash
+pnpm eval:model-led
+```
+
+- **Tests:** 402 JS tests across six projects, plus 20 Python checks (`pnpm test:voice`).
+- **Boundary lint:** enforces the dependency direction between apps and libraries.
+- **Sitting eval:** runs whole review sessions, typed and by voice, over a seeded 12-item queue, and reports turns, tokens, latency and cost. Add `--live` to run against the real model.
+- **Model-led eval:** single tasks on the model-led tier, with a check that replies stay in plain language.
+
+## How it's built
+
+An Nx workspace (pnpm, Node 24 ESM):
+
+| Project | Path | What it is |
+| --- | --- | --- |
+| `@calvin/calvin` | `apps/calvin` | The product app |
+| `@calvin/desktop` | `apps/desktop` | Electron desktop shell around the product app |
+| `@calvin/calvin-harness` | `apps/calvin-harness` | The original MVP, kept as a test harness |
+| `@calvin/ui` | `libs/ui` | Shared browser UI |
+| `@calvin/domain` | `libs/domain` | Conversation engine, rituals, the confirmation gate |
+| `@calvin/infrastructure` | `libs/infrastructure` | Registry (MCP) client, inference providers, settings, HTTP server |
+| `@calvin/voice` | `services/voice` | Python speech service (VAD, turn detection, STT, TTS) |
+
+Dependencies point one way: apps use libraries, the domain uses infrastructure, and nothing imports upward.
+
+- **Rituals** (review pass, build a feature, morning check-in and others) are plain markdown files in `rituals/`, each listing its steps and the tools it may use.
+- **Reads and writes are separate.** Calvin reads and records review decisions with a review-scoped key, and writes specs, plans and notes with an author-scoped key, only after a yes.
+- **Models are pluggable.** Fireworks and Nexus are the default; local models (MLX, Ollama, LM Studio) and other cloud providers can be selected in Settings.
+
+More detail: [apps/calvin/README.md](apps/calvin/README.md), [docs/calvin-roadmap.md](docs/calvin-roadmap.md).
+
+## What's next
+
+- **More registries:** GitHub folder, local folder, Notion.
+- **More coding agents** beyond Claude Code.
+- **Hands-free reviews** by voice.
+- **Community agent configs:** load working styles the community shares.
+- **Sub-agents and swarms:** Calvin as the coordinator for Claude Code's advanced features, showing you how to use them.
+- **Patterns and architecture:** design patterns and architecture guidance applied as you plan and review.
+
+## Prior work
+
+Calvin was started on Dec 15, 2026 and built during the buildathon; its full history is in this repo and in [docs/journey.html](docs/journey.html). CodePlans, the spec registry Calvin connects to, is a separate product by the same author that existed before the buildathon. Calvin talks to it through its public MCP endpoints.
