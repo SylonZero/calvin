@@ -211,7 +211,7 @@ test('round 3: one confirmation said once, finished cards, kind in the segment s
   assert.match(js, /const product = S\.state\?\.product\?\.name \|\| null\n  const focus = S\.state\?\.focus\?\.title \|\| null/)
   assert.equal(/showProduct/.test(js), false, 'no project-vs-product breadcrumb logic')
   assert.equal(/S\.desk\?\.projects\?\.active\?\.name \|\| product/.test(js), false, 'the breadcrumb never falls back to the local project name')
-  assert.match(js, /<button class="prod" data-act="panel" data-v="context" aria-label="Product: \$\{esc\(product\)\}">\$\{esc\(product\)\}<\/button>/)
+  assert.match(js, /<button class="prod" data-act="goHome" aria-label="Product: \$\{esc\(product\)\} — go to the product home">\$\{esc\(product\)\}<\/button>/)
   assert.match(js, /\$\{product && focus \? '<span>\/<\/span>' : ''\}/)
   // In focus: no Project row; Context has no project switcher.
   assert.equal(/<dt>Project<\/dt>/.test(js), false, 'no Project row in the In focus panel')
@@ -252,6 +252,17 @@ test('round 5 (flags): SHOW_INCOMPLETE_FEATURES hides To review, Start a pass an
   assert.equal(/wizProjectName|wizRepoPath|What are you building\?/.test(settingsJs), false, 'no project step in the setup wizard')
   assert.match(settingsJs, /id="wizUserName"/)
   assert.match(settingsJs, /api\('\/api\/settings\/user-name', \{ name: wizardName \}, 'PUT'\)/)
+  // Header product crumb → product home; while a ritual is running it asks
+  // "Leave this action?" first, then exits (direct stop_ritual) and shows the
+  // product home in the centre with Context in the side panel.
+  assert.match(js, /<button class="prod" data-act="goHome" aria-label="Product: \$\{esc\(product\)\} — go to the product home">/)
+  assert.match(js, /goHome: \(\) => \{\s*if \(actionInProgress\(\)\) \{\s*S\.exitConfirm = true/)
+  assert.match(js, /exitHome: \(\) => \{\s*S\.exitConfirm = false\s*renderAll\(\)\s*sendTurn\('', \{ direct: 'stop_ritual', quiet: true \}\)/)
+  assert.match(js, /if \(direct === 'stop_ritual'\) \{\s*S\.view = 'home'\s*S\.panel = 'context'/)
+  assert.match(js, /if \(S\.view === 'home'\) \{\s*el\.innerHTML = homeHTML\(\)/)
+  assert.match(js, /function homeHTML\(\) \{/)
+  assert.match(js, /<h3 id="exitTitle">Exit \$\{esc\(r\?\.title \|\| 'the current action'\)\}\?<\/h3>/)
+  assert.match(read('apps/calvin/public/index.html'), /<div id="exitConfirm" class="exit-confirm" hidden><\/div>/)
   // .env.local is read by the sidecar entry and is gitignored.
   const entry = fs.readFileSync(path.join(HERE, '..', 'src', 'server.mjs'), 'utf8')
   assert.match(entry, /loadEnvLocal\(path\.join\(REPO_ROOT, '\.env\.local'\)\)/)

@@ -1057,7 +1057,9 @@ export function createAppServer({
       if (!session) return sendJson(res, 404, { error: 'Session not found — start a session first' })
       // Typed input is first-class: keep internal newlines, only trim the ends.
       const text = String(body.text ?? '').trim()
-      if (!text) return sendJson(res, 400, { error: 'text is required' })
+      // Direct UI actions (no utterance): leaving the current ritual from the header.
+      const direct = body.direct === 'stop_ritual' ? 'stop_ritual' : null
+      if (!text && !direct) return sendJson(res, 400, { error: 'text is required' })
       // /api/utterance is the voice alias (the speech service posts there).
       const fallbackModality = url.pathname === '/api/utterance' ? 'voice' : 'text'
       const modality = ['voice', 'text', 'card'].includes(body.modality) ? body.modality : fallbackModality
@@ -1088,7 +1090,7 @@ export function createAppServer({
             }
           }
           try {
-            const result = await session.orchestrator.handle(text, { modality, actionId, onAck: (ackText) => writeLine({ type: 'ack', text: ackText }) })
+            const result = await session.orchestrator.handle(text, { modality, actionId, direct, onAck: (ackText) => writeLine({ type: 'ack', text: ackText }) })
             indexTurn(result)
             writeLine({ type: 'result', result })
           } catch (err) {
@@ -1097,7 +1099,7 @@ export function createAppServer({
           res.end()
           return
         }
-        const result = await session.orchestrator.handle(text, { modality, actionId })
+        const result = await session.orchestrator.handle(text, { modality, actionId, direct })
         indexTurn(result)
         return sendJson(res, 200, result)
       } finally {

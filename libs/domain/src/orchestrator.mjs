@@ -256,7 +256,7 @@ export class Orchestrator {
    * Card clicks send the same canonical utterance the user could say plus an
    * actionId that references the offer, choice or row they answered.
    */
-  async handle(utterance, { modality = 'text', actionId = null, onAck = null } = {}) {
+  async handle(utterance, { modality = 'text', actionId = null, onAck = null, direct = null } = {}) {
     const turnModality = ['voice', 'text', 'card'].includes(modality) ? modality : 'text'
     const turnActionId = typeof actionId === 'string' && actionId.trim() ? actionId.trim().slice(0, 120) : null
     const toolCalls = []
@@ -301,6 +301,12 @@ export class Orchestrator {
     const foremanBefore = ctx.foremanOffer ? { ...ctx.foremanOffer } : null
     ctx.history.push({ role: 'user', text: utterance, modality: turnModality, ...(turnActionId ? { actionId: turnActionId } : {}), at: new Date().toISOString() })
     const deterministic = parseIntent(utterance, ctx)
+    // Direct UI actions (e.g. leaving a ritual from the header) skip the
+    // router and the model.
+    if (direct === 'stop_ritual') {
+      deterministic.intent = 'stop_ritual'
+      deterministic.args = {}
+    }
     // Build a feature asked "what should people be able to do?": the next plain
     // sentence is the feature idea and goes straight to the DRAFT spec card.
     if (ctx.awaitingFeatureTopic && deterministic.intent === 'unknown') {
@@ -2184,9 +2190,16 @@ export class Orchestrator {
     ctx.awaitingDraftEdit = null
     if (!ctx.ritual) return { speech: 'No ritual is running.' }
     const title = ctx.ritual.title
+    // Leaving a review pass pauses it (cursor and outcomes kept) so
+    // "Resume review pass" returns to the same item.
+    if (ctx.ritual.walk && !ctx.ritual.completed && ctx.ritual.walk.phase !== 'closed') {
+      ctx.pausedWalk = ctx.ritual
+      ctx.focusReview = null
+      ctx.modelSegment = null
+    }
     ctx.ritual = null
     const paused = ctx.pausedWalk?.walk && ctx.pausedWalk.walk.phase !== 'closed' && !ctx.pausedWalk.completed
-    return { speech: `Stopped the ${title} ritual.${paused ? ' The review pass is still paused — say "Resume review pass" to go back.' : ''}` }
+    return { speech: `Stopped the ${title} ritual.${paused ? ' The review pass is paused — say "Resume review pass" to go back.' : ''}` }
   }
 
   /**
