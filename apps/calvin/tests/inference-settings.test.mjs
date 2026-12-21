@@ -40,6 +40,26 @@ function startFakeMcp() {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)))
 }
 
+/** An Anthropic-format (Nexus-style) stub: POST /v1/messages returns one text block. */
+function startFakeNexus() {
+  const calls = []
+  const server = http.createServer((req, res) => {
+    let body = ''
+    req.on('data', (d) => (body += d))
+    req.on('end', () => {
+      calls.push({ url: req.url, auth: req.headers.authorization, body: body ? JSON.parse(body) : null })
+      if (req.method === 'POST' && req.url === '/v1/messages') {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ content: [{ type: 'text', text: 'Two things need you today, and one plan is in flight.' }], model: 'served-model-x', stop_reason: 'end_turn', usage: { input_tokens: 12, output_tokens: 8 } }))
+        return
+      }
+      res.writeHead(404)
+      res.end()
+    })
+  })
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, calls })))
+}
+
 function startFakeOpenAi() {
   const calls = []
   const server = http.createServer((req, res) => {
@@ -176,4 +196,42 @@ test('inference provider settings: save, probe, models, sample test, and live se
   assert.equal(cfg.inference.model, 'mlx-community/Qwen2.5-7B-Instruct-4bit')
   const bundledProbe = (await jsonReq(`${base}/api/settings/inference/probe`, 'POST', {})).data
   assert.equal(bundledProbe.ok, false, 'no speech service on the test port')
+})
+
+test('the sample test with a cloud (model-led) provider returns 200 JSON with ok:true and the speech', async (t) => {
+  const mcp = await startFakeMcp()
+  const mcpBase = `http://127.0.0.1:${mcp.address().port}`
+  const { server: nexus, calls } = await startFakeNexus()
+  const nexusBase = `http://127.0.0.1:${nexus.address().port}`
+  const port = await freePort()
+  const voicePort = await freePort()
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calvin-modelled-test-'))
+  const settingsFile = path.join(dir, 'config.json')
+  fs.writeFileSync(settingsFile, JSON.stringify({ nodePort: port, voicePort, voiceEnabled: false }))
+
+  const child = spawn(process.execPath, [path.join(ROOT, 'src', 'server.mjs')], {
+    env: { ...process.env, PORT: String(port), VOICE_PORT: String(voicePort), CODEPLANS_MCP_URL: `${mcpBase}/api/mcp/voice/mcp`, CODEPLANS_API_KEY: '', CODEPLANS_KEYS_FILE: '/nonexistent/keys.json', INFERENCE_ENABLED: '', CALVIN_SETTINGS_FILE: settingsFile },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  t.after(() => {
+    child.kill('SIGTERM')
+    mcp.close()
+    nexus.close()
+  })
+  const base = `http://127.0.0.1:${port}`
+  await waitFor(`${base}/api/config`)
+
+  // A cloud (model-led) provider passed straight into the sample test: the
+  // response must be 200 JSON with ok:true and the model's speech — not the
+  // old "✗ res.writeHead is not a function" failure.
+  const sample = await jsonReq(`${base}/api/settings/inference/test`, 'POST', { provider: 'nexus', model: 'auto', apiKey: 'fw_test_key', baseUrl: nexusBase })
+  assert.equal(sample.status, 200)
+  assert.equal(sample.data.ok, true, JSON.stringify(sample.data))
+  assert.equal(sample.data.route?.intent, 'model-led')
+  assert.equal(sample.data.route?.reason, 'model-led provider')
+  assert.equal(sample.data.humanized, true)
+  assert.match(sample.data.speech, /Two things need you today/)
+  assert.equal(sample.data.error, undefined)
+  // The call went to the provider with the key as a bearer token.
+  assert.equal(calls.find((c) => c.url === '/v1/messages')?.auth, 'Bearer fw_test_key')
 })
