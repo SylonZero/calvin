@@ -1043,6 +1043,10 @@ function turnHTML(t) {
   </article>`
 }
 
+// The three rituals that live on the product home as cards (not in Skills).
+const HOME_RITUAL_IDS = ['morning-triage', 'queue-walkthrough', 'release-check']
+const homeRituals = () => HOME_RITUAL_IDS.map((id) => (S.cfg?.rituals || []).find((r) => r.id === id)).filter(Boolean)
+
 function actionInProgress() {
   const r = S.state?.ritual
   return Boolean(r && !r.completed)
@@ -1061,6 +1065,7 @@ function homeHTML() {
   return `<div class="home"><div class="home-in">
     <div class="home-h"><span class="eyebrow">Home</span><h2>${esc(product || 'Nothing open')}</h2>${desc ? `<p class="muted">${esc(desc)}</p>` : ''}</div>
     ${pw ? `<section class="home-sec home-paused"><span class="eyebrow">Paused</span><div class="hrow"><span>Resume review pass · item ${Number(pw.cursor) + 1} of ${Number(pw.total) || 1}${pw.item ? ` · ${esc(pw.item)}` : ''}</span><button class="btn" data-act="sugg" data-v="Resume review pass">Resume</button></div></section>` : ''}
+    ${homeRituals().length ? `<section class="home-rituals" aria-label="Rituals">${homeRituals().map((r) => `<button class="ritual-card" data-act="sugg" data-v="Start the ${esc(r.title)} ritual"><span class="rc-t">${esc(r.title)}</span><span class="rc-d">${esc(r.description || '')}</span><span class="rc-go">Run</span></button>`).join('')}</section>` : ''}
     <section class="home-sec"><span class="eyebrow">Waiting on you${product ? ` · ${esc(product)}` : ''}</span>
       ${rows.length ? rows.map((r) => `<button class="hitem" data-act="sugg" data-v="Tell me about ${esc(r.title)}"><span class="hk">${esc(r.sectionLabel || KIND_FALLBACK[r.section] || r.section || '')}</span><span class="ht">${esc(r.title)}</span><span class="hs">${esc(r.line || (r.whyPlain && r.whyPlain[0]) || '')}</span></button>`).join('') : '<p class="empty">Nothing is waiting on you for this product.</p>'}</section>
     <section class="home-sec"><span class="eyebrow">Running</span>${sessions.length ? sessions.map((s) => `<div class="hitem"><span class="hk">Claude Code · running</span><span class="ht">${esc(s.title)}</span></div>`).join('') : '<p class="empty">Nothing is running.</p>'}</section>
@@ -1199,7 +1204,11 @@ function renderPanel() {
     // used to sit under "Start a ritual" in Context; most of them are skills.
     // Rituals and skills are still two different things — a proper Rituals
     // heading comes in a later step.
-    const skills = S.cfg?.rituals || []
+    // The three home rituals live on the product home; the rest are skills,
+    // listed alphabetically.
+    const skills = (S.cfg?.rituals || [])
+      .filter((r) => !HOME_RITUAL_IDS.includes(r.id))
+      .sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')))
     b += `<div class="psec"><span class="eyebrow">Skills</span>${skills.length ? `<ul class="plist">${skills.map((r) => `<li><div class="row"><span class="t">${esc(r.title)}${r.learned ? ' <span class="newtag">by Calvin</span>' : ''}</span><button class="btn" data-act="sugg" data-v="Start the ${esc(r.title)} ritual">Run</button></div><span class="s">${esc(r.description || '')}${r.steps ? ` · ${r.steps} step${r.steps === 1 ? '' : 's'}` : ''}</span></li>`).join('')}</ul>` : '<p class="empty">No skills yet.</p>'}</div>`
   } else if (p === 'offers') {
     const open = S.foreman?.offer
